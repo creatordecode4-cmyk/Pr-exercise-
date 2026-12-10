@@ -1,6 +1,6 @@
 // Friends: add by username or invite link, answer requests, remove. Shows name + avatar only.
 import { useState } from 'react';
-import { Share, Text, View } from 'react-native';
+import { ActivityIndicator, Share, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BRAND } from '@pr/core';
@@ -13,6 +13,7 @@ import { Field } from '../components/Field';
 import { useAuth } from '../lib/auth';
 import { acceptFriend, inviteLink, name, removeFriend, requestFriend, useSocial, type Card } from '../lib/battles';
 import { color, space, type } from '../theme';
+import { ErrorNote } from '../components/ErrorNote';
 
 export default function Friends() {
   const { session } = useAuth();
@@ -54,7 +55,8 @@ export default function Friends() {
   return (
     <Screen>
       <Heading text="Your friends" highlight="friends" />
-      {error && <Text style={[type.small, { color: color.red }]}>Could not load: {error}</Text>}
+      {error && <ErrorNote what="load friends" error={error} onRetry={reload} />}
+      {!data && !error && <ActivityIndicator color={color.accent} accessibilityLabel="Loading friends" />}
 
       <GlassCard style={{ gap: space.sm }}>
         <Text style={type.label}>Your username</Text>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { FOOD_CONSENT, macroTargets, roundKcal } from '@pr/core';
@@ -12,6 +12,7 @@ import { useAuth } from '../lib/auth';
 import { useJourney } from '../lib/journey';
 import { deleteMeal, useFoodToday } from '../lib/food';
 import { color, space, touch, type } from '../theme';
+import { ErrorNote } from '../components/ErrorNote';
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
@@ -48,8 +49,9 @@ export default function Food() {
 
       <View style={{ gap: space.sm }}>
         <Text style={type.label}>Today</Text>
-        {error && <Text style={[type.body, { color: color.red }]}>Could not load meals: {error}</Text>}
-        {delError && <Text style={[type.body, { color: color.red }]}>Could not delete: {delError}</Text>}
+        {error && <ErrorNote what="load meals" error={error} onRetry={reload} />}
+        {!day && !error && <ActivityIndicator color={color.accent} accessibilityLabel="Loading meals" />}
+        {delError && <ErrorNote what="delete the meal" error={delError} />}
         {day && day.meals.length === 0 && <Text style={type.small}>Nothing logged yet today.</Text>}
         {day?.meals.map((m) => {
           const kcal = m.meal_items.reduce((s, i) => s + Number(i.kcal), 0);

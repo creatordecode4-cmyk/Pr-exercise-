@@ -5,9 +5,32 @@ npm install
 npm test                    # core + food-scan logic tests (mocked model, no API calls)
 npm run test:db             # migrations on a throwaway Postgres: RLS + server XP tests
 npm run test:fn             # food-scan edge function handler, fetch mocked (uses Deno via npx)
-npm run typecheck           # core (incl. tests) + mobile
-npm run web                 # or: cd apps/mobile && npx expo start
+npm run typecheck           # core (incl. tests) + mobile + web
+npm run web                 # phone app in a browser (Expo); or: cd apps/mobile && npx expo start
+npm run desktop             # desktop/web app (Next.js) on http://localhost:3000
+npm run desktop:build       # static export to apps/web/out (host it on any static host)
 ```
+
+## Layout
+- `packages/core`: pure logic + theme tokens (`theme.ts`) + the app name (`brand.ts`, the only place it lives).
+- `packages/data`: Supabase loaders shared by both apps (journey, friends/battles, meals, battle replay).
+- `apps/mobile`: Expo phone app (camera referee, training, battles, food scan).
+- `apps/web`: Next.js desktop app (Dashboard, Battle Arena replays, Nutrition). Reads only, except the weekly plan
+  rollover that the shared journey loader also does on the phone.
+
+## Environment variables
+Public values only in the apps; RLS decides what each user can read. Never put a secret in an
+`EXPO_PUBLIC_` or `NEXT_PUBLIC_` variable: it ships to every user.
+
+| Where | Variable | What |
+|---|---|---|
+| `apps/mobile/.env` | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Supabase project URL + anon key |
+| `apps/web/.env.local` | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | same project, same values |
+| Supabase secrets | `ANTHROPIC_API_KEY` | food-scan Edge Function only (`supabase secrets set`) |
+| test builds only | `EXPO_PUBLIC_POSE_REPLAY=1` | web referee replays `window.__POSE_REPLAY__` (never in a release) |
+
+Each folder has an `.env.example`. For Google sign-in on the desktop app add `http://localhost:3000` and your web
+domain to Authentication > URL Configuration.
 
 ## Backend setup (Supabase)
 1. Create a project. Run `supabase/migrations/*.sql` in the SQL editor (or `supabase db push`).
@@ -56,8 +79,18 @@ The web build shows a notice instead of the camera.
 ### Adding a real recording as a test fixture
 1. In a dev build, on the referee setup screen turn on **DEV · Record fixture**, then do a set.
 2. On Finish the share sheet opens with `<exercise>_<time>.json`. Send it to your computer.
-3. Put it in `packages/core/referee/tests/fixtures/`, and add a test with the reps you actually did
-   (the file loads with `parseRecording`, which rejects malformed files).
+3. Put it in `packages/core/referee/tests/fixtures/` with a clear name (`pushup_real_rohan_01.json`).
+   Keep `"synthetic": false` in it: that is how real and generated fixtures are told apart.
+4. Add a test with the reps you actually counted (watch yourself in a mirror or film separately; the app
+   never stores video). For example in `referee/tests/referee.test.ts`:
+   ```ts
+   test('real: 10 push-ups, 2 too shallow', () => {
+     const rec = parseRecording(readFileSync(new URL('./fixtures/pushup_real_rohan_01.json', import.meta.url), 'utf8'));
+     const reps = judgeSet(pushup, rec.frames);           // same call the synthetic fixture tests use
+     assert.equal(reps.filter((r) => r.valid).length, 8);
+   });
+   ```
+5. `npm test`. If a real set fails, fix the thresholds in `referee/exercises/<exercise>.ts`, not the fixture.
 
 ## Friends and 1v1 battles (async)
 - Friends: add by username (`request_friend()`, 20 a day) or invite link (`/friends?add=<username>`).
@@ -79,3 +112,37 @@ The web build shows a notice instead of the camera.
 - Photos stay in memory unless the user turns on "Keep photo" (then a private `food-photos` bucket, `<user>/<scan>.jpg`).
 - Meals are saved atomically with `log_meal()`. Targets: kcal + protein from the plan, fat 28% of kcal, carbs the rest.
 - Manual add uses a small local table in `packages/core/food.ts` (STUB, ~40 foods).
+
+## Desktop / web app (`apps/web`)
+- Next.js App Router, static export (`output: 'export'`): no server code, only the public anon key.
+- Same theme tokens as the phone (`packages/core/theme.ts`, turned into CSS variables in `app/layout.tsx`).
+- Sign in with the phone account (email + password or Google). Accounts are created and set up on the phone.
+- **Dashboard**: rank, streak, form, calories left, weekly volume chart, today's mission, friends leaderboard.
+- **Battle Arena**: replays of judged battles from rep events (`battle_replay()` RPC: your reps always, the
+  opponent's only once the server has judged). Two panels (valid reps, form %, fault tags), a timer with
+  play/pause/speed, and the referee log.
+- **Nutrition**: calorie ring, macro bars, 7-day calories chart with the target line, today's meals.
+- Every chart has a "Show as table" text alternative; every table uses `<th scope>`. Loading skeletons, empty
+  states, errors with "Try again", an offline banner (last loaded data stays on screen, reloads on reconnect).
+
+## Performance
+- Camera + pose code is lazy-loaded: the referee screen imports `PoseSource` with `React.lazy`, so the native
+  pose module is only evaluated when a set starts. On web every route is already its own chunk.
+- Sizes measured at the time of writing (gzip): desktop app ~250 KB JS per page (React ~72, Supabase ~66,
+  Next runtime ~86, app code < 25); phone web build entry + common ~575 KB; Android Hermes bundle 4.2 MB
+  (1.85 MB gzipped), plus the ~9 MB pose model inside the app.
+- FPS: in a development build the referee shows a `DEV · NN fps` readout while a set runs. It is not measured
+  here; run a set on a real phone and read it there (aim for 20+ fps; below ~15 fps fast reps get missed).
+  A recorded fixture also stores the fps it was recorded at.
+
+## Known limitations
+- **Ranked reps and live battles are phone-only.** The desktop Battle Arena is a replay of rep data, not a live
+  webcam referee, and it shows no video (video never leaves the phone).
+- Rep timing (`rep_events.at_ms`) exists only for sets recorded after it was added; older reps show without a time
+  and are left out of the replay panels.
+- Referee rules are 2D, side view only; untuned exercises are "Beta". Fixtures are synthetic until real ones are added.
+- Calories and macros are estimates (±12 to 20%), not medical advice. Manual food search is a small local table (STUB).
+- Anti-cheat flags are client-reported signals; the server re-checks battles but cannot prove a set was real.
+- The phone and the desktop app can both roll the weekly plan over; running both at the same moment at the start of
+  a week could write the week twice (the writes are idempotent upserts, so the risk is small).
+- No push notifications, no offline queue for writes on desktop (the desktop app does not write user data).

@@ -1,6 +1,6 @@
 // 1v1 Battle: inbox, pick a friend + exercise + time, send. Async only (live battles: later phase).
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BATTLE_RULES, BATTLE_SECONDS, battleState, opponentOf, rankFromXp, referee, stateText, timeLeft, type BattleRow } from '@pr/core';
@@ -14,6 +14,8 @@ import { useAuth } from '../lib/auth';
 import { exerciseName } from '../lib/journey';
 import { name, refereePath, respondChallenge, sendChallenge, useSocial, type Card, type Social } from '../lib/battles';
 import { color, font, radius, space, touch, type } from '../theme';
+import { ErrorNote } from '../components/ErrorNote';
+import { TextLink } from '../components/TextLink';
 
 const EXERCISES = Object.values(referee.EXERCISES);
 
@@ -55,13 +57,14 @@ export default function Battle() {
   return (
     <Screen>
       <Heading text="1v1 Battle" highlight="Battle" />
-      {error && <Text style={[type.small, { color: color.red }]}>Could not load: {error}</Text>}
+      {error && <ErrorNote what="load battles" error={error} onRetry={reload} />}
+      {!data && !error && <ActivityIndicator color={color.accent} accessibilityLabel="Loading battles" />}
 
       {open.map((b) => <Invite key={b.id} b={b} data={data!} onChange={reload} />)}
 
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text style={type.label}>Friends</Text>
-        <Text style={[type.small, { color: color.blue }]} accessibilityRole="link" onPress={() => router.push('/friends')}>Add friends</Text>
+        <TextLink label="Add friends" style={{ color: color.blue }} onPress={() => router.push('/friends')} />
       </View>
       {data && data.friends.length === 0 ? (
         <GlassCard style={{ gap: space.sm }}>

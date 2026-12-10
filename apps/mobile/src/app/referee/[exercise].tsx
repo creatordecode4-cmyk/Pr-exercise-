@@ -1,11 +1,12 @@
 // AI Referee: setup check -> live set -> upload -> summary.
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { formatSeconds, referee } from '@pr/core';
-import { PoseSource } from '../../pose/PoseSource';
+// Camera + pose model load only when a set starts, not at app start (keeps launch light).
+const PoseSource = lazy(() => import('../../pose/PoseSource').then((m) => ({ default: m.PoseSource })));
 import type { PoseSourceHandle, SourceInfo } from '../../pose/types';
 import { Skeleton } from '../../components/Skeleton';
 import { Button } from '../../components/Button';
@@ -163,6 +164,7 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }} edges={['top', 'bottom']}>
       <View style={{ flex: 1 }} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+        <Suspense fallback={<View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator color={color.accent} accessibilityLabel="Starting the camera" /></View>}>
         <PoseSource
           ref={cam}
           style={{ flex: 1 }}
@@ -173,6 +175,7 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
         >
           {info && <Skeleton frame={frame} aspect={info.aspect} mirrored={info.mirrored} width={size.w} height={size.h} bad={bad} />}
         </PoseSource>
+        </Suspense>
 
         {/* Top bar */}
         <View style={{ position: 'absolute', top: space.md, left: space.md, right: space.md, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>

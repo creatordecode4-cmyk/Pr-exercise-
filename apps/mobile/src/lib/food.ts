@@ -5,7 +5,8 @@ import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { addMacros, newItem, toLogRows, ZERO, type Macros, type MealItem, type MealLabel } from '@pr/core';
+import { newItem, sumMeals, toLogRows, type Macros, type MealItem, type MealLabel } from '@pr/core';
+import { loadMeals, midnight, type MealRow } from '@pr/data';
 import { supabase } from './supabase';
 
 const need = () => {
@@ -78,8 +79,7 @@ export async function deleteMeal(id: string) {
   if (error) throw new Error(error.message);
 }
 
-type ItemRow = Macros & { name: string };
-export type MealRow = { id: string; label: MealLabel; eaten_at: string; meal_items: ItemRow[] };
+export type { MealRow } from '@pr/data';
 export type FoodDay = { meals: MealRow[]; totals: Macros };
 
 /** Today's meals (local midnight onwards) and their totals. Reloads on focus. */
@@ -88,21 +88,13 @@ export function useFoodToday(me: string | undefined) {
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
     if (!me || !supabase) return;
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const { data: rows, error: e } = await supabase
-      .from('meals')
-      .select('id, label, eaten_at, meal_items (name, kcal, protein_g, carbs_g, fat_g)')
-      .gte('eaten_at', start.toISOString())
-      .order('eaten_at', { ascending: true });
-    if (e) { setError(e.message); return; }
-    const meals = (rows ?? []) as MealRow[];
-    // numeric columns can arrive as strings; Number() keeps the sums honest.
-    const totals = meals.flatMap((m) => m.meal_items).reduce((t, i) => addMacros(t, {
-      kcal: Number(i.kcal), protein_g: Number(i.protein_g ?? 0), carbs_g: Number(i.carbs_g ?? 0), fat_g: Number(i.fat_g ?? 0),
-    }), ZERO);
-    setData({ meals, totals });
-    setError(null);
+    try {
+      const meals = await loadMeals(supabase, midnight());
+      setData({ meals, totals: sumMeals(meals) });
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   }, [me]);
   useFocusEffect(useCallback(() => { reload(); }, [reload]));
   return { data, error, reload };

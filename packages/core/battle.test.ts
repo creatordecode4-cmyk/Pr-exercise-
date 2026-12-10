@@ -34,3 +34,18 @@ test('battle: open challenges expire after 48 h; finished ones never do', () => 
   assert.equal(timeLeft(row({}), late), null);
   assert.equal(stateText('incoming', 'Aman'), 'Aman challenged you');
 });
+
+test('replayAt: counts, form and faults at a moment in time', async () => {
+  const { replayAt } = await import('./battle.ts');
+  const r = (user_id: string, rep_no: number, at_ms: number | null, valid: boolean, form_score: number, reason: string | null = null) =>
+    ({ user_id, rep_no, at_ms, valid, form_score, reason });
+  const reps = [
+    r('a', 1, 1000, true, 0.9), r('a', 2, 2000, false, 0, 'Not deep enough'), r('a', 3, 3000, true, 0.7, 'Heels lifting'),
+    r('a', 4, 4000, false, 0, 'Not deep enough'), r('a', 5, null, true, 1), r('b', 1, 500, true, 0.5),
+  ];
+  assert.deepEqual(replayAt(reps, 'a', 0), { valid: 0, attempts: 0, formPct: null, faults: [] });
+  assert.deepEqual(replayAt(reps, 'a', 2500), { valid: 1, attempts: 2, formPct: 90, faults: ['Not deep enough'] });
+  // Newest first, no duplicates; untimed rep 5 never shows; b's reps never leak into a's panel.
+  assert.deepEqual(replayAt(reps, 'a', 99_000), { valid: 2, attempts: 4, formPct: 80, faults: ['Not deep enough', 'Heels lifting'] });
+  assert.equal(replayAt(reps, 'b', 99_000).valid, 1);
+});

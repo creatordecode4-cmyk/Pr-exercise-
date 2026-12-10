@@ -14,6 +14,7 @@ import { Chip } from '../components/Chip';
 import { useAuth } from '../lib/auth';
 import { setPace, setPaused, taskText, useJourney } from '../lib/journey';
 import { color, font, radius, space, type } from '../theme';
+import { ErrorNote } from '../components/ErrorNote';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -30,7 +31,7 @@ export default function JourneyScreen() {
     setBusy(false);
   };
 
-  if (error) return <Screen><Text style={[type.body, { color: color.red }]}>Could not load your journey: {error}</Text><Button label="Try again" onPress={reload} /></Screen>;
+  if (error) return <Screen><ErrorNote what="load your journey" error={error} onRetry={reload} /></Screen>;
   if (!j || !profile) return <Screen><Text style={type.small}>Loading your journey…</Text></Screen>;
 
   const stage = j.plan.stage;

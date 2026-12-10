@@ -18,6 +18,8 @@ import { name as cardName, useSocial } from '../lib/battles';
 import { useFoodToday } from '../lib/food';
 import { supabase } from '../lib/supabase';
 import { color, radius, space, type } from '../theme';
+import { ErrorNote } from '../components/ErrorNote';
+import { TextLink } from '../components/TextLink';
 
 const n = (x: number) => x.toLocaleString('en-US');
 
@@ -28,7 +30,7 @@ export default function Home() {
   const [rankError, setRankError] = useState<string | null>(null);
   // STUB: last set stays mock until set history is built.
   const { data: food } = useFoodToday(session?.user.id);
-  const { data: j } = useJourney(profile);
+  const { data: j, error: jError, reload: jReload } = useJourney(profile);
   const { data: social } = useSocial(session?.user.id);
   const now = Date.now();
   // Inbox: a friend's challenge waiting for you, else a battle where it's your turn.
@@ -64,10 +66,11 @@ export default function Home() {
       <RankCard rank={rank} error={rankError} />
 
       <GlassCard style={{ gap: space.md }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={type.label}>{!j ? 'Loading your plan…' : j.pausedNow ? 'Paused' : j.todayPlan && !j.todayDone ? 'Next up today' : 'Next session'}</Text>
-          {j && <Text style={type.small} onPress={() => router.push('/journey')} accessibilityRole="link">{STAGES[j.plan.stage]} · {Math.round(j.stageProgress * 100)}%</Text>}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={type.label}>{!j ? (jError ? 'Your plan' : 'Loading your plan…') : j.pausedNow ? 'Paused' : j.todayPlan && !j.todayDone ? 'Next up today' : 'Next session'}</Text>
+          {j && <TextLink label={`${STAGES[j.plan.stage]} · ${Math.round(j.stageProgress * 100)}%`} a11yLabel={`Your journey: ${STAGES[j.plan.stage]}, ${Math.round(j.stageProgress * 100)}% to the next stage`} onPress={() => router.push('/journey')} />}
         </View>
+        {!j && jError && <ErrorNote what="load your plan" error={jError} onRetry={jReload} />}
         <Text style={[type.h2, { fontVariant: ['tabular-nums'] }]}>{j?.nextTask ? taskText(j.nextTask) : j ? 'All done this week' : ' '}</Text>
         {j?.nextTask && !j.pausedNow && (
           <Button label="Open AI referee" onPress={() => router.push(`/referee/${j.nextTask!.exerciseId}`)}
@@ -106,7 +109,7 @@ export default function Home() {
 }
 
 function RankCard({ rank, error }: { rank: Rank | null; error: string | null }) {
-  if (error) return <GlassCard><Text style={[type.body, { color: color.red }]}>Could not load your rank: {error}</Text></GlassCard>;
+  if (error) return <GlassCard><ErrorNote what="load your rank" error={error} /></GlassCard>;
   if (!rank) return <GlassCard><Text style={type.small}>Loading your rank…</Text></GlassCard>;
   return (
     <GlassCard style={{ gap: space.md }}>

@@ -11,3 +11,5 @@ export * from './journey';
 export * from './nutrition';
 export * from './battle';
 export * from './food';
+export * from './theme';
+export * from './errors';

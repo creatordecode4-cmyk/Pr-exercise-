@@ -1,3 +1,5 @@
+import { localToday } from './dates.ts';
+
 // Meal items, portion edits and totals. Everything here is an ESTIMATE: shown rounded, never as exact.
 
 /** Shown wherever scan numbers appear. Photo estimates are usually off by this much or more. */
@@ -140,3 +142,26 @@ export function searchFoods(query: string, limit = 8) {
   const contains = FOODS.filter((f) => !f.name.toLowerCase().startsWith(q) && f.name.toLowerCase().includes(q));
   return [...starts, ...contains].slice(0, limit);
 }
+
+// ---------- logged meals (rows from the meals table) ----------
+
+export type MealRow = { id: string; label: MealLabel; eaten_at: string; meal_items: (Macros & { name: string })[] };
+
+/** numeric columns can arrive as strings; Number() keeps the sums honest. */
+export function mealMacros(m: MealRow): Macros {
+  return m.meal_items.reduce((t, i) => addMacros(t, {
+    kcal: Number(i.kcal), protein_g: Number(i.protein_g ?? 0), carbs_g: Number(i.carbs_g ?? 0), fat_g: Number(i.fat_g ?? 0),
+  }), ZERO);
+}
+export const sumMeals = (ms: MealRow[]) => ms.map(mealMacros).reduce(addMacros, ZERO);
+
+/** kcal per local day for the given dates (missing days are 0). */
+export function kcalByDay(ms: MealRow[], days: string[]): number[] {
+  const by: Record<string, number> = {};
+  for (const m of ms) {
+    const d = localToday(new Date(m.eaten_at));
+    by[d] = (by[d] ?? 0) + mealMacros(m).kcal;
+  }
+  return days.map((d) => by[d] ?? 0);
+}
+

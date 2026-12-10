@@ -78,3 +78,19 @@ test('macro targets fill the kcal', () => {
   assert.ok(Math.abs(m.protein_g * 4 + m.carbs_g * 4 + m.fat_g * 9 - 2200) < 10);
   assert.equal(macroTargets(1200, 300).carbs_g, 0); // never negative
 });
+
+test('logged meals: string numerics, null macros, per-day kcal', async () => {
+  const { kcalByDay, sumMeals } = await import('./food.ts');
+  const { localToday } = await import('./dates.ts');
+  const at = (d: Date) => d.toISOString();
+  const today = new Date(); today.setHours(13, 0, 0, 0);
+  const yest = new Date(today); yest.setDate(yest.getDate() - 1);
+  const item = (kcal: unknown, protein_g: unknown = 1) => ({ name: 'x', kcal, protein_g, carbs_g: null, fat_g: '2.5' }) as never;
+  const meals = [
+    { id: '1', label: 'lunch' as const, eaten_at: at(today), meal_items: [item('200.5'), item(100, null)] },
+    { id: '2', label: 'snack' as const, eaten_at: at(today), meal_items: [item(50)] },
+    { id: '3', label: 'dinner' as const, eaten_at: at(yest), meal_items: [item(700)] },
+  ];
+  assert.deepEqual(sumMeals(meals.slice(0, 2)), { kcal: 350.5, protein_g: 2, carbs_g: 0, fat_g: 7.5 });
+  assert.deepEqual(kcalByDay(meals, [localToday(yest), localToday(today), '1999-01-01']), [700, 350.5, 0]);
+});

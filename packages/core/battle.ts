@@ -72,3 +72,30 @@ export function stateText(s: BattleState, friend: string): string {
     declined: 'Declined',
   }[s];
 }
+
+// ---------- replay (desktop arena) ----------
+
+/** One rep as battle_replay() returns it. at_ms is from the start of that player's set. */
+export type ReplayRep = { user_id: string; rep_no: number; valid: boolean; reason: string | null; form_score: number; at_ms: number | null };
+
+export type ReplaySide = { valid: number; attempts: number; formPct: number | null; faults: string[] };
+
+/**
+ * What one player's panel shows `tMs` into the replay: valid reps so far, average form of the valid
+ * ones, and the latest distinct fault reasons (newest first, at most 3). Reps without timing never appear.
+ */
+export function replayAt(reps: ReplayRep[], userId: string, tMs: number): ReplaySide {
+  const seen = reps.filter((r) => r.user_id === userId && r.at_ms !== null && r.at_ms <= tMs).sort((a, b) => a.at_ms! - b.at_ms!);
+  const valid = seen.filter((r) => r.valid);
+  const faults: string[] = [];
+  for (const r of [...seen].reverse()) {
+    if (r.reason && !faults.includes(r.reason)) faults.push(r.reason);
+    if (faults.length === 3) break;
+  }
+  return {
+    valid: valid.length,
+    attempts: seen.length,
+    formPct: valid.length ? Math.round((valid.reduce((s, r) => s + r.form_score, 0) / valid.length) * 100) : null,
+    faults,
+  };
+}
