@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { STAGES, battleState, mock, opponentOf, overallRank, rankFromXp, timeLeft, type Rank } from '@pr/core';
+import { STAGES, battleState, macroTargets, mock, opponentOf, overallRank, rankFromXp, timeLeft, type Rank } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
 import { ProgressBar } from '../components/ProgressBar';
+import { FuelCard } from '../components/FuelCard';
 import { Button } from '../components/Button';
 import { Avatar } from '../components/Avatar';
 import { Chip } from '../components/Chip';
@@ -14,6 +15,7 @@ import { RankEmblem } from '../components/RankEmblem';
 import { useAuth } from '../lib/auth';
 import { exerciseName, taskText, useJourney } from '../lib/journey';
 import { name as cardName, useSocial } from '../lib/battles';
+import { useFoodToday } from '../lib/food';
 import { supabase } from '../lib/supabase';
 import { color, radius, space, type } from '../theme';
 
@@ -24,8 +26,8 @@ export default function Home() {
   const name = profile?.display_name || 'there';
   const [rank, setRank] = useState<Rank | null>(null);
   const [rankError, setRankError] = useState<string | null>(null);
-  // STUB: last set and calories eaten stay mock until set history and food logging are built.
-  const { fuel } = mock.home;
+  // STUB: last set stays mock until set history is built.
+  const { data: food } = useFoodToday(session?.user.id);
   const { data: j } = useJourney(profile);
   const { data: social } = useSocial(session?.user.id);
   const now = Date.now();
@@ -96,13 +98,9 @@ export default function Home() {
           icon={<Ionicons name="flash-outline" size={18} color={color.text} />} />
       )}
 
-      <GlassCard style={{ gap: space.sm }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={type.h3}>Fuel today</Text>
-          <Text style={[type.small, { fontVariant: ['tabular-nums'] }]}>{n(fuel.kcal)} / {j?.targets ? `${n(j.targets.kcal)} kcal est.` : '—'}</Text>
-        </View>
-        {j?.targets && <ProgressBar value={fuel.kcal} max={j.targets.kcal} label="Calories eaten today" tone="mint" />}
-      </GlassCard>
+      <Pressable onPress={() => router.push('/food')} accessibilityRole="link" accessibilityLabel="Open Food">
+        <FuelCard eaten={food?.totals ?? null} target={j?.targets ? macroTargets(j.targets.kcal, j.targets.proteinG) : null} />
+      </Pressable>
     </Screen>
   );
 }

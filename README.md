@@ -2,8 +2,9 @@
 
 ```
 npm install
-npm test                    # core tests: rank maths, onboarding, AI referee (fixtures)
+npm test                    # core + food-scan logic tests (mocked model, no API calls)
 npm run test:db             # migrations on a throwaway Postgres: RLS + server XP tests
+npm run test:fn             # food-scan edge function handler, fetch mocked (uses Deno via npx)
 npm run typecheck           # core (incl. tests) + mobile
 npm run web                 # or: cd apps/mobile && npx expo start
 ```
@@ -66,3 +67,15 @@ The web build shows a notice instead of the camera.
   The client never writes battles, results or XP. Battle sets earn no per-rep training XP.
 - Server sanity checks (`battle_sanity`): too fast, identical rep timing, impossible angles, too short / too long.
   A failed check marks the battle `flagged`: no XP until a reviewer runs `select public.clear_battle('<id>')` in the SQL editor.
+
+## Food scan + meal logging
+- Photo -> `supabase/functions/food-scan` (Edge Function) -> Claude vision -> JSON items -> the app.
+  Deploy: `supabase functions deploy food-scan` and `supabase secrets set ANTHROPIC_API_KEY=...`
+  (see `supabase/functions/.env.example`). The key is a server secret; it is never in the app or any `EXPO_PUBLIC_` var.
+- Server checks: signed-in user, body <= ~2 MB, JPEG/PNG/WebP magic bytes, rate limit (3 a minute, 30 a day, failed
+  scans count) via `claim_food_scan()`. The app cannot insert, update or delete `food_scans`.
+- The model replies with schema-constrained JSON; `_shared/food.ts` validates ranges, retries once, then the app shows a
+  friendly error and opens manual add. All numbers are shown rounded with "Estimate, about ±12 to 20%".
+- Photos stay in memory unless the user turns on "Keep photo" (then a private `food-photos` bucket, `<user>/<scan>.jpg`).
+- Meals are saved atomically with `log_meal()`. Targets: kcal + protein from the plan, fat 28% of kcal, carbs the rest.
+- Manual add uses a small local table in `packages/core/food.ts` (STUB, ~40 foods).

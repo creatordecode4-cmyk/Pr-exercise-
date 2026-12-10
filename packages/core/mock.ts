@@ -3,8 +3,6 @@ import type { Exercise } from './types';
 
 export const home = {
   lastSet: 'Push-ups done · form 94% · +40 XP',
-  /** kcal eaten today. The goal comes from nutrition.ts. */
-  fuel: { kcal: 1420 },
 };
 
 export const exercises: Exercise[] = [

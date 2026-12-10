@@ -29,7 +29,7 @@
         "react-native-pose-detection",
         {
           "model": "full",
-          "cameraPermissionText": "The AI referee uses the camera to count your reps and check your form. Video never leaves your phone."
+          "cameraPermissionText": "The camera counts your reps and checks your form; that video never leaves your phone. When you scan a meal, that one photo is sent to our server for nutrition analysis."
         }
       ],
       [
@@ -43,7 +43,15 @@
           }
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "The camera counts your reps and checks your form; that video never leaves your phone. When you scan a meal, that one photo is sent to our server for nutrition analysis.",
+          "photosPermission": "Choose a meal photo to estimate its nutrition. Only the photo you pick is sent for analysis.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "scheme": "prexercise",
     "backgroundColor": "#070B16"

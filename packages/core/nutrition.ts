@@ -82,3 +82,13 @@ export function dailyTargets(p: { weightKg: number; heightCm: number; age: numbe
 
 export const NOT_MEDICAL_ADVICE =
   'Calorie and protein numbers are estimates (Mifflin-St Jeor), not medical advice. If you have a health condition, are pregnant, or have had an eating disorder, talk to a doctor first.';
+
+/** Share of daily kcal from fat. Carbs get what's left after protein and fat. */
+export const FAT_SHARE = 0.28;
+
+/** Daily macro targets in grams from the plan's kcal and protein. Estimates, like the kcal they come from. */
+export function macroTargets(kcal: number, proteinG: number) {
+  const fat_g = Math.round((kcal * FAT_SHARE) / 9);
+  const carbs_g = Math.max(0, Math.round((kcal - proteinG * 4 - fat_g * 9) / 4));
+  return { kcal, protein_g: proteinG, carbs_g, fat_g };
+}

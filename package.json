@@ -6,10 +6,11 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test --experimental-strip-types \"packages/**/*.test.ts\"",
+    "test": "node --test --experimental-strip-types \"packages/**/*.test.ts\" \"supabase/functions/**/*.test.ts\"",
     "typecheck": "tsc -p packages/core && npm run typecheck -w mobile",
     "web": "npm run web -w mobile",
-    "test:db": "supabase/tests/run.sh"
+    "test:db": "supabase/tests/run.sh",
+    "test:fn": "cd supabase/functions && npx -y deno@2.9.9 test --allow-env food-scan/handler_test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
