@@ -58,8 +58,14 @@ export async function sendChallenge(opponent: string, exerciseId: string, second
   fail(error);
   return data as string;
 }
+/** Live: both play at the same time. The friend has 10 minutes to accept. */
+export async function sendLiveChallenge(opponent: string, exerciseId: string, seconds: number): Promise<string> {
+  const { data, error } = await need().rpc('send_live_challenge', { p_opponent: opponent, p_exercise: exerciseId, p_duration: seconds });
+  fail(error);
+  return data as string;
+}
 export async function respondChallenge(battleId: string, accept: boolean) {
   fail((await need().rpc('respond_challenge', { p_battle: battleId, p_accept: accept })).error);
 }
-export const refereePath = (b: Pick<BattleRow, 'id' | 'exercise_id' | 'duration_s'>) =>
-  `/referee/${b.exercise_id}?battle=${b.id}&seconds=${b.duration_s}` as const;
+export const refereePath = (b: Pick<BattleRow, 'id' | 'exercise_id' | 'duration_s' | 'mode'>) =>
+  `/referee/${b.exercise_id}?battle=${b.id}&seconds=${b.duration_s}${b.mode === 'live' ? '&live=1' : ''}` as const;

@@ -12,14 +12,18 @@ import { Skeleton } from '../../components/Skeleton';
 import { Button } from '../../components/Button';
 import { usePhoneMotion } from '../../lib/motion';
 import { finishSet, setLastSet, startBattleSet, startSession } from '../../lib/sets';
+import { useAuth } from '../../lib/auth';
+import { useLiveBattle } from '../../lib/live';
+import { LiveLobby, LiveCountdown, LiveOpponent } from '../../components/LivePanels';
 import { saveRecording } from '../../lib/recording';
 import { color, font, glass, radius, space, touch, type } from '../../theme';
 
-type Stage = 'setup' | 'starting' | 'live' | 'paused' | 'saving';
+// 'ready' = live battle: pressed Ready, waiting for the server's start time.
+type Stage = 'setup' | 'starting' | 'ready' | 'live' | 'paused' | 'saving';
 const UI_EVERY_MS = 33; // redraw at most ~30 times a second
 
 export default function Referee() {
-  const { exercise: id, battle, seconds } = useLocalSearchParams<{ exercise: string; battle?: string; seconds?: string }>();
+  const { exercise: id, battle, seconds, live } = useLocalSearchParams<{ exercise: string; battle?: string; seconds?: string; live?: string }>();
   const ex = referee.EXERCISES[id ?? ''];
   if (!ex) {
     return (
@@ -31,11 +35,13 @@ export default function Referee() {
   }
   // Battle mode: a fixed time limit set by the battle (the server re-checks it). No pause, no early finish.
   const limit = battle ? Number(seconds) : NaN;
-  return <RefereeFor ex={ex} battle={battle && limit > 0 ? { id: battle, ms: limit * 1000 } : null} />;
+  return <RefereeFor ex={ex} battle={battle && limit > 0 ? { id: battle, ms: limit * 1000, live: live === '1' } : null} />;
 }
 
-function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string; ms: number } | null }) {
+function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string; ms: number; live: boolean } | null }) {
   const cam = useRef<PoseSourceHandle>(null);
+  const { session: auth } = useAuth();
+  const lv = useLiveBattle(battle?.live ? battle.id : null, auth?.user.id);
   const [stage, setStage] = useState<Stage>('setup');
   const [info, setInfo] = useState<SourceInfo | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -93,13 +99,14 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
       const l = session.current.push(f);
       if (record) recorded.current.push(f);
       if (now - lastUi.current > UI_EVERY_MS || l.lastRep !== lastRep.current) setLive(l); // never miss a rep result
+      if (battle?.live && l.lastRep && l.lastRep !== lastRep.current && sessionId.current) lv.sendRep(sessionId.current, l.lastRep);
       lastRep.current = l.lastRep;
     }
     if (now - lastUi.current > UI_EVERY_MS) {
       lastUi.current = now;
       setFrame(f);
     }
-  }, [ex, info, record]);
+  }, [ex, info, record, battle?.live, lv.sendRep]);
 
   const ready = checks !== null && referee.setupPassed(checks);
 
@@ -121,6 +128,30 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
     setLive(session.current.live);
     setStage('live');
   };
+
+  // Live: Ready opens your session on the server; the set begins at the server's start time (same moment on both phones).
+  const getReady = async () => {
+    if (!ready || !info) return;
+    setError(null);
+    setStage('starting');
+    try {
+      sessionId.current = await lv.ready();
+      setStage('ready');
+    } catch (e) {
+      setError(`Can't get ready: ${e instanceof Error ? e.message : String(e)}`);
+      setStage('setup');
+    }
+  };
+  const livePhase = lv.phase.phase;
+  useEffect(() => {
+    if (!battle?.live || !info || stageRef.current !== 'ready' || livePhase !== 'live' || lv.phase.phase !== 'live') return;
+    session.current = referee.createSession(ex, info.aspect);
+    recorded.current = [];
+    lastRep.current = null;
+    clock.current = { runMs: 0, since: Date.now() - lv.phase.elapsedMs }; // aligned to the server start
+    setLive(session.current.live);
+    setStage('live');
+  }, [livePhase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pause = () => {
     clock.current.runMs += Date.now() - clock.current.since;
@@ -152,7 +183,7 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
       result, sessionId: sessionId.current, recordingSaved };
     setLastSet({ ...base, upload: null });
     const upload = await finishSet({ sessionId: sessionId.current, exerciseId: ex.id, reps: result.reps, flags: result.flags,
-      battleId: battle?.id });
+      battleId: battle?.id, live: battle?.live });
     setLastSet({ ...base, upload });
     router.replace(battle ? `/battle-result/${battle.id}` : '/set-summary');
   };
@@ -179,7 +210,7 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
 
         {/* Top bar */}
         <View style={{ position: 'absolute', top: space.md, left: space.md, right: space.md, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <IconButton name="close" label="Leave without saving" onPress={() => router.back()} disabled={isLive || stage === 'saving'} />
+          <IconButton name="close" label={battle?.live && stage === 'ready' ? 'Leave the live battle' : 'Leave without saving'} onPress={() => router.back()} disabled={isLive || stage === 'saving'} />
           <View style={{ flex: 1 }}>
             <Text style={[type.h3, { textShadowColor: '#000', textShadowRadius: 4 }]}>{ex.name}</Text>
             {ex.tuning === 'untuned' && <Text style={[type.small, { color: color.accent }]}>Beta: thresholds not tuned yet</Text>}
@@ -188,11 +219,15 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
           <IconButton name="camera-reverse-outline" label="Switch camera" onPress={() => cam.current?.flip()} disabled={isLive} />
         </View>
 
-        {stage === 'setup' || stage === 'starting'
+        {battle?.live && stage === 'ready' && lv.phase.phase === 'countdown' && <LiveCountdown n={lv.phase.n} />}
+        {battle?.live && (stage === 'setup' || stage === 'starting' || stage === 'ready')
+          ? <LiveLobby lv={lv} me={auth?.user.id ?? ''} checks={checks} setupOk={ready} stage={stage} error={error} onReady={getReady} camera={ex.camera} />
+          : stage === 'setup' || stage === 'starting'
           ? <SetupPanel ex={ex} battleSeconds={battle ? battle.ms / 1000 : null} checks={checks} ready={ready} starting={stage === 'starting'} error={error} onStart={start}
               dev={__DEV__ ? { record, setRecord, nativeOverlay, setNativeOverlay } : null} />
           : <LiveHud ex={ex} live={live} elapsed={elapsed} limitMs={battle?.ms ?? null} stage={stage} recording={record}
-              onPause={pause} onResume={resume} onFinish={finish} />}
+              onPause={pause} onResume={resume} onFinish={finish}
+              opponent={battle?.live ? <LiveOpponent lv={lv} me={auth?.user.id ?? ''} mine={live} /> : null} />}
       </View>
     </SafeAreaView>
   );
@@ -248,7 +283,7 @@ function SetupPanel({ ex, battleSeconds, checks, ready, starting, error, onStart
   );
 }
 
-function LiveHud({ ex, live, elapsed, limitMs, stage, recording, onPause, onResume, onFinish }: {
+function LiveHud({ ex, live, elapsed, limitMs, stage, recording, onPause, onResume, onFinish, opponent }: {
   ex: referee.Exercise;
   live: referee.Live | null;
   elapsed: number;
@@ -259,6 +294,7 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, onPause, onResu
   onPause: () => void;
   onResume: () => void;
   onFinish: () => void;
+  opponent?: React.ReactNode;
 }) {
   const hold = ex.kind === 'hold';
   const big = hold ? formatSeconds((live?.valid ?? 0) * ex.secondsPerRep) : String(live?.valid ?? 0);
@@ -272,6 +308,7 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, onPause, onResu
         </View>
       )}
       <View style={[panel, { bottom: space.md }]}>
+        {opponent}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
           <Stat label={hold ? 'Valid hold' : 'Valid reps'} value={big} big />
           <Stat label="Form" value={live?.formPct === null || !live ? '—' : `${live.formPct}%`} />

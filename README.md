@@ -101,6 +101,21 @@ The web build shows a notice instead of the camera.
 - Server sanity checks (`battle_sanity`): too fast, identical rep timing, impossible angles, too short / too long.
   A failed check marks the battle `flagged`: no XP until a reviewer runs `select public.clear_battle('<id>')` in the SQL editor.
 
+## Live 1v1 battles (Supabase Realtime)
+- Flow: `send_live_challenge` (friend has 10 min) → `respond_challenge(accept)` → both phones pass the setup check and
+  call `live_ready` → the server sets `starts_at` = now + 4 s → both phones show the same 3-2-1 (each corrects its clock
+  with `server_now()`, shortest of 3 round trips) → the set runs for the chosen time → `submit_live_set` → the server judges
+  with the same `judge_battle()` as async battles.
+- Channel `battle:<id>` is a **private** Realtime channel: only the two players may join (policies on `realtime.messages`).
+  It carries presence and tiny rep events `{n, v, f, t}` (rep number, valid, form, ms since start). Never video or landmarks.
+  The other player's counter on screen is a preview; the server's count decides.
+- Server time window: a rep is stored only between `starts_at` and the end + 15 s, and never with a time ahead of the
+  server clock. Others are dropped (`live_rep_window` trigger). Same sanity checks as async (`battle_sanity`).
+- Disconnect: the phone shows "reconnecting" for 15 s, then "left"; the other player finishes the set. If a set isn't
+  submitted 60 s after the end, `settle_live_battle` marks the battle `left`: no winner, no XP for either player.
+- No Realtime (or no server clock): the lobby offers `convert_to_async` (before the start only).
+- Supabase setup: Realtime > Settings > turn **off** "Allow public access" so private channels are enforced.
+
 ## Food scan + meal logging
 - Photo -> `supabase/functions/food-scan` (Edge Function) -> Claude vision -> JSON items -> the app.
   Deploy: `supabase functions deploy food-scan` and `supabase secrets set ANTHROPIC_API_KEY=...`
@@ -145,4 +160,5 @@ The web build shows a notice instead of the camera.
 - Anti-cheat flags are client-reported signals; the server re-checks battles but cannot prove a set was real.
 - The phone and the desktop app can both roll the weekly plan over; running both at the same moment at the start of
   a week could write the week twice (the writes are idempotent upserts, so the risk is small).
+- Live battles: not yet tested on two real phones (see Phase 8B notes); clock sync is good to roughly half a round trip.
 - No push notifications, no offline queue for writes on desktop (the desktop app does not write user data).

@@ -19,11 +19,16 @@ export type BattleRow = {
   opponent_id: string;
   exercise_id: string;
   duration_s: number;
-  status: 'pending' | 'waiting' | 'accepted' | 'declined' | 'expired' | 'done' | 'flagged';
+  status: 'pending' | 'waiting' | 'accepted' | 'declined' | 'expired' | 'done' | 'flagged' | 'live' | 'left';
   created_at: string;
   expires_at: string;
   winner_id: string | null;
   review: { user_id: string; reason: string }[];
+  /** 'live': both play at the same time over Realtime. Missing on rows from before live battles = async. */
+  mode?: 'async' | 'live';
+  starts_at?: string | null;
+  /** Live battle: the player who never submitted. */
+  left_id?: string | null;
 };
 
 export type BattleState =
@@ -32,14 +37,21 @@ export type BattleState =
   | 'waiting'     // waiting for the friend
   | 'won' | 'lost' | 'draw'
   | 'review'      // judged, flagged for review: no XP yet
-  | 'expired' | 'declined';
+  | 'expired' | 'declined'
+  | 'lobby'          // live: both join, pass the setup check and press Ready
+  | 'live'           // live: the set is running / being judged
+  | 'opponent_left' | 'you_left';
 
 const OPEN = ['pending', 'waiting', 'accepted'];
 
 export function battleState(b: BattleRow, me: string, now: number): BattleState {
   const mine = b.challenger_id === me;
   if (OPEN.includes(b.status) && now >= Date.parse(b.expires_at)) return 'expired';
+  if (b.mode === 'live' && b.status === 'pending') return mine ? 'lobby' : 'incoming';
+  if (b.mode === 'live' && b.status === 'accepted') return 'lobby';
   switch (b.status) {
+    case 'live': return 'live';
+    case 'left': return b.left_id === me ? 'you_left' : 'opponent_left';
     case 'pending': return mine ? 'your_turn' : 'waiting';
     case 'waiting': return mine ? 'waiting' : 'incoming';
     case 'accepted': return mine ? 'waiting' : 'your_turn';
@@ -70,6 +82,10 @@ export function stateText(s: BattleState, friend: string): string {
     review: 'Flagged for review',
     expired: 'Expired',
     declined: 'Declined',
+    lobby: 'Live: get ready',
+    live: 'Live now',
+    opponent_left: `${friend} left`,
+    you_left: 'You left',
   }[s];
 }
 

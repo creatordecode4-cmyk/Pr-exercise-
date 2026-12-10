@@ -1,5 +1,5 @@
 // Battle Result. Everything here comes from the server's verdict; the app only displays it.
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Share, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -69,6 +69,13 @@ export default function BattleResult() {
     }
   }, [id, me]);
   useFocusEffect(useCallback(() => { reload(); }, [reload]));
+  // Live battle still being judged: ask the server every few seconds (it waits for the other set, up to 60 s after the end).
+  const liveOpen = data?.b.status === 'live';
+  useEffect(() => {
+    if (!liveOpen || !supabase || !id) return;
+    const t = setInterval(() => { supabase!.rpc('settle_live_battle', { p_battle: id }).then(() => reload(), () => undefined); }, 5000);
+    return () => clearInterval(t);
+  }, [liveOpen, id, reload]);
 
   if (!me) return null;
   if (!data) {
@@ -88,7 +95,7 @@ export default function BattleResult() {
   const mine = results.find((r) => r.user_id === me);
   const theirs = results.find((r) => r.user_id === them);
   const summary = referee.summarize({ reps: data.reps, flags: { out_of_frame: 0, low_confidence: 0, pose_jump: 0, identical_timing: false }, warning: null });
-  const finished = ['won', 'lost', 'draw', 'review', 'expired', 'declined'].includes(s);
+  const finished = ['won', 'lost', 'draw', 'review', 'expired', 'declined', 'opponent_left', 'you_left'].includes(s);
   const ex = exerciseName(b.exercise_id);
 
   const again = async () => {
@@ -102,7 +109,7 @@ export default function BattleResult() {
     setBusy(true);
     try {
       const nid = await sendChallenge(them, b.exercise_id, b.duration_s);
-      router.replace(refereePath({ id: nid, exercise_id: b.exercise_id, duration_s: b.duration_s }));
+      router.replace(refereePath({ id: nid, exercise_id: b.exercise_id, duration_s: b.duration_s, mode: 'async' }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -118,6 +125,9 @@ export default function BattleResult() {
     <Screen nav={false}>
       <Text style={type.label}>{ex} · {b.duration_s} s</Text>
       <Heading text={stateText(s, friend)} highlight={s === 'won' ? 'won' : s === 'review' ? 'review' : ''} />
+      {s === 'live' && <Text style={type.small} accessibilityLiveRegion="polite">Waiting for {friend}'s set to reach the server. It judges when both are in (or marks a player who left after 60 s).</Text>}
+      {s === 'opponent_left' && <Text style={type.small}>{friend} left before finishing. No winner and no XP lost. Your reps are below.</Text>}
+      {s === 'you_left' && <Text style={type.small}>Your set didn't reach the server in time, so the battle ended without a winner. No XP was lost.</Text>}
       {s === 'waiting' && <Text style={type.small}>{friend} has {timeLeft(b, Date.now())} to answer. The server judges when both sets are in.</Text>}
       {error && <Text style={[type.small, { color: color.red }]}>{error}</Text>}
 

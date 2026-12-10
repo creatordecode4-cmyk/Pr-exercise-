@@ -49,3 +49,15 @@ test('replayAt: counts, form and faults at a moment in time', async () => {
   assert.deepEqual(replayAt(reps, 'a', 99_000), { valid: 2, attempts: 4, formPct: 80, faults: ['Not deep enough', 'Heels lifting'] });
   assert.equal(replayAt(reps, 'b', 99_000).valid, 1);
 });
+
+test('live battle states', () => {
+  const live = (x: Partial<BattleRow>) => row({ mode: 'live', ...x });
+  assert.equal(battleState(live({ status: 'pending' }), A, now), 'lobby', 'challenger waits in the lobby');
+  assert.equal(battleState(live({ status: 'pending' }), B, now), 'incoming');
+  assert.equal(battleState(live({ status: 'accepted' }), A, now), 'lobby');
+  assert.equal(battleState(live({ status: 'accepted' }), B, now), 'lobby');
+  assert.equal(battleState(live({ status: 'live' }), B, now), 'live');
+  assert.equal(battleState(live({ status: 'left', left_id: B }), A, now), 'opponent_left');
+  assert.equal(battleState(live({ status: 'left', left_id: B }), B, now), 'you_left');
+  assert.equal(stateText('opponent_left', 'Aman'), 'Aman left');
+});

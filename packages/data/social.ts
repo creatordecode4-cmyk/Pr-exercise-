@@ -27,7 +27,7 @@ export async function loadSocial(db: SupabaseClient, me: string): Promise<Social
   const [f, c, b, r, p] = await Promise.all([
     db.from('friendships').select('user_id, friend_id, status, created_at'),
     db.from('profile_cards').select('id, display_name, avatar_url, online'),
-    db.from('battles').select('id, challenger_id, opponent_id, exercise_id, duration_s, status, created_at, expires_at, winner_id, review')
+    db.from('battles').select('id, challenger_id, opponent_id, exercise_id, duration_s, status, created_at, expires_at, winner_id, review, mode, starts_at, left_id')
       .order('created_at', { ascending: false }).limit(50),
     db.from('ranks').select('user_id, exercise_id, xp'),
     db.from('profiles').select('username').eq('id', me).single(),

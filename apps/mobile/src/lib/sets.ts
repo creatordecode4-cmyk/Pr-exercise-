@@ -13,6 +13,8 @@ export type PendingSet = {
   flags: referee.IntegrityFlags;
   /** Set for a battle set: finished with submit_battle_set (the server judges), never finish_session. */
   battleId?: string;
+  /** Live battle: finished with submit_live_set. */
+  live?: boolean;
 };
 
 export type Upload =
@@ -54,11 +56,11 @@ async function upload(set: PendingSet): Promise<Upload> {
     if (error) return { state: 'pending', error: error.message };
   }
   const { data, error } = set.battleId
-    ? await supabase.rpc('submit_battle_set', { p_battle: set.battleId, p_flags: set.flags })
+    ? await supabase.rpc(set.live ? 'submit_live_set' : 'submit_battle_set', { p_battle: set.battleId, p_flags: set.flags })
     : await supabase.rpc('finish_session', { p_session_id: set.sessionId, p_flags: set.flags });
   if (error) {
     // Finished by an earlier try whose answer got lost: the XP is already in.
-    if (error.message.includes('already finished')) return { state: 'saved', xp: null, tier: null, capped: false };
+    if (/already finished|already over/.test(error.message)) return { state: 'saved', xp: null, tier: null, capped: false };
     return { state: 'pending', error: error.message };
   }
   if (set.battleId) return { state: 'saved', xp: null, tier: null, capped: false }; // battle XP comes with the result

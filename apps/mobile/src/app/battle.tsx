@@ -12,7 +12,7 @@ import { Avatar } from '../components/Avatar';
 import { Chip } from '../components/Chip';
 import { useAuth } from '../lib/auth';
 import { exerciseName } from '../lib/journey';
-import { name, refereePath, respondChallenge, sendChallenge, useSocial, type Card, type Social } from '../lib/battles';
+import { name, refereePath, respondChallenge, sendChallenge, sendLiveChallenge, useSocial, type Card, type Social } from '../lib/battles';
 import { color, font, radius, space, touch, type } from '../theme';
 import { ErrorNote } from '../components/ErrorNote';
 import { TextLink } from '../components/TextLink';
@@ -26,6 +26,7 @@ export default function Battle() {
   const [friend, setFriend] = useState<string | null>(null);
   const [exercise, setExercise] = useState('pushup');
   const [seconds, setSeconds] = useState<number>(60);
+  const [live, setLive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
@@ -36,7 +37,7 @@ export default function Battle() {
 
   if (!me) return null;
   const now = Date.now();
-  const open = data?.battles.filter((b) => ['incoming', 'your_turn'].includes(battleState(b, me, now))) ?? [];
+  const open = data?.battles.filter((b) => ['incoming', 'your_turn', 'lobby', 'live'].includes(battleState(b, me, now))) ?? [];
   const recent = data?.battles.filter((b) => !open.includes(b)).slice(0, 10) ?? [];
   const picked = data?.friends.find((f) => f.id === friend);
 
@@ -45,8 +46,9 @@ export default function Battle() {
     setBusy(true);
     setSendError(null);
     try {
-      const id = await sendChallenge(picked.id, exercise, seconds);
-      router.push(refereePath({ id, exercise_id: exercise, duration_s: seconds })); // you play your set first
+      const id = await (live ? sendLiveChallenge : sendChallenge)(picked.id, exercise, seconds);
+      // Async: you play your set first. Live: you wait in the lobby for your friend.
+      router.push(refereePath({ id, exercise_id: exercise, duration_s: seconds, mode: live ? 'live' : 'async' }));
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -86,6 +88,12 @@ export default function Battle() {
         {BATTLE_SECONDS.map((s) => <Chip key={s} label={`${s} s`} selected={s === seconds} onPress={() => setSeconds(s)} />)}
       </View>
 
+      <Text style={type.label}>Mode</Text>
+      <View style={{ flexDirection: 'row', gap: space.sm }}>
+        <Chip label="Take turns" selected={!live} onPress={() => setLive(false)} />
+        <Chip label="Live, together now" selected={live} onPress={() => setLive(true)} />
+      </View>
+
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
         <Side label="You" who="Your rank" card={data?.cards[me]} tier={tierOf(data, me, exercise)} ring="accent" />
         <Text style={[type.h3, { color: color.muted }]} accessibilityLabel="versus">VS</Text>
@@ -105,7 +113,9 @@ export default function Battle() {
       {sendError && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="polite">{sendError}</Text>}
       <Button label={busy ? 'Sending…' : picked ? `Send challenge to ${name(picked)}` : 'Send challenge'}
         onPress={picked && !busy ? send : undefined} icon={<Ionicons name="flash" size={18} color={color.onAccent} />} />
-      <Text style={type.small}>You do your set first, then {picked ? name(picked) : 'your friend'} gets the challenge.</Text>
+      <Text style={type.small}>{live
+        ? `${picked ? name(picked) : 'Your friend'} has 10 minutes to join. You both pass the camera check, press Ready, and start on the same 3-2-1.`
+        : `You do your set first, then ${picked ? name(picked) : 'your friend'} gets the challenge.`}</Text>
 
       {recent.length > 0 && <Text style={type.label}>Recent battles</Text>}
       {recent.map((b) => <Row key={b.id} b={b} data={data!} />)}
@@ -166,14 +176,14 @@ function Invite({ b, data, onChange }: { b: BattleRow; data: Social; onChange: (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
         <Avatar name={friend} ring="blue" />
         <View style={{ flex: 1 }}>
-          <Text style={type.h3}>{state === 'incoming' ? `${friend} challenged you` : `Your turn vs ${friend}`}</Text>
+          <Text style={type.h3}>{state === 'incoming' ? `${friend} challenged you${b.mode === 'live' ? ' live' : ''}` : state === 'your_turn' ? `Your turn vs ${friend}` : `Live vs ${friend}`}</Text>
           <Text style={type.small}>{exerciseName(b.exercise_id)} · {b.duration_s} s · {timeLeft(b, Date.now())}</Text>
         </View>
       </View>
       {err && <Text style={[type.small, { color: color.red }]}>{err}</Text>}
       <View style={{ flexDirection: 'row', gap: space.sm }}>
         {state === 'incoming' && <Button style={{ flex: 1 }} variant="secondary" label="Decline" onPress={busy ? undefined : () => act(false)} />}
-        <Button style={{ flex: 1, borderRadius: radius.md }} label={busy ? '…' : state === 'incoming' ? 'Accept & play' : 'Play now'}
+        <Button style={{ flex: 1, borderRadius: radius.md }} label={busy ? '…' : state === 'incoming' ? (b.mode === 'live' ? 'Join live' : 'Accept & play') : state === 'your_turn' ? 'Play now' : 'Open'}
           onPress={busy ? undefined : () => act(true)} />
       </View>
     </GlassCard>
