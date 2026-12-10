@@ -1,25 +1,5 @@
 -- RLS tests. Run via ./run.sh. Any failure raises and stops the run.
-create schema tests;
-grant usage on schema tests to anon, authenticated;
-create function tests.ok(cond boolean, msg text) returns void language plpgsql as $$
-begin
-  if cond is not true then raise exception 'FAIL - %', msg; end if;
-  raise notice 'ok - %', msg;
-end $$;
-create function tests.throws(q text, msg text) returns void language plpgsql as $$
-begin
-  execute q;
-  raise exception 'FAIL - % (expected an error, got none)', msg;
-exception when others then
-  if sqlerrm like 'FAIL - %' then raise; end if;
-  raise notice 'ok - % (%)', msg, sqlerrm;
-end $$;
-create function tests.affected(q text) returns int language plpgsql as $$
-declare n int; begin execute q; get diagnostics n = row_count; return n; end $$;
-create function tests.as_user(id text) returns void language plpgsql as $$
-begin perform set_config('request.jwt.claim.sub', coalesce(id, ''), false); end $$;
-grant execute on all functions in schema tests to anon, authenticated;
-
+-- Leaves users A, B (friends) and C (stranger) for xp_test.sql.
 -- A and B will be friends, C is a stranger.
 insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-00000000000a', 'rohan@example.com', '{"full_name":"Rohan"}'),
@@ -50,11 +30,14 @@ select tests.throws($$insert into public.profiles (id) values ('00000000-0000-00
 insert into public.friendships (user_id, friend_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000b');
 select tests.throws($$insert into public.friendships (user_id, friend_id, status) values (auth.uid(), '00000000-0000-0000-0000-00000000000c', 'accepted')$$, 'A cannot create an already-accepted friendship');
 select tests.ok(tests.affected($$update public.friendships set status = 'accepted'$$) = 0, 'A cannot accept own request');
-insert into public.ranks (exercise_id, xp, tier) values ('pushup', 2480, 'Gold II');
 insert into public.workout_sessions (id, exercise_id) values ('11111111-1111-1111-1111-111111111111', 'pushup');
 insert into public.rep_events (session_id, rep_no, valid, form_score) values ('11111111-1111-1111-1111-111111111111', 1, true, 0.9);
 insert into public.meals (id, label) values ('22222222-2222-2222-2222-222222222222', 'lunch');
 select tests.throws($$insert into public.battles (opponent_id, exercise_id) values ('00000000-0000-0000-0000-00000000000b', 'pushup')$$, 'A cannot challenge B before friendship is accepted');
+
+reset role;
+insert into public.ranks (user_id, exercise_id, xp, tier) values ('00000000-0000-0000-0000-00000000000a', 'pushup', 2480, 'Gold II');
+set role authenticated;
 
 -- ===== as B (friend once accepted) =====
 select tests.as_user('00000000-0000-0000-0000-00000000000b');
@@ -65,7 +48,7 @@ select tests.ok((select count(*) from public.profiles) = 1, 'friend B still cann
 select tests.ok((select count(*) from public.workout_sessions) = 0, 'friend B cannot read A sessions');
 select tests.ok((select count(*) from public.rep_events) = 0, 'friend B cannot read A rep events');
 select tests.throws($$insert into public.rep_events (session_id, rep_no, valid, form_score) values ('11111111-1111-1111-1111-111111111111', 2, true, 1)$$, 'B cannot add reps to A session');
-select tests.ok(tests.affected($$update public.ranks set xp = 0$$) = 0, 'B cannot change A rank');
+select tests.throws($$update public.ranks set xp = 0$$, 'B cannot change A rank');
 
 -- ===== A challenges B, and tries C =====
 select tests.as_user('00000000-0000-0000-0000-00000000000a');
@@ -77,7 +60,7 @@ select tests.as_user('00000000-0000-0000-0000-00000000000b');
 select tests.ok((select count(*) from public.battles) = 1, 'B sees the battle');
 select tests.throws($$update public.battles set opponent_id = '00000000-0000-0000-0000-00000000000c'$$, 'B cannot swap the opponent');
 select tests.ok(tests.affected($$update public.battles set status = 'accepted'$$) = 1, 'B accepts the battle');
-insert into public.battle_results (battle_id, valid_reps, form_score, xp_awarded) values ('33333333-3333-3333-3333-333333333333', 34, 0.88, 30);
+insert into public.battle_results (battle_id, valid_reps, form_score) values ('33333333-3333-3333-3333-333333333333', 34, 0.88);
 select tests.throws($$insert into public.battle_results (battle_id, user_id, valid_reps) values ('33333333-3333-3333-3333-333333333333', '00000000-0000-0000-0000-00000000000a', 0)$$, 'B cannot write A result');
 
 -- ===== as C (stranger) =====

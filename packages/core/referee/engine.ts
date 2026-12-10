@@ -1,0 +1,231 @@
+import { movingAverage, poseView } from './geometry.ts';
+import type { Fault, Frame, HoldExercise, Phase, RepEvent, RepExercise } from './types.ts';
+
+/** Frames averaged per measure. 5 frames = 250 ms at 20 fps: little lag, kills single-frame jitter. */
+export const SMOOTHING_WINDOW = 5;
+/** Each fault in the warning zone costs up to this much form score; a failed one costs exactly this. */
+const FAULT_PENALTY = 0.5;
+
+const round = (v: number, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
+
+type Verdict = { failed: boolean; penalty: number };
+
+/** How bad one judged value is: 0 penalty below warn, linear to FAULT_PENALTY at fail, failed past fail. */
+export function judge(f: Fault, v: number): Verdict {
+  const sign = f.bad === 'above' ? 1 : -1;
+  const over = sign * (v - f.warn); // > 0 = into the warning zone
+  const span = sign * (f.fail - f.warn); // distance warn -> fail, > 0
+  if (over <= 0) return { failed: false, penalty: 0 };
+  if (over >= span) return { failed: true, penalty: FAULT_PENALTY };
+  return { failed: false, penalty: (FAULT_PENALTY * over) / span };
+}
+
+/** Turns judged faults into valid / reason / form score. Failures beat warnings; worst warning wins. */
+function verdict(faults: readonly Fault[], values: (number | null)[], extraFailure: string | null) {
+  let score = 1;
+  const failures: string[] = extraFailure ? [extraFailure] : [];
+  let warning: string | null = null;
+  let worst = 0;
+  for (let i = 0; i < faults.length; i++) {
+    const v = values[i];
+    if (v === null) continue;
+    const j = judge(faults[i], v);
+    score -= j.penalty;
+    if (j.failed) failures.push(faults[i].message);
+    else if (j.penalty > worst) [warning, worst] = [faults[i].message, j.penalty];
+  }
+  return {
+    valid: failures.length === 0,
+    reason: failures[0] ?? warning,
+    form_score: round(Math.max(0, Math.min(1, score)), 2),
+  };
+}
+
+/**
+ * Rep counter for movement exercises (push-up, squat).
+ *
+ * State machine on the smoothed primary angle, with hysteresis:
+ *   waiting --(angle >= top)--> up                 never count from a mid-rep start
+ *   up --(angle < start)--> goingDown               a rep attempt begins
+ *   goingDown --(angle <= bottom)--> bottom
+ *   goingDown --(angle > lowest + H)--> goingUp     turned early: a half rep, judged on depth
+ *   bottom --(angle > bottom + H)--> goingUp
+ *   goingUp --(angle >= top)--> up                  rep complete, locked out
+ *   goingUp --(angle < highest - H)--> goingDown    went down again without lockout: rep flagged
+ * H (hysteresis) means noise smaller than H degrees can never flip a phase.
+ */
+export function createRepCounter(ex: RepExercise) {
+  const { top, start, bottom, hysteresis: H } = ex.primary;
+  const smoothPrimary = movingAverage(SMOOTHING_WINDOW);
+  const smoothFaults = ex.faults.map(() => movingAverage(SMOOTHING_WINDOW));
+
+  let phase: Phase = 'waiting';
+  let repNo = 0;
+  let low = Infinity; // lowest primary angle this rep
+  let high = -Infinity; // highest primary angle since turning up
+  let stats: (number | null)[] = [];
+  let skipped = 0;
+
+  const begin = (a: number) => {
+    low = a;
+    high = -Infinity;
+    stats = ex.faults.map(() => null);
+  };
+
+  const finish = (lockedOut: boolean): RepEvent => {
+    repNo++;
+    const v = verdict(ex.faults, stats, lockedOut ? null : ex.primary.lockoutMessage);
+    const angles: Record<string, number> = {
+      [`${ex.primary.name}_min`]: round(low),
+      [`${ex.primary.name}_top`]: round(high),
+    };
+    ex.faults.forEach((f, i) => {
+      const s = stats[i];
+      if (s !== null) angles[f.id] = round(s, Math.abs(s) < 5 ? 3 : 1); // ratios: 3 decimals, degrees: 1
+    });
+    return { rep_no: repNo, ...v, angles };
+  };
+
+  return {
+    get phase() { return phase; },
+    get count() { return repNo; },
+    /** Frames ignored because key joints were not visible. */
+    get skipped() { return skipped; },
+
+    /** Feed one frame. Returns a judged rep when one completes, else null. */
+    push(frame: Frame): RepEvent | null {
+      const p = poseView(frame);
+      const raw = ex.primary.measure(p);
+      if (raw === null || Number.isNaN(raw)) {
+        skipped++;
+        return null;
+      }
+      const a = smoothPrimary(raw);
+      const values = ex.faults.map((f, i) => {
+        const v = f.measure(p);
+        return v === null || Number.isNaN(v) ? null : smoothFaults[i](v);
+      });
+
+      // Track fault stats only while inside a rep.
+      if (phase === 'goingDown' || phase === 'bottom' || phase === 'goingUp') {
+        low = Math.min(low, a);
+        if (phase === 'goingUp') high = Math.max(high, a);
+        values.forEach((v, i) => {
+          if (v === null) return;
+          const cur = stats[i];
+          const pick = ex.faults[i].stat === 'min' ? Math.min : Math.max;
+          stats[i] = cur === null ? v : pick(cur, v);
+        });
+      }
+
+      switch (phase) {
+        case 'waiting':
+          if (a >= top) phase = 'up';
+          return null;
+        case 'up':
+          if (a < start) {
+            begin(a);
+            phase = 'goingDown';
+          }
+          return null;
+        case 'goingDown':
+          if (a <= bottom) phase = 'bottom';
+          else if (a > low + H) phase = 'goingUp';
+          return null;
+        case 'bottom':
+          if (a > bottom + H) phase = 'goingUp';
+          return null;
+        case 'goingUp':
+          if (a >= top) {
+            phase = 'up';
+            return finish(true);
+          }
+          if (a < high - H) {
+            const rep = finish(false);
+            begin(a);
+            phase = 'goingDown';
+            return rep;
+          }
+          return null;
+      }
+    },
+  };
+}
+
+/** Hold counter (plank). See exercises/plank.ts for what a "rep" is. */
+export function createHoldCounter(ex: HoldExercise) {
+  const smooth = ex.faults.map(() => movingAverage(SMOOTHING_WINDOW));
+  const unitMs = ex.secondsPerRep * 1000;
+  /** Gaps longer than this (dropped frames, app in background) don't count as hold time. */
+  const MAX_STEP_MS = 250;
+  let lastT: number | null = null;
+  let repNo = 0;
+  let good = { ms: 0, penaltyMs: 0, warn: new Map<string, number>() };
+  let bad = { ms: 0, why: new Map<string, number>() };
+
+  const top = (m: Map<string, number>) => [...m.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
+
+  return {
+    get count() { return repNo; },
+    push(frame: Frame): RepEvent | null {
+      const dt = lastT === null ? 0 : Math.min(frame.t - lastT, MAX_STEP_MS);
+      lastT = frame.t;
+      const p = poseView(frame);
+      const values = ex.faults.map((f, i) => {
+        const v = f.measure(p);
+        return v === null || Number.isNaN(v) ? null : smooth[i](v);
+      });
+      if (values.some((v) => v === null) || dt <= 0) return null; // body not visible: no time accrues
+
+      let penalty = 0;
+      let failed: string | null = null;
+      let warned: string | null = null;
+      ex.faults.forEach((f, i) => {
+        const j = judge(f, values[i] as number);
+        penalty += j.penalty;
+        if (j.failed) failed ??= f.message;
+        else if (j.penalty > 0) warned ??= f.message;
+      });
+
+      if (failed) {
+        bad.ms += dt;
+        bad.why.set(failed, (bad.why.get(failed) ?? 0) + dt);
+        if (bad.ms >= unitMs) {
+          const rep: RepEvent = { rep_no: ++repNo, valid: false, reason: top(bad.why), form_score: 0, angles: {} };
+          bad = { ms: 0, why: new Map() };
+          return rep;
+        }
+        return null;
+      }
+
+      good.ms += dt;
+      good.penaltyMs += Math.min(1, penalty) * dt;
+      if (warned) good.warn.set(warned, (good.warn.get(warned) ?? 0) + dt);
+      if (good.ms >= unitMs) {
+        const avgPenalty = good.penaltyMs / good.ms;
+        const rep: RepEvent = {
+          rep_no: ++repNo,
+          valid: true,
+          // Only mention a warning that lasted a meaningful part of the hold.
+          reason: (good.warn.size && Math.max(...good.warn.values()) > unitMs / 4) ? top(good.warn) : null,
+          form_score: round(1 - avgPenalty, 2),
+          angles: { hold_s: ex.secondsPerRep },
+        };
+        good = { ms: 0, penaltyMs: 0, warn: new Map() };
+        return rep;
+      }
+      return null;
+    },
+  };
+}
+
+/** Runs a whole recorded set through the right counter. */
+export function judgeSet(ex: RepExercise | HoldExercise, frames: readonly Frame[]): RepEvent[] {
+  const counter = ex.kind === 'reps' ? createRepCounter(ex) : createHoldCounter(ex);
+  const out: RepEvent[] = [];
+  for (const f of frames) {
+    const r = counter.push(f);
+    if (r) out.push(r);
+  }
+  return out;
+}

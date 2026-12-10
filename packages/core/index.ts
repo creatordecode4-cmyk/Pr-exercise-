@@ -4,3 +4,4 @@ export * from './progress';
 export * from './rank';
 export * from './profile';
 export * as mock from './mock';
+export * as referee from './referee';

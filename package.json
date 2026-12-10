@@ -1,10 +1,18 @@
 {
   "name": "pr-exercise",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "test": "node --test --experimental-strip-types \"packages/**/*.test.ts\"",
-    "typecheck": "npm run typecheck -w mobile",
-    "web": "npm run web -w mobile"
+    "typecheck": "tsc -p packages/core && npm run typecheck -w mobile",
+    "web": "npm run web -w mobile",
+    "test:db": "supabase/tests/run.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "~6.0.3"
   }
 }

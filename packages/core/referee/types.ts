@@ -1,0 +1,102 @@
+// Referee types. Pure data: no camera, no React.
+
+/** Pose landmarks the referee reads (names as in MediaPipe / ML Kit pose). */
+export type Joint =
+  | 'nose'
+  | 'left_shoulder' | 'right_shoulder'
+  | 'left_elbow' | 'right_elbow'
+  | 'left_wrist' | 'right_wrist'
+  | 'left_hip' | 'right_hip'
+  | 'left_knee' | 'right_knee'
+  | 'left_ankle' | 'right_ankle'
+  | 'left_heel' | 'right_heel'
+  | 'left_foot_index' | 'right_foot_index';
+
+/**
+ * 3D point + detector confidence (0..1).
+ * Convention: y points DOWN (as in image and MediaPipe world coords). Units cancel out:
+ * the referee only uses angles and ratios.
+ */
+export type Landmark = [x: number, y: number, z: number, visibility: number];
+export type Vec = [x: number, y: number, z: number];
+
+export type Frame = {
+  /** Milliseconds since start. */
+  t: number;
+  j: Partial<Record<Joint, Landmark>>;
+};
+
+/** Reads a frame. Returns null for joints that are missing or low-confidence. */
+export type PoseView = {
+  get(j: Joint): Vec | null;
+  /** Side-view exercises: the given part on whichever side the camera sees best this frame. */
+  side(part: 'shoulder' | 'elbow' | 'wrist' | 'hip' | 'knee' | 'ankle'): Vec | null;
+};
+
+export type Measure = (p: PoseView) => number | null;
+
+/** A form check. Judged on one value per rep (`stat`), from a smoothed per-frame measure. */
+export type Fault = {
+  id: string;
+  measure: Measure;
+  /** Which value over the rep is judged: its lowest or highest. Ignored by hold exercises. */
+  stat: 'min' | 'max';
+  /** Which direction is wrong. */
+  bad: 'above' | 'below';
+  /** Past this: valid, but lower form score. */
+  warn: number;
+  /** Past this: the rep does not count. */
+  fail: number;
+  /** Plain words, shown to the user. */
+  message: string;
+};
+
+export type RepExercise = {
+  id: string;
+  kind: 'reps';
+  /** Where the phone should be. Shown to the user before the set. */
+  camera: string;
+  /** Landmarks used (documentation + what the camera layer must deliver). */
+  joints: readonly Joint[];
+  /** The angle that drives the rep state machine (e.g. elbow for push-ups). Degrees. */
+  primary: {
+    name: string;
+    measure: Measure;
+    /** Locked out at or above this. */
+    top: number;
+    /** A rep attempt starts below this. */
+    start: number;
+    /** "Bottom" phase at or below this. */
+    bottom: number;
+    /** Degrees the angle must move back before the phase flips. Stops jitter counting as reps. */
+    hysteresis: number;
+    lockoutMessage: string;
+  };
+  faults: readonly Fault[];
+};
+
+export type HoldExercise = {
+  id: string;
+  kind: 'hold';
+  camera: string;
+  joints: readonly Joint[];
+  /** Seconds of hold that make one "rep" (see plank.ts for why). */
+  secondsPerRep: number;
+  faults: readonly Fault[];
+};
+
+export type Exercise = RepExercise | HoldExercise;
+
+/** One judged rep. Matches the rep_events table (rep_no, valid, reason, form_score, angles). */
+export type RepEvent = {
+  rep_no: number;
+  valid: boolean;
+  /** Plain-words reason: why it didn't count, or what to improve. null = clean. */
+  reason: string | null;
+  /** 0..1 */
+  form_score: number;
+  /** Key values for this rep (degrees or ratios), rounded. */
+  angles: Record<string, number>;
+};
+
+export type Phase = 'waiting' | 'up' | 'goingDown' | 'bottom' | 'goingUp';
