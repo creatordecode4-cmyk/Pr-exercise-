@@ -1,9 +1,13 @@
 // Onboarding input validation. Same limits as the CHECK constraints in supabase/migrations.
+import { PACES, type Equipment, type Pace } from './plan.ts';
+import { SEXES, type Sex } from './nutrition.ts';
 
 export const GOALS = ['lose_fat', 'build_muscle', 'get_fit'] as const;
 export const LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
 export type Goal = (typeof GOALS)[number];
 export type Level = (typeof LEVELS)[number];
+/** Shown names. IDs stay as stored: lose_fat = fat loss, build_muscle = lean bulk, get_fit = maintain. */
+export const GOAL_LABELS: Record<Goal, string> = { lose_fat: 'Fat loss', build_muscle: 'Lean bulk', get_fit: 'Maintain' };
 
 export const LIMITS = {
   weight_kg: [25, 350],
@@ -11,12 +15,18 @@ export const LIMITS = {
   age: [13, 100],
 } as const;
 
-export type OnboardingInput = { goal?: string; level?: string; weight: string; height: string; age: string };
-export type Onboarding = { goal: Goal; level: Level; weight_kg: number; height_cm: number; age: number };
+export type OnboardingInput = {
+  goal?: string; level?: string; sex?: string; pace?: string; pullupBar?: boolean;
+  weight: string; height: string; age: string;
+};
+/** Columns of public.profiles. */
+export type Onboarding = { goal: Goal; level: Level; sex: Sex; weight_kg: number; height_cm: number; age: number };
+/** Columns of public.transformation_plans. Equipment defaults to none. */
+export type PlanChoice = { pace: Pace; equipment: Equipment[] };
 
 /** Parses raw form strings. Returns the clean row or a map of field -> error message. */
 export function parseOnboarding(input: OnboardingInput):
-  | { ok: true; value: Onboarding }
+  | { ok: true; value: Onboarding; plan: PlanChoice }
   | { ok: false; errors: Partial<Record<keyof OnboardingInput, string>> } {
   const errors: Partial<Record<keyof OnboardingInput, string>> = {};
   const num = (key: 'weight' | 'height' | 'age', limit: keyof typeof LIMITS, integer = false) => {
@@ -33,7 +43,13 @@ export function parseOnboarding(input: OnboardingInput):
   const age = num('age', 'age', true);
   if (!GOALS.includes(input.goal as Goal)) errors.goal = 'Pick a goal';
   if (!LEVELS.includes(input.level as Level)) errors.level = 'Pick a level';
+  if (!SEXES.includes(input.sex as Sex)) errors.sex = 'Pick one (it only changes the calorie estimate)';
+  if (!PACES.includes(input.pace as Pace)) errors.pace = 'Pick a pace';
 
   if (Object.keys(errors).length) return { ok: false, errors };
-  return { ok: true, value: { goal: input.goal as Goal, level: input.level as Level, weight_kg, height_cm, age } };
+  return {
+    ok: true,
+    value: { goal: input.goal as Goal, level: input.level as Level, sex: input.sex as Sex, weight_kg, height_cm, age },
+    plan: { pace: input.pace as Pace, equipment: input.pullupBar === true ? ['pullup_bar'] : [] },
+  };
 }

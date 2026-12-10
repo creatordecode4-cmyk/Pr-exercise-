@@ -26,6 +26,13 @@ npm run web                 # or: cd apps/mobile && npx expo start
 - `tuning: 'untuned'` exercises (diamond push-up, pull-up, reverse lunge) are marked "Beta" in the app
   until real recordings confirm their thresholds.
 
+## Your Pace (no fixed plan)
+- `packages/core/plan.ts`: only this week is planned. Load adapts weekly (easy: up to +10%, hard: same,
+  missed: -5% at most 3 times, paused: unchanged). Stages Starter → Elite unlock by milestones, no deadline.
+- `packages/core/journey.ts`: streak (1 missed day per week forgiven, pause never breaks it), weekly results, rollover.
+- `packages/core/nutrition.ts`: Mifflin-St Jeor estimate with warnings. Not medical advice.
+- Plan state is written by the client (it is personal and gives no XP). XP stays server-only.
+
 ## AI referee on a phone (development build)
 The camera + pose model (`react-native-pose-detection`, MediaPipe BlazePose, on-device) is native code,
 so **Expo Go cannot run it**. Use a development build:

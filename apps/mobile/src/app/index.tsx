@@ -37,7 +37,7 @@ export default function Welcome() {
         </Text>
       </View>
       <Button
-        label="Start my transformation"
+        label="Start your journey"
         icon={<Ionicons name="arrow-forward-outline" size={18} color={color.onAccent} />}
         onPress={() => router.push('/sign-up')}
         style={{ borderRadius: radius.md }}

@@ -5,3 +5,7 @@ export * from './rank';
 export * from './profile';
 export * as mock from './mock';
 export * as referee from './referee';
+export * from './dates';
+export * from './plan';
+export * from './journey';
+export * from './nutrition';

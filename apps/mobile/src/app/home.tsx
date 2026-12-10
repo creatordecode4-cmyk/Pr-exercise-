@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { mock, overallRank, rankFromXp, type Rank } from '@pr/core';
+import { STAGES, mock, overallRank, rankFromXp, type Rank } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
@@ -12,6 +12,7 @@ import { Avatar } from '../components/Avatar';
 import { Chip } from '../components/Chip';
 import { RankEmblem } from '../components/RankEmblem';
 import { useAuth } from '../lib/auth';
+import { taskText, useJourney } from '../lib/journey';
 import { supabase } from '../lib/supabase';
 import { color, radius, space, type } from '../theme';
 
@@ -22,8 +23,9 @@ export default function Home() {
   const name = profile?.display_name || 'there';
   const [rank, setRank] = useState<Rank | null>(null);
   const [rankError, setRankError] = useState<string | null>(null);
-  // STUB: day/streak, next workout, challenge and fuel stay mock until those features are built.
-  const { next, challenge, fuel } = mock.home;
+  // STUB: challenge, last set and calories eaten stay mock until battles and food logging are built.
+  const { challenge, fuel } = mock.home;
+  const { data: j } = useJourney(profile);
 
   useEffect(() => {
     if (!supabase || !session) return;
@@ -44,10 +46,10 @@ export default function Home() {
     <Screen>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <View style={{ flex: 1 }}>
-          <Text style={type.label}>Day {mock.home.day} of {mock.home.ofDays}</Text>
+          <Text style={type.label}>{j ? `Active weeks · ${j.plan.active_weeks}` : ' '}</Text>
           <Heading text={`Hey ${name}`} highlight={name} />
         </View>
-        <Chip label={String(mock.home.streak)} icon={<Ionicons name="flame-outline" size={14} color={color.red} />} style={{ marginRight: space.sm }} />
+        <Chip label={j ? `${j.streak}-day streak` : '–'} icon={<Ionicons name="flame-outline" size={14} color={color.red} />} style={{ marginRight: space.sm }} />
         <Avatar name={name} />
       </View>
 
@@ -55,12 +57,16 @@ export default function Home() {
 
       <GlassCard style={{ gap: space.md }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={type.label}>Next up · {next.done} of {next.total} today</Text>
-          <Text style={type.small}>about {next.minutes} min</Text>
+          <Text style={type.label}>{!j ? 'Loading your plan…' : j.pausedNow ? 'Paused' : j.todayPlan && !j.todayDone ? 'Next up today' : 'Next session'}</Text>
+          {j && <Text style={type.small} onPress={() => router.push('/journey')} accessibilityRole="link">{STAGES[j.plan.stage]} · {Math.round(j.stageProgress * 100)}%</Text>}
         </View>
-        <Text style={[type.h2, { fontVariant: ['tabular-nums'] }]}>{next.name} · {next.sets}×{next.reps}</Text>
-        <Button label="Open AI referee" onPress={() => router.push(`/referee/${next.exerciseId}`)}
-          icon={<Ionicons name="camera-outline" size={18} color={color.onAccent} />} />
+        <Text style={[type.h2, { fontVariant: ['tabular-nums'] }]}>{j?.nextTask ? taskText(j.nextTask) : j ? 'All done this week' : ' '}</Text>
+        {j?.nextTask && !j.pausedNow && (
+          <Button label="Open AI referee" onPress={() => router.push(`/referee/${j.nextTask!.exerciseId}`)}
+            icon={<Ionicons name="camera-outline" size={18} color={color.onAccent} />} />
+        )}
+        <Button variant="secondary" label="Your Journey" onPress={() => router.push('/journey')}
+          icon={<Ionicons name="map-outline" size={18} color={color.text} />} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Ionicons name="checkmark" size={14} color={color.mint} />
           <Text style={type.small}>{mock.home.lastSet}</Text>
@@ -80,9 +86,9 @@ export default function Home() {
       <GlassCard style={{ gap: space.sm }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <Text style={type.h3}>Fuel today</Text>
-          <Text style={[type.small, { fontVariant: ['tabular-nums'] }]}>{n(fuel.kcal)} / {n(fuel.goal)} kcal</Text>
+          <Text style={[type.small, { fontVariant: ['tabular-nums'] }]}>{n(fuel.kcal)} / {j?.targets ? `${n(j.targets.kcal)} kcal est.` : '—'}</Text>
         </View>
-        <ProgressBar value={fuel.kcal} max={fuel.goal} label="Calories eaten today" tone="mint" />
+        {j?.targets && <ProgressBar value={fuel.kcal} max={j.targets.kcal} label="Calories eaten today" tone="mint" />}
       </GlassCard>
     </Screen>
   );

@@ -26,5 +26,6 @@ export type Profile = {
   weight_kg: number | null;
   height_cm: number | null;
   age: number | null;
+  sex: string | null;
   onboarded_at: string | null;
 };
