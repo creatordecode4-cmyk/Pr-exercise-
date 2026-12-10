@@ -1,0 +1,10 @@
+{
+  "name": "pr-exercise",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "test": "node --test --experimental-strip-types \"packages/**/*.test.ts\"",
+    "typecheck": "npm run typecheck -w mobile",
+    "web": "npm run web -w mobile"
+  }
+}

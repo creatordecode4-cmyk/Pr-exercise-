@@ -1,0 +1,44 @@
+import type { ReactNode } from 'react';
+import { Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { color, font, glass, radius, touch } from '../theme';
+
+type Props = {
+  label: string;
+  onPress?: () => void;
+  variant?: 'primary' | 'secondary';
+  icon?: ReactNode;
+  style?: StyleProp<ViewStyle>;
+};
+
+export function Button({ label, onPress, variant = 'primary', icon, style }: Props) {
+  const primary = variant === 'primary';
+  const inner = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+      {icon}
+      <Text style={{ fontFamily: font.bodyBold, fontSize: 15, color: primary ? color.onAccent : color.text }}>
+        {label}
+      </Text>
+    </View>
+  );
+  const box: ViewStyle = { minHeight: touch + 8, borderRadius: radius.md, justifyContent: 'center', paddingHorizontal: 20 };
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }, style]}
+    >
+      {primary ? (
+        <LinearGradient colors={color.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={box}>
+          {inner}
+        </LinearGradient>
+      ) : (
+        <View style={[box, { backgroundColor: glass.fill, borderColor: glass.border, borderWidth: glass.borderWidth }]}>
+          {inner}
+        </View>
+      )}
+    </Pressable>
+  );
+}
