@@ -10,3 +10,17 @@ export function friendlyError(e: unknown): string {
   if (!m) return 'Something went wrong. Try again.';
   return NETWORK.test(m) ? OFFLINE_TEXT : m;
 }
+
+/**
+ * Error text safe for the anonymous error log: emails, UUIDs, tokens/URLs and long numbers become
+ * placeholders, then cut to 200 chars. The server (log_event) refuses anything that still looks personal.
+ */
+export function scrub(text: string): string {
+  return text
+    .replace(/https?:\/\/\S+/gi, '<url>')
+    .replace(/[^\s@]+@[^\s@]+/g, '<email>')
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>')
+    .replace(/\b(eyJ|ExponentPushToken|sk-)[\w.\-[\]]+/g, '<token>')
+    .replace(/\+?\d[\d -]{4,}\d/g, '<n>')
+    .slice(0, 200);
+}

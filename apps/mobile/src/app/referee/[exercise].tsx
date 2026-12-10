@@ -17,6 +17,9 @@ import { useLiveBattle } from '../../lib/live';
 import { LiveLobby, LiveCountdown, LiveOpponent } from '../../components/LivePanels';
 import { saveRecording } from '../../lib/recording';
 import { color, font, glass, radius, space, touch, type } from '../../theme';
+import { markSetStarted, useCameraConsent } from '../../lib/safety';
+import { SafetyNote } from '../../components/SafetyNote';
+import { FirstSetConsent } from '../../components/FirstSetConsent';
 
 // 'ready' = live battle: pressed Ready, waiting for the server's start time.
 type Stage = 'setup' | 'starting' | 'ready' | 'live' | 'paused' | 'saving';
@@ -25,6 +28,10 @@ const UI_EVERY_MS = 33; // redraw at most ~30 times a second
 export default function Referee() {
   const { exercise: id, battle, seconds, live } = useLocalSearchParams<{ exercise: string; battle?: string; seconds?: string; live?: string }>();
   const ex = referee.EXERCISES[id ?? ''];
+  const consent = useCameraConsent();
+  // The camera does not start until the one-time consent is given.
+  if (consent.state === 'loading') return <View style={{ flex: 1, backgroundColor: color.bg }} />;
+  if (consent.state === 'needed') return <FirstSetConsent onAccept={consent.accept} />;
   if (!ex) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: color.bg, padding: space.xl, gap: space.lg, justifyContent: 'center' }}>
@@ -111,6 +118,7 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
   const ready = checks !== null && referee.setupPassed(checks);
 
   const start = async () => {
+    markSetStarted();
     if (!ready || !info) return;
     setError(null);
     setStage('starting');
@@ -131,6 +139,7 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
 
   // Live: Ready opens your session on the server; the set begins at the server's start time (same moment on both phones).
   const getReady = async () => {
+    markSetStarted();
     if (!ready || !info) return;
     setError(null);
     setStage('starting');
@@ -247,6 +256,7 @@ function SetupPanel({ ex, battleSeconds, checks, ready, starting, error, onStart
     <View style={[panel, { bottom: space.md }]}>
       <Text style={type.label}>{battleSeconds ? `Battle · ${battleSeconds} s · starts the clock` : 'Before you start'}</Text>
       <Text style={type.small}>{ex.camera}</Text>
+      <SafetyNote />
       <View style={{ gap: space.xs }} accessibilityRole="list">
         {(checks ?? []).map((c) => (
           <View key={c.id} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }} accessible accessibilityLabel={`${c.label}: ${c.ok ? 'OK' : c.fix}`}>

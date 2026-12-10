@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Switch, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { AGE_GATE_TEXT, MIN_AGE } from '@pr/core';
+import { TextLink } from '../components/TextLink';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
@@ -20,6 +23,12 @@ export default function SignUp() {
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({});
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Age gate: asked here, checked again in onboarding (age field) and by the database (age >= 16).
+  const [oldEnough, setOldEnough] = useState(false);
+  const gate = () => {
+    if (mode === 'signUp' && !oldEnough) { setErrors({ form: AGE_GATE_TEXT }); return false; }
+    return true;
+  };
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -40,7 +49,7 @@ export default function SignUp() {
       password: password.length >= 8 ? undefined : 'At least 8 characters',
     };
     setErrors(next);
-    if (next.email || next.password || !supabase) return;
+    if (next.email || next.password || !supabase || !gate()) return;
     const auth = supabase.auth;
     run(async () => {
       if (mode === 'signIn') {
@@ -67,11 +76,20 @@ export default function SignUp() {
         </GlassCard>
       )}
 
+      {mode === 'signUp' && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: touch }}>
+          <Switch value={oldEnough} onValueChange={setOldEnough} accessibilityLabel={`I am ${MIN_AGE} or older`}
+            trackColor={{ true: color.accent, false: '#3A4057' }} thumbColor={color.text} />
+          <Text style={[type.body, { flex: 1 }]}>I am {MIN_AGE} or older</Text>
+        </View>
+      )}
+      <TextLink label="How we use your data (privacy policy)" onPress={() => router.push('/privacy')} style={{ color: color.blue }} />
+
       <Button
         variant="secondary"
         label="Continue with Google"
         icon={<Ionicons name="logo-google" size={18} color={color.text} />}
-        onPress={() => !busy && run(signInWithGoogle)}
+        onPress={() => !busy && gate() && run(signInWithGoogle)}
       />
       <Text style={[type.small, { textAlign: 'center' }]}>or with email</Text>
 

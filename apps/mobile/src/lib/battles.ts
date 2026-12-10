@@ -1,4 +1,5 @@
 // Friends + battles data. Reads go through RLS; every write is a server function that checks the caller.
+import { track } from './telemetry';
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import * as Linking from 'expo-linking';
@@ -56,12 +57,14 @@ export const inviteLink = (username: string) => Linking.createURL('/friends', { 
 export async function sendChallenge(opponent: string, exerciseId: string, seconds: number): Promise<string> {
   const { data, error } = await need().rpc('send_challenge', { p_opponent: opponent, p_exercise: exerciseId, p_duration: seconds });
   fail(error);
+  track('battle.sent', { live: false, seconds });
   return data as string;
 }
 /** Live: both play at the same time. The friend has 10 minutes to accept. */
 export async function sendLiveChallenge(opponent: string, exerciseId: string, seconds: number): Promise<string> {
   const { data, error } = await need().rpc('send_live_challenge', { p_opponent: opponent, p_exercise: exerciseId, p_duration: seconds });
   fail(error);
+  track('battle.sent', { live: true, seconds });
   return data as string;
 }
 export async function respondChallenge(battleId: string, accept: boolean) {

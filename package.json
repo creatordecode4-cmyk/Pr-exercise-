@@ -10,9 +10,10 @@
     "typecheck": "tsc -p packages/core && npm run typecheck -w mobile && npm run typecheck -w web",
     "web": "npm run web -w mobile",
     "test:db": "supabase/tests/run.sh",
-    "test:fn": "cd supabase/functions && npx -y deno@2.9.9 test --allow-env food-scan/handler_test.ts",
+    "test:fn": "cd supabase/functions && npx -y deno@2.9.9 test --allow-env food-scan/handler_test.ts delete-account/handler_test.ts send-push/handler_test.ts",
     "desktop": "npm run dev -w web",
-    "desktop:build": "npm run build -w web"
+    "desktop:build": "npm run build -w web",
+    "referee:accuracy": "node --experimental-strip-types --no-warnings packages/core/referee/tests/accuracy-report.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

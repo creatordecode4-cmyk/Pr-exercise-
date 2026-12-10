@@ -27,6 +27,10 @@ Public values only in the apps; RLS decides what each user can read. Never put a
 | `apps/mobile/.env` | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Supabase project URL + anon key |
 | `apps/web/.env.local` | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | same project, same values |
 | Supabase secrets | `ANTHROPIC_API_KEY` | food-scan Edge Function only (`supabase secrets set`) |
+| Supabase secrets | `PUSH_CRON_SECRET` | send-push Edge Function: the cron job's bearer token (any long random string) |
+| Supabase secrets | `EXPO_ACCESS_TOKEN` (optional) | send-push, only if Expo "Enhanced push security" is on |
+| Supabase (automatic) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | injected into every Edge Function; never in an app |
+| EAS env / `eas init` | `EAS_PROJECT_ID` | Expo project id; push tokens need it (`app.config.ts`) |
 | test builds only | `EXPO_PUBLIC_POSE_REPLAY=1` | web referee replays `window.__POSE_REPLAY__` (never in a release) |
 
 Each folder has an `.env.example`. For Google sign-in on the desktop app add `http://localhost:3000` and your web
@@ -81,8 +85,10 @@ The web build shows a notice instead of the camera.
 2. On Finish the share sheet opens with `<exercise>_<time>.json`. Send it to your computer.
 3. Put it in `packages/core/referee/tests/fixtures/` with a clear name (`pushup_real_rohan_01.json`).
    Keep `"synthetic": false` in it: that is how real and generated fixtures are told apart.
-4. Add a test with the reps you actually counted (watch yourself in a mirror or film separately; the app
-   never stores video). For example in `referee/tests/referee.test.ts`:
+4. Add one line to `packages/core/referee/tests/labels.json` with the reps you actually counted (watch yourself in a mirror
+   or film separately; the app never stores video): `"pushup_real_rohan_01": { "exercise": "pushup", "reps": "VVVxVVVVxV" }`
+   (V = should count, x = should be flagged). Then `npm run referee:accuracy` prints count and verdict accuracy per
+   exercise, real and synthetic side by side. Optionally pin it in a test, e.g. in `referee/tests/referee.test.ts`:
    ```ts
    test('real: 10 push-ups, 2 too shallow', () => {
      const rec = parseRecording(readFileSync(new URL('./fixtures/pushup_real_rohan_01.json', import.meta.url), 'utf8'));
@@ -161,4 +167,44 @@ The web build shows a notice instead of the camera.
 - The phone and the desktop app can both roll the weekly plan over; running both at the same moment at the start of
   a week could write the week twice (the writes are idempotent upserts, so the risk is small).
 - Live battles: not yet tested on two real phones (see Phase 8B notes); clock sync is good to roughly half a round trip.
-- No push notifications, no offline queue for writes on desktop (the desktop app does not write user data).
+- No offline queue for writes on desktop (the desktop app does not write user data).
+- Push: ticket errors are read (dead tokens removed); Expo delivery receipts are not. Not tested on a real phone yet.
+
+## Launch readiness (Phase 9)
+- **Age:** 16+ (sign-up switch, onboarding age field, and a database check). See `docs/store-checklist.md` for the
+  under-18 legal question.
+- **Consent + safety:** first time the camera would open, a one-time screen explains that video stays on the phone
+  (only rep events upload), warm-up, stop-if-pain and not-medical-advice. Every setup panel repeats stop-if-pain, plus
+  the warm-up line before the first set of the day. Food photos keep their consent line on the scan screen.
+- **Privacy policy:** text in `packages/core/legal.ts` (STUB until a lawyer reviews it), shown in the app (`/privacy`)
+  and on the web at `/privacy/` (the URL for the store listings).
+- **Delete account:** Settings > Delete account calls the `delete-account` Edge Function: it removes the user's
+  stored food photos, then the auth user; every table cascades from there (`zzzzzzz_launch_test.sql` checks no row is
+  left). Deploy: `supabase functions deploy delete-account`.
+- **Analytics + errors:** `log_event()` writes to `public.app_events` with no user id, device id or email, times
+  rounded to the hour; strings that look like an email, UUID or phone number are refused; 200 per user per day.
+  Errors are scrubbed in the app first (`scrub()` in core). Opt-out in Settings. Read them in the SQL editor:
+  `select name, props, count(*) from app_events where kind = 'error' group by 1, 2 order by 3 desc;`
+- **Feedback:** Settings > Feedback, 5 per user per day, stored in `public.feedback` (deleted with the account).
+
+### Push notifications
+1. `cd apps/mobile && npx eas-cli@latest init` (sets the EAS project id), and add FCM credentials for Android
+   (`eas credentials`) and an APNs key for iOS.
+2. `supabase functions deploy send-push --no-verify-jwt` and `supabase secrets set PUSH_CRON_SECRET=<random>`.
+3. In the SQL editor, with `pg_cron` and `pg_net` enabled, call the sender every minute:
+   ```sql
+   select cron.schedule('send-push', '* * * * *', $$
+     select net.http_post('https://<ref>.supabase.co/functions/v1/send-push',
+       headers := jsonb_build_object('Authorization', 'Bearer <PUSH_CRON_SECRET>'))$$);
+   ```
+   The weekly summary (Sunday 12:00 UTC) is scheduled by the migration when `pg_cron` exists.
+4. Users turn push on in Settings (never asked on first launch), switch each type off, and pick quiet hours.
+   Battle triggers queue `challenge_received`, `challenge_accepted` and `result_ready`; messages name the exercise
+   only. In quiet hours a message waits until they end; a live invite (expires in 10 min) is dropped instead.
+
+### Store build (Android first)
+- App name comes from `packages/core/brand.ts` (via `apps/mobile/app.config.ts`). Icons and splash:
+  `npm run icons -w mobile` redraws them from the brand badge.
+- `npm run build:apk -w mobile` = installable test APK; `npm run build:android -w mobile` = Play Store AAB.
+  Set `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` as EAS environment variables first.
+- Listing, data-safety answers and review notes: `docs/store-checklist.md`. Nothing has been submitted.

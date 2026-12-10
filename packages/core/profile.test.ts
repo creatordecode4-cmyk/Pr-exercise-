@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseOnboarding } from './profile.ts';
+import { AGE_GATE_TEXT } from './legal.ts';
 
 const good = { goal: 'build_muscle', level: 'beginner', sex: 'unspecified', pace: 'steady', weight: '78.4', height: '175', age: '24' };
 
@@ -27,4 +28,12 @@ test('rejects empty, out of range, non-numeric, fractional age, unknown enums', 
 test('pull-up bar only when explicitly true', () => {
   const r = parseOnboarding({ ...good, pullupBar: true });
   assert.ok(r.ok && r.plan.equipment[0] === 'pullup_bar');
+});
+
+test('age gate: 15 gets the age message, 16 passes', () => {
+  const r = parseOnboarding({ ...good, age: '15' });
+  assert.ok(!r.ok && r.errors.age === AGE_GATE_TEXT);
+  assert.ok(parseOnboarding({ ...good, age: '16' }).ok);
+  const junk = parseOnboarding({ ...good, age: 'abc' });
+  assert.ok(!junk.ok && junk.errors.age !== AGE_GATE_TEXT);
 });

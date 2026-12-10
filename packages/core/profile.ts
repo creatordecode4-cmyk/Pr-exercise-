@@ -1,6 +1,7 @@
 // Onboarding input validation. Same limits as the CHECK constraints in supabase/migrations.
 import { PACES, type Equipment, type Pace } from './plan.ts';
 import { SEXES, type Sex } from './nutrition.ts';
+import { AGE_GATE_TEXT } from './legal.ts';
 
 export const GOALS = ['lose_fat', 'build_muscle', 'get_fit'] as const;
 export const LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
@@ -12,7 +13,7 @@ export const GOAL_LABELS: Record<Goal, string> = { lose_fat: 'Fat loss', build_m
 export const LIMITS = {
   weight_kg: [25, 350],
   height_cm: [100, 250],
-  age: [13, 100],
+  age: [16, 100], // MIN_AGE in legal.ts. Under-18 rules (e.g. India's DPDP) are a legal question: see docs/store-checklist.md.
 } as const;
 
 export type OnboardingInput = {
@@ -41,6 +42,8 @@ export function parseOnboarding(input: OnboardingInput):
   const weight_kg = num('weight', 'weight_kg');
   const height_cm = num('height', 'height_cm');
   const age = num('age', 'age', true);
+  // A real age under the minimum gets the age-gate message, not "enter a number".
+  if (Number.isInteger(age) && age > 0 && age < LIMITS.age[0]) errors.age = AGE_GATE_TEXT;
   if (!GOALS.includes(input.goal as Goal)) errors.goal = 'Pick a goal';
   if (!LEVELS.includes(input.level as Level)) errors.level = 'Pick a level';
   if (!SEXES.includes(input.sex as Sex)) errors.sex = 'Pick one (it only changes the calorie estimate)';

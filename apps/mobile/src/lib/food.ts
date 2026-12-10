@@ -1,5 +1,6 @@
 // Food data for the app: photo capture, the food-scan server call, meal logging and today's totals.
 // The vision model is called ONLY by the food-scan edge function; the app never holds an AI key.
+import { track } from './telemetry';
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -57,6 +58,7 @@ export async function scanPhoto(photo: Photo, keep: boolean): Promise<ScanResult
     // Non-2xx (rate limit, too large...): the server still sends a friendly message in the body.
     let body = data;
     if (error) body = await (error as { context?: Response }).context?.json?.().catch(() => null);
+    track('food.scanned', { ok: body?.ok === true, kept: keep, reason: typeof body?.reason === 'string' ? body.reason : 'none' });
     if (body?.ok === true && Array.isArray(body.items) && typeof body.scan_id === 'string') {
       return { ok: true, scanId: body.scan_id, items: body.items.map(newItem) };
     }

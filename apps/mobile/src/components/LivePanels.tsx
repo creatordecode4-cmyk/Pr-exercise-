@@ -1,4 +1,5 @@
 // Live battle UI pieces for the referee screen: lobby (setup + Ready), the synced 3-2-1, and the opponent's live counter.
+import { SafetyNote } from './SafetyNote';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { previewLeader, previewScore, toWire, type referee, type Link } from '@pr/core';
@@ -32,6 +33,7 @@ export function LiveLobby({ lv, me, checks, setupOk, stage, error, onReady, came
   return (
     <View style={[panel, { bottom: space.md }]}>
       <Text style={type.label}>Live battle{b ? ` · ${b.duration_s} s` : ''}</Text>
+      <SafetyNote />
       {!b ? <Text style={type.small}>{lv.error ? `Could not load the battle: ${lv.error}` : 'Loading…'}</Text>
         : !open ? (
           <>

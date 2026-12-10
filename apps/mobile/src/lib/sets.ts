@@ -1,5 +1,6 @@
 // Sets: start a server session, then upload rep results only (never video) and get XP back.
 // A finished set is saved on the phone first, so a dropped connection never loses it.
+import { track } from './telemetry';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { referee } from '@pr/core';
 import { supabase } from './supabase';
@@ -71,7 +72,9 @@ async function upload(set: PendingSet): Promise<Upload> {
 /** Saves the set on the phone, then tries to upload it. */
 export async function finishSet(set: PendingSet): Promise<Upload> {
   await writePending([...(await readPending()).filter((p) => p.sessionId !== set.sessionId), set]);
-  return retry(set.sessionId);
+  const r = await retry(set.sessionId);
+  track('set.finished', { reps: set.reps.length, battle: !!set.battleId, live: !!set.live, saved: r.state === 'saved' });
+  return r;
 }
 
 /** Uploads one saved set (or all, with no id). Returns the result for that set. */

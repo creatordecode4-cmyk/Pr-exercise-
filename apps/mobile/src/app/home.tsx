@@ -60,7 +60,10 @@ export default function Home() {
           <Heading text={`Hey ${name}`} highlight={name} />
         </View>
         <Chip label={j ? `${j.streak}-day streak` : '–'} icon={<Ionicons name="flame-outline" size={14} color={color.red} />} style={{ marginRight: space.sm }} />
-        <Avatar name={name} />
+        <Pressable onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="Settings"
+          style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+          <Avatar name={name} />
+        </Pressable>
       </View>
 
       <RankCard rank={rank} error={rankError} />
