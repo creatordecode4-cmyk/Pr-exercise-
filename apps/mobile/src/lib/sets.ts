@@ -11,6 +11,8 @@ export type PendingSet = {
   exerciseId: string;
   reps: referee.RepEvent[];
   flags: referee.IntegrityFlags;
+  /** Set for a battle set: finished with submit_battle_set (the server judges), never finish_session. */
+  battleId?: string;
 };
 
 export type Upload =
@@ -23,6 +25,14 @@ export async function startSession(exerciseId: string): Promise<string> {
   const { data, error } = await supabase.from('workout_sessions').insert({ exercise_id: exerciseId }).select('id').single();
   if (error || !data) throw new Error(error?.message ?? 'Could not start the set');
   return data.id as string;
+}
+
+/** Opens (or re-opens) your set for a battle. The server checks it is your turn and not expired. */
+export async function startBattleSet(battleId: string): Promise<string> {
+  if (!supabase) throw new Error('Backend not configured');
+  const { data, error } = await supabase.rpc('start_battle_set', { p_battle: battleId });
+  if (error || !data) throw new Error(error?.message ?? 'Could not start the set');
+  return data as string;
 }
 
 async function readPending(): Promise<PendingSet[]> {
@@ -43,12 +53,15 @@ async function upload(set: PendingSet): Promise<Upload> {
     const { error } = await supabase.from('rep_events').upsert(rows, { onConflict: 'session_id,rep_no', ignoreDuplicates: true });
     if (error) return { state: 'pending', error: error.message };
   }
-  const { data, error } = await supabase.rpc('finish_session', { p_session_id: set.sessionId, p_flags: set.flags });
+  const { data, error } = set.battleId
+    ? await supabase.rpc('submit_battle_set', { p_battle: set.battleId, p_flags: set.flags })
+    : await supabase.rpc('finish_session', { p_session_id: set.sessionId, p_flags: set.flags });
   if (error) {
     // Finished by an earlier try whose answer got lost: the XP is already in.
     if (error.message.includes('already finished')) return { state: 'saved', xp: null, tier: null, capped: false };
     return { state: 'pending', error: error.message };
   }
+  if (set.battleId) return { state: 'saved', xp: null, tier: null, capped: false }; // battle XP comes with the result
   const r = data as { xp_gained: number; tier: string; capped: boolean };
   return { state: 'saved', xp: r.xp_gained, tier: r.tier, capped: r.capped };
 }

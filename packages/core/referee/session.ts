@@ -45,8 +45,10 @@ export function createSession(ex: Exercise, aspect: number) {
   const CLEAN_TOP_FRAMES = 5;
   let state: Live = { count: 0, valid: 0, formPct: null, phase: 'waiting', banner: null, badParts: [], facingCamera: false, lastRep: null };
 
-  const record = (rep: RepEvent): RepEvent => {
-    const out = taint ? { ...rep, valid: false, reason: INTEGRITY_REASONS[taint] } : rep;
+  let t0: number | null = null; // first frame of the set: rep times are measured from here
+  const record = (rep: RepEvent, t: number): RepEvent => {
+    const timed = { ...rep, at_ms: Math.max(0, Math.round(t - (t0 ?? t))) };
+    const out = taint ? { ...timed, valid: false, reason: INTEGRITY_REASONS[taint] } : timed;
     taint = null;
     reps.push(out);
     return out;
@@ -56,6 +58,7 @@ export function createSession(ex: Exercise, aspect: number) {
     get live() { return state; },
 
     push(frame: Frame): Live {
+      t0 ??= frame.t;
       const event = integrity.push(frame);
       if (event) taint = event;
 
@@ -72,7 +75,7 @@ export function createSession(ex: Exercise, aspect: number) {
       }
       let done: RepEvent | null = null;
       if (rep) {
-        done = record(rep);
+        done = record(rep, frame.t);
         // only full reps (down and back to lockout) say anything about rhythm
         if (repStart !== null && after === 'up') repMs.push(frame.t - repStart);
         repStart = after === 'goingDown' ? frame.t : null;

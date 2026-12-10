@@ -10,7 +10,7 @@ import type { PoseSourceHandle, SourceInfo } from '../../pose/types';
 import { Skeleton } from '../../components/Skeleton';
 import { Button } from '../../components/Button';
 import { usePhoneMotion } from '../../lib/motion';
-import { finishSet, setLastSet, startSession } from '../../lib/sets';
+import { finishSet, setLastSet, startBattleSet, startSession } from '../../lib/sets';
 import { saveRecording } from '../../lib/recording';
 import { color, font, glass, radius, space, touch, type } from '../../theme';
 
@@ -18,7 +18,7 @@ type Stage = 'setup' | 'starting' | 'live' | 'paused' | 'saving';
 const UI_EVERY_MS = 33; // redraw at most ~30 times a second
 
 export default function Referee() {
-  const { exercise: id } = useLocalSearchParams<{ exercise: string }>();
+  const { exercise: id, battle, seconds } = useLocalSearchParams<{ exercise: string; battle?: string; seconds?: string }>();
   const ex = referee.EXERCISES[id ?? ''];
   if (!ex) {
     return (
@@ -28,10 +28,12 @@ export default function Referee() {
       </SafeAreaView>
     );
   }
-  return <RefereeFor ex={ex} />;
+  // Battle mode: a fixed time limit set by the battle (the server re-checks it). No pause, no early finish.
+  const limit = battle ? Number(seconds) : NaN;
+  return <RefereeFor ex={ex} battle={battle && limit > 0 ? { id: battle, ms: limit * 1000 } : null} />;
 }
 
-function RefereeFor({ ex }: { ex: referee.Exercise }) {
+function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string; ms: number } | null }) {
   const cam = useRef<PoseSourceHandle>(null);
   const [stage, setStage] = useState<Stage>('setup');
   const [info, setInfo] = useState<SourceInfo | null>(null);
@@ -59,16 +61,21 @@ function RefereeFor({ ex }: { ex: referee.Exercise }) {
   const stageRef = useRef(stage);
   stageRef.current = stage;
   const clock = useRef({ runMs: 0, since: 0 });
+  const finishRef = useRef<() => void>(() => undefined);
 
-  // Live set timer (excludes pauses) and fps readout.
+  // Live set timer (excludes pauses) and fps readout. A battle set ends itself when time is up.
   useEffect(() => {
     const t = setInterval(() => {
       const c = clock.current;
-      if (stageRef.current === 'live') setElapsed(c.runMs + (Date.now() - c.since));
+      if (stageRef.current === 'live') {
+        const ms = c.runMs + (Date.now() - c.since);
+        setElapsed(ms);
+        if (battle && ms >= battle.ms) finishRef.current();
+      }
       setFps(cam.current?.fps() ?? null);
-    }, 500);
+    }, battle ? 200 : 500);
     return () => clearInterval(t);
-  }, []);
+  }, [battle]);
 
   const onFrame = useCallback((f: referee.Frame) => {
     const s = stageRef.current;
@@ -100,7 +107,7 @@ function RefereeFor({ ex }: { ex: referee.Exercise }) {
     setError(null);
     setStage('starting');
     try {
-      sessionId.current = await startSession(ex.id);
+      sessionId.current = battle ? await startBattleSet(battle.id) : await startSession(ex.id);
     } catch (e) {
       setError(`Can't start the set: ${e instanceof Error ? e.message : String(e)}. Check your connection and try again.`);
       setStage('setup');
@@ -124,7 +131,8 @@ function RefereeFor({ ex }: { ex: referee.Exercise }) {
   };
 
   const finish = async () => {
-    if (!session.current || !sessionId.current || !info) return;
+    if (!session.current || !sessionId.current || !info || stageRef.current === 'saving') return;
+    stageRef.current = 'saving'; // the timer may call this again before React re-renders
     setStage('saving');
     const result = session.current.finish();
     let recordingSaved: string | null = null;
@@ -142,10 +150,12 @@ function RefereeFor({ ex }: { ex: referee.Exercise }) {
     const base = { exerciseId: ex.id, exerciseName: ex.name, kind: ex.kind, secondsPerRep: ex.kind === 'hold' ? ex.secondsPerRep : 0,
       result, sessionId: sessionId.current, recordingSaved };
     setLastSet({ ...base, upload: null });
-    const upload = await finishSet({ sessionId: sessionId.current, exerciseId: ex.id, reps: result.reps, flags: result.flags });
+    const upload = await finishSet({ sessionId: sessionId.current, exerciseId: ex.id, reps: result.reps, flags: result.flags,
+      battleId: battle?.id });
     setLastSet({ ...base, upload });
-    router.replace('/set-summary');
+    router.replace(battle ? `/battle-result/${battle.id}` : '/set-summary');
   };
+  finishRef.current = finish;
 
   const isLive = stage === 'live' || stage === 'paused';
   const bad = isLive && live ? live.badParts : [];
@@ -176,17 +186,18 @@ function RefereeFor({ ex }: { ex: referee.Exercise }) {
         </View>
 
         {stage === 'setup' || stage === 'starting'
-          ? <SetupPanel ex={ex} checks={checks} ready={ready} starting={stage === 'starting'} error={error} onStart={start}
+          ? <SetupPanel ex={ex} battleSeconds={battle ? battle.ms / 1000 : null} checks={checks} ready={ready} starting={stage === 'starting'} error={error} onStart={start}
               dev={__DEV__ ? { record, setRecord, nativeOverlay, setNativeOverlay } : null} />
-          : <LiveHud ex={ex} live={live} elapsed={elapsed} stage={stage} recording={record}
+          : <LiveHud ex={ex} live={live} elapsed={elapsed} limitMs={battle?.ms ?? null} stage={stage} recording={record}
               onPause={pause} onResume={resume} onFinish={finish} />}
       </View>
     </SafeAreaView>
   );
 }
 
-function SetupPanel({ ex, checks, ready, starting, error, onStart, dev }: {
+function SetupPanel({ ex, battleSeconds, checks, ready, starting, error, onStart, dev }: {
   ex: referee.Exercise;
+  battleSeconds: number | null;
   checks: referee.SetupCheck[] | null;
   ready: boolean;
   starting: boolean;
@@ -196,7 +207,7 @@ function SetupPanel({ ex, checks, ready, starting, error, onStart, dev }: {
 }) {
   return (
     <View style={[panel, { bottom: space.md }]}>
-      <Text style={type.label}>Before you start</Text>
+      <Text style={type.label}>{battleSeconds ? `Battle · ${battleSeconds} s · starts the clock` : 'Before you start'}</Text>
       <Text style={type.small}>{ex.camera}</Text>
       <View style={{ gap: space.xs }} accessibilityRole="list">
         {(checks ?? []).map((c) => (
@@ -234,10 +245,12 @@ function SetupPanel({ ex, checks, ready, starting, error, onStart, dev }: {
   );
 }
 
-function LiveHud({ ex, live, elapsed, stage, recording, onPause, onResume, onFinish }: {
+function LiveHud({ ex, live, elapsed, limitMs, stage, recording, onPause, onResume, onFinish }: {
   ex: referee.Exercise;
   live: referee.Live | null;
   elapsed: number;
+  /** Battle: count down to this, and hide Pause / Finish. */
+  limitMs: number | null;
   stage: Stage;
   recording: boolean;
   onPause: () => void;
@@ -259,7 +272,8 @@ function LiveHud({ ex, live, elapsed, stage, recording, onPause, onResume, onFin
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
           <Stat label={hold ? 'Valid hold' : 'Valid reps'} value={big} big />
           <Stat label="Form" value={live?.formPct === null || !live ? '—' : `${live.formPct}%`} />
-          <Stat label="Time" value={formatSeconds(Math.floor(elapsed / 1000))} />
+          <Stat label={limitMs ? 'Time left' : 'Time'}
+            value={formatSeconds(limitMs ? Math.max(0, Math.ceil((limitMs - elapsed) / 1000)) : Math.floor(elapsed / 1000))} />
         </View>
         {live?.lastRep && !hold && (
           <Text style={[type.small, { color: live.lastRep.valid ? color.mint : color.red }]} accessibilityLiveRegion="polite">
@@ -267,10 +281,14 @@ function LiveHud({ ex, live, elapsed, stage, recording, onPause, onResume, onFin
           </Text>
         )}
         {recording && <Text style={[type.small, { color: color.accent }]}>● Recording landmarks (dev)</Text>}
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
-          <Button style={{ flex: 1 }} variant="secondary" label={stage === 'paused' ? 'Resume' : 'Pause'} onPress={stage === 'paused' ? onResume : onPause} />
-          <Button style={{ flex: 1 }} label={stage === 'saving' ? 'Saving…' : 'Finish set'} onPress={stage === 'saving' ? undefined : onFinish} />
-        </View>
+        {limitMs ? (
+          <Text style={type.small} accessibilityLiveRegion="polite">{stage === 'saving' ? 'Time! Sending your reps…' : 'Battle set: it ends when the time is up.'}</Text>
+        ) : (
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <Button style={{ flex: 1 }} variant="secondary" label={stage === 'paused' ? 'Resume' : 'Pause'} onPress={stage === 'paused' ? onResume : onPause} />
+            <Button style={{ flex: 1 }} label={stage === 'saving' ? 'Saving…' : 'Finish set'} onPress={stage === 'saving' ? undefined : onFinish} />
+          </View>
+        )}
       </View>
     </>
   );

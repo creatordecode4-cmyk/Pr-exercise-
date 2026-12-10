@@ -115,6 +115,8 @@ export type RepEvent = {
   form_score: number;
   /** Key values for this rep (degrees or ratios), rounded. */
   angles: Record<string, number>;
+  /** When the rep ended, ms since the set's first frame. Set by the live session; the server checks rhythm with it. */
+  at_ms?: number;
 };
 
 export type Phase = 'waiting' | 'up' | 'goingDown' | 'bottom' | 'goingUp';

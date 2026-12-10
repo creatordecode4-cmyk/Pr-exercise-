@@ -27,13 +27,13 @@ select tests.ok(tests.affected($$update public.profiles set display_name = 'hack
 select tests.throws($$insert into public.exercises values ('x','X','Push','Easy','x','reps')$$, 'A cannot write exercises');
 select tests.throws($$insert into public.profiles (id) values ('00000000-0000-0000-0000-0000000000ff')$$, 'A cannot insert profiles directly');
 
-insert into public.friendships (user_id, friend_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000b');
+select public.request_friend('aman'); -- friend requests go by username (Phase 6)
 select tests.throws($$insert into public.friendships (user_id, friend_id, status) values (auth.uid(), '00000000-0000-0000-0000-00000000000c', 'accepted')$$, 'A cannot create an already-accepted friendship');
 select tests.ok(tests.affected($$update public.friendships set status = 'accepted'$$) = 0, 'A cannot accept own request');
 insert into public.workout_sessions (id, exercise_id) values ('11111111-1111-1111-1111-111111111111', 'pushup');
 insert into public.rep_events (session_id, rep_no, valid, form_score) values ('11111111-1111-1111-1111-111111111111', 1, true, 0.9);
 insert into public.meals (id, label) values ('22222222-2222-2222-2222-222222222222', 'lunch');
-select tests.throws($$insert into public.battles (opponent_id, exercise_id) values ('00000000-0000-0000-0000-00000000000b', 'pushup')$$, 'A cannot challenge B before friendship is accepted');
+select tests.throws($$select public.send_challenge('00000000-0000-0000-0000-00000000000b', 'pushup', 60)$$, 'A cannot challenge B before friendship is accepted');
 
 reset role;
 insert into public.ranks (user_id, exercise_id, xp, tier) values ('00000000-0000-0000-0000-00000000000a', 'pushup', 2480, 'Gold II');
@@ -52,16 +52,15 @@ select tests.throws($$update public.ranks set xp = 0$$, 'B cannot change A rank'
 
 -- ===== A challenges B, and tries C =====
 select tests.as_user('00000000-0000-0000-0000-00000000000a');
-insert into public.battles (id, opponent_id, exercise_id) values ('33333333-3333-3333-3333-333333333333', '00000000-0000-0000-0000-00000000000b', 'pushup');
-select tests.throws($$insert into public.battles (opponent_id, exercise_id) values ('00000000-0000-0000-0000-00000000000c', 'pushup')$$, 'A cannot challenge non-friend C');
-select tests.throws($$insert into public.battles (challenger_id, opponent_id, exercise_id) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000a', 'pushup')$$, 'A cannot create a battle in B name');
+select public.send_challenge('00000000-0000-0000-0000-00000000000b', 'pushup', 60);
+select tests.throws($$select public.send_challenge('00000000-0000-0000-0000-00000000000c', 'pushup', 60)$$, 'A cannot challenge non-friend C');
+select tests.throws($$insert into public.battles (challenger_id, opponent_id, exercise_id) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000a', 'pushup')$$, 'A cannot write battles directly');
 
 select tests.as_user('00000000-0000-0000-0000-00000000000b');
 select tests.ok((select count(*) from public.battles) = 1, 'B sees the battle');
 select tests.throws($$update public.battles set opponent_id = '00000000-0000-0000-0000-00000000000c'$$, 'B cannot swap the opponent');
-select tests.ok(tests.affected($$update public.battles set status = 'accepted'$$) = 1, 'B accepts the battle');
-insert into public.battle_results (battle_id, valid_reps, form_score) values ('33333333-3333-3333-3333-333333333333', 34, 0.88);
-select tests.throws($$insert into public.battle_results (battle_id, user_id, valid_reps) values ('33333333-3333-3333-3333-333333333333', '00000000-0000-0000-0000-00000000000a', 0)$$, 'B cannot write A result');
+select tests.throws($$update public.battles set status = 'done'$$, 'B cannot set battle status directly');
+select tests.throws($$insert into public.battle_results (battle_id, valid_reps, form_score) select id, 34, 0.88 from public.battles$$, 'B cannot write battle results directly');
 
 -- ===== as C (stranger) =====
 select tests.as_user('00000000-0000-0000-0000-00000000000c');
@@ -72,6 +71,7 @@ select tests.ok((select count(*) from public.meals) = 0, 'stranger C cannot read
 select tests.throws($$insert into public.meal_items (meal_id, name, kcal) values ('22222222-2222-2222-2222-222222222222', 'roti', 100)$$, 'C cannot add items to A meal');
 select tests.throws($$insert into public.ranks (user_id, exercise_id, xp) values ('00000000-0000-0000-0000-00000000000a', 'squat', 99999)$$, 'C cannot write a rank for A');
 select tests.throws($$insert into public.battle_results (battle_id, valid_reps) values ('33333333-3333-3333-3333-333333333333', 99)$$, 'C cannot join a battle result');
+select tests.throws($$select public.respond_challenge((select id from public.battles limit 1), true)$$, 'C cannot respond to the A-B battle');
 select tests.ok(tests.affected($$delete from public.friendships$$) = 0, 'C cannot delete A-B friendship');
 reset role;
 

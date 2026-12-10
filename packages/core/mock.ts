@@ -1,11 +1,8 @@
 // STUB: static mock data for Phase 1 screens. Revisit when there is a backend / local store.
-import type { Exercise, Player } from './types';
-
-export const rival: Player = { name: 'Aman', initial: 'A' };
+import type { Exercise } from './types';
 
 export const home = {
   lastSet: 'Push-ups done · form 94% · +40 XP',
-  challenge: { from: rival, exercise: 'Push-ups', seconds: 60, tier: 'Gold I' },
   /** kcal eaten today. The goal comes from nutrition.ts. */
   fuel: { kcal: 1420 },
 };

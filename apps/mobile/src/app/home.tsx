@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { STAGES, mock, overallRank, rankFromXp, type Rank } from '@pr/core';
+import { STAGES, battleState, mock, opponentOf, overallRank, rankFromXp, timeLeft, type Rank } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
@@ -12,7 +12,8 @@ import { Avatar } from '../components/Avatar';
 import { Chip } from '../components/Chip';
 import { RankEmblem } from '../components/RankEmblem';
 import { useAuth } from '../lib/auth';
-import { taskText, useJourney } from '../lib/journey';
+import { exerciseName, taskText, useJourney } from '../lib/journey';
+import { name as cardName, useSocial } from '../lib/battles';
 import { supabase } from '../lib/supabase';
 import { color, radius, space, type } from '../theme';
 
@@ -23,9 +24,14 @@ export default function Home() {
   const name = profile?.display_name || 'there';
   const [rank, setRank] = useState<Rank | null>(null);
   const [rankError, setRankError] = useState<string | null>(null);
-  // STUB: challenge, last set and calories eaten stay mock until battles and food logging are built.
-  const { challenge, fuel } = mock.home;
+  // STUB: last set and calories eaten stay mock until set history and food logging are built.
+  const { fuel } = mock.home;
   const { data: j } = useJourney(profile);
+  const { data: social } = useSocial(session?.user.id);
+  const now = Date.now();
+  // Inbox: a friend's challenge waiting for you, else a battle where it's your turn.
+  const invite = social?.battles.find((b) => battleState(b, social.me, now) === 'incoming')
+    ?? social?.battles.find((b) => battleState(b, social.me, now) === 'your_turn');
 
   useEffect(() => {
     if (!supabase || !session) return;
@@ -73,15 +79,22 @@ export default function Home() {
         </View>
       </GlassCard>
 
-      <GlassCard style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, borderColor: 'rgba(77,124,255,0.35)' }}>
-        <Avatar name={challenge.from.name} ring="blue" />
-        <View style={{ flex: 1 }}>
-          <Text style={type.h3}>{challenge.from.name} challenged you</Text>
-          <Text style={type.small}>{challenge.exercise} · {challenge.seconds}s · {challenge.tier}</Text>
-        </View>
-        {/* STUB: no-op until battles are built (later phase). */}
-        <Button label="Accept" style={{ borderRadius: radius.md }} />
-      </GlassCard>
+      {invite && social ? (
+        <GlassCard style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, borderColor: 'rgba(77,124,255,0.35)' }}>
+          <Avatar name={cardName(social.cards[opponentOf(invite, social.me)])} ring="blue" />
+          <View style={{ flex: 1 }}>
+            <Text style={type.h3}>
+              {battleState(invite, social.me, now) === 'incoming'
+                ? `${cardName(social.cards[opponentOf(invite, social.me)])} challenged you` : 'Your battle turn'}
+            </Text>
+            <Text style={type.small}>{exerciseName(invite.exercise_id)} · {invite.duration_s}s · {timeLeft(invite, now)}</Text>
+          </View>
+          <Button label="Open" style={{ borderRadius: radius.md }} onPress={() => router.push('/battle')} />
+        </GlassCard>
+      ) : (
+        <Button variant="secondary" label="Challenge a friend" onPress={() => router.push('/battle')}
+          icon={<Ionicons name="flash-outline" size={18} color={color.text} />} />
+      )}
 
       <GlassCard style={{ gap: space.sm }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>

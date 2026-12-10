@@ -7,10 +7,10 @@ import { color, font, glass, radius, touch } from '../theme';
 type Icon = keyof typeof Ionicons.glyphMap;
 
 // href null = screen not built yet (later phase). Shown disabled, not hidden, so the nav keeps its shape.
-const ITEMS: { label: string; icon: Icon; href: '/home' | '/train' | null }[] = [
+const ITEMS: { label: string; icon: Icon; href: '/home' | '/train' | '/battle' | null }[] = [
   { label: 'Home', icon: 'home-outline', href: '/home' },
   { label: 'Train', icon: 'swap-horizontal-outline', href: '/train' },
-  { label: 'Battle', icon: 'flash-outline', href: null },
+  { label: 'Battle', icon: 'flash-outline', href: '/battle' },
   { label: 'Food', icon: 'restaurant-outline', href: null },
   { label: 'Ranks', icon: 'trophy-outline', href: null },
 ];

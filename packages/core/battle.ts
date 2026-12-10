@@ -1,0 +1,74 @@
+// 1v1 battles, client side. The SERVER decides winners and XP (supabase/migrations/*_battles.sql).
+// This file only turns a battle row into what the screen says. Pure: no I/O, the clock is passed in.
+
+export const BATTLE_SECONDS = [30, 60, 90] as const;
+export const EXPIRY_HOURS = 48;
+
+export const BATTLE_RULES = [
+  'Same exercise, same time limit, same side-view camera check.',
+  'Only valid reps count. Form score breaks a tie.',
+  `Your friend has ${EXPIRY_HOURS} hours to answer.`,
+  'Win +120 XP, lose +30 XP (a little more or less by rank gap).',
+  'Sets that look scripted are reviewed before any XP is given.',
+];
+
+/** Row of public.battles (the columns the app reads). */
+export type BattleRow = {
+  id: string;
+  challenger_id: string;
+  opponent_id: string;
+  exercise_id: string;
+  duration_s: number;
+  status: 'pending' | 'waiting' | 'accepted' | 'declined' | 'expired' | 'done' | 'flagged';
+  created_at: string;
+  expires_at: string;
+  winner_id: string | null;
+  review: { user_id: string; reason: string }[];
+};
+
+export type BattleState =
+  | 'your_turn'   // you still have to play your set
+  | 'incoming'    // a friend played; accept to answer
+  | 'waiting'     // waiting for the friend
+  | 'won' | 'lost' | 'draw'
+  | 'review'      // judged, flagged for review: no XP yet
+  | 'expired' | 'declined';
+
+const OPEN = ['pending', 'waiting', 'accepted'];
+
+export function battleState(b: BattleRow, me: string, now: number): BattleState {
+  const mine = b.challenger_id === me;
+  if (OPEN.includes(b.status) && now >= Date.parse(b.expires_at)) return 'expired';
+  switch (b.status) {
+    case 'pending': return mine ? 'your_turn' : 'waiting';
+    case 'waiting': return mine ? 'waiting' : 'incoming';
+    case 'accepted': return mine ? 'waiting' : 'your_turn';
+    case 'declined': return 'declined';
+    case 'expired': return 'expired';
+    case 'flagged': return 'review';
+    case 'done': return b.winner_id === null ? 'draw' : b.winner_id === me ? 'won' : 'lost';
+  }
+}
+
+export const opponentOf = (b: BattleRow, me: string) => (b.challenger_id === me ? b.opponent_id : b.challenger_id);
+
+/** "31 h left", "40 min left"; null once expired. */
+export function timeLeft(b: BattleRow, now: number): string | null {
+  const ms = Date.parse(b.expires_at) - now;
+  if (ms <= 0) return null;
+  return ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)} h left` : `${Math.max(1, Math.floor(ms / 60_000))} min left`;
+}
+
+export function stateText(s: BattleState, friend: string): string {
+  return {
+    your_turn: 'Your turn',
+    incoming: `${friend} challenged you`,
+    waiting: `Waiting for ${friend}`,
+    won: 'You won',
+    lost: `${friend} won`,
+    draw: 'Draw',
+    review: 'Flagged for review',
+    expired: 'Expired',
+    declined: 'Declined',
+  }[s];
+}

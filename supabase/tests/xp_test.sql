@@ -93,4 +93,4 @@ reset role;
 select tests.ok((
   select array_agg(column_name::text order by ordinal_position) from information_schema.columns
   where table_schema = 'public' and table_name = 'profile_cards'
-) = array['id', 'display_name', 'avatar_url'], 'profile_cards exposes only id, name, avatar');
+) = array['id', 'display_name', 'avatar_url', 'online'], 'profile_cards exposes only id, name, avatar, online');

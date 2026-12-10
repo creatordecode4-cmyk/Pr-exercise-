@@ -9,3 +9,4 @@ export * from './dates';
 export * from './plan';
 export * from './journey';
 export * from './nutrition';
+export * from './battle';

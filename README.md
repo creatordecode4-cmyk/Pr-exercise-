@@ -57,3 +57,12 @@ The web build shows a notice instead of the camera.
 2. On Finish the share sheet opens with `<exercise>_<time>.json`. Send it to your computer.
 3. Put it in `packages/core/referee/tests/fixtures/`, and add a test with the reps you actually did
    (the file loads with `parseRecording`, which rejects malformed files).
+
+## Friends and 1v1 battles (async)
+- Friends: add by username (`request_friend()`, 20 a day) or invite link (`/friends?add=<username>`).
+  Friends only ever see name, avatar and online status (`profile_cards`).
+- Battles: `send_challenge` → challenger plays (`start_battle_set`, rep_events, `submit_battle_set`) → friend
+  `respond_challenge` → friend plays → the server judges (valid reps, then form) and gives XP. 48 h expiry, 10 challenges a day.
+  The client never writes battles, results or XP. Battle sets earn no per-rep training XP.
+- Server sanity checks (`battle_sanity`): too fast, identical rep timing, impossible angles, too short / too long.
+  A failed check marks the battle `flagged`: no XP until a reviewer runs `select public.clear_battle('<id>')` in the SQL editor.

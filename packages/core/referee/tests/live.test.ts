@@ -261,3 +261,13 @@ test('coverProject: preview fills the view, overflow cropped, front camera mirro
   const q = coverProject(0.5, 400, 300, false);
   assert.deepEqual(q(0, 0), [0, (300 - 800) / 2]);
 });
+
+test('session: every rep carries its time since the set started, rising', () => {
+  const frames = place(pushupSet([1.5, 1.8, 1.6].map((seconds) => ({ bottom: 85, seconds }))));
+  const shifted = frames.map((f) => ({ ...f, t: f.t + 50_000 })); // camera clock started long before the set
+  const reps = run(pushup, shifted).result.reps;
+  assert.equal(reps.length, 3);
+  const at = reps.map((r) => r.at_ms!);
+  assert.ok(at[0] > 0 && at[0] < 5000, `first rep ${at[0]} ms after the first frame, not camera time`);
+  assert.ok(at[1] > at[0] && at[2] > at[1], 'rising');
+});
