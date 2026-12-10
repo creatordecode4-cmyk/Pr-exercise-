@@ -15,3 +15,16 @@ export type Player = {
   name: string;
   initial: string;
 };
+
+/** Row of public.profiles (hand-written; regenerate with `supabase gen types` once the CLI is set up). */
+export type Profile = {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  goal: string | null;
+  level: string | null;
+  weight_kg: number | null;
+  height_cm: number | null;
+  age: number | null;
+  onboarded_at: string | null;
+};
