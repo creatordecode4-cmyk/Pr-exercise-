@@ -50,9 +50,9 @@ test('judge: ok below warn, graded penalty in between, fail past fail', () => {
   assert.equal(mid.failed, false);
   assert.ok(Math.abs(mid.penalty - 0.25) < 1e-9);
   assert.deepEqual(judge(f, 0.09), { failed: true, penalty: 0.5 });
-  const below = { ...squat.faults[1] }; // knee_gap: warn 0.9, fail 0.75, bad below
-  assert.equal(judge(below, 1.0).penalty, 0);
-  assert.ok(judge(below, 0.7).failed);
+  const below = { ...squat.faults[0] }; // hip_below_knee: warn 0.1, fail 0, bad below
+  assert.equal(judge(below, 0.2).penalty, 0);
+  assert.ok(judge(below, -0.1).failed);
 });
 
 // ---------- push-up fixtures ----------
@@ -143,11 +143,11 @@ test('clean squats: 8 valid, hips below knees', () => {
   }
 });
 
-test('squat faults: shallow, knees caving, heels up each named in plain words', () => {
+test('squat faults (side view): shallow and heels up each named in plain words', () => {
   const reps = judgeSet(squat, load('squat_faults'));
   assertRowShape(reps);
-  const [shallow, cave, heels] = squat.faults.map((f) => f.message);
-  assert.deepEqual(reps.map((r) => r.reason), [shallow, shallow, cave, cave, heels, heels]);
+  const [shallow, heels] = squat.faults.map((f) => f.message);
+  assert.deepEqual(reps.map((r) => r.reason), [shallow, shallow, heels, heels]);
   assert.ok(reps.every((r) => !r.valid));
 });
 

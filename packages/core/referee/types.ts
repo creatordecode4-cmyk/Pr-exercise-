@@ -13,9 +13,10 @@ export type Joint =
   | 'left_foot_index' | 'right_foot_index';
 
 /**
- * 3D point + detector confidence (0..1).
- * Convention: y points DOWN (as in image and MediaPipe world coords). Units cancel out:
- * the referee only uses angles and ratios.
+ * Point + detector confidence (0..1).
+ * From the camera: x, y in image units where 1 = image height (x is multiplied by width/height so
+ * angles are not squashed), origin top-left, y DOWN. z is kept for recordings but the referee
+ * ignores it: detectors guess depth badly, so every rule is 2D from a side view.
  */
 export type Landmark = [x: number, y: number, z: number, visibility: number];
 export type Vec = [x: number, y: number, z: number];
@@ -26,11 +27,17 @@ export type Frame = {
   j: Partial<Record<Joint, Landmark>>;
 };
 
+/** Whether the exercise is ready for real use. UNTUNED = thresholds not yet checked on real recordings. */
+export type Tuning = 'synthetic' | 'untuned';
+
 /** Reads a frame. Returns null for joints that are missing or low-confidence. */
+export type SidePart = 'shoulder' | 'elbow' | 'wrist' | 'hip' | 'knee' | 'ankle' | 'heel' | 'foot_index';
+
+/** Reads a frame in 2D (z is dropped). Returns null for joints that are missing or low-confidence. */
 export type PoseView = {
   get(j: Joint): Vec | null;
-  /** Side-view exercises: the given part on whichever side the camera sees best this frame. */
-  side(part: 'shoulder' | 'elbow' | 'wrist' | 'hip' | 'knee' | 'ankle'): Vec | null;
+  /** The given part on whichever side the camera sees best this frame (side-view exercises). */
+  side(part: SidePart): Vec | null;
 };
 
 export type Measure = (p: PoseView) => number | null;
@@ -47,13 +54,22 @@ export type Fault = {
   warn: number;
   /** Past this: the rep does not count. */
   fail: number;
-  /** Plain words, shown to the user. */
+  /** Plain words, shown to the user: "What's wrong: how to fix it". */
   message: string;
+  /** Body parts drawn red on the skeleton while this fault is active. */
+  parts: readonly SidePart[];
+  /**
+   * true: posture you can see any moment (hips sagging) -> shown live while it happens.
+   * false: judged once per rep (depth) -> only in the rep result.
+   */
+  live: boolean;
 };
 
 export type RepExercise = {
   id: string;
+  name: string;
   kind: 'reps';
+  tuning: Tuning;
   /** Where the phone should be. Shown to the user before the set. */
   camera: string;
   /** Landmarks used (documentation + what the camera layer must deliver). */
@@ -77,7 +93,9 @@ export type RepExercise = {
 
 export type HoldExercise = {
   id: string;
+  name: string;
   kind: 'hold';
+  tuning: Tuning;
   camera: string;
   joints: readonly Joint[];
   /** Seconds of hold that make one "rep" (see plank.ts for why). */

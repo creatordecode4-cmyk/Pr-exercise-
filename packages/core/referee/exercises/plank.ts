@@ -31,7 +31,9 @@ const tilt: Measure = (p) => {
 
 export const plank: HoldExercise = {
   id: 'plank',
+  name: 'Plank',
   kind: 'hold',
+  tuning: 'synthetic',
   camera: 'Side view, phone on the floor about 2 m away, whole body in frame.',
   joints: ['left_shoulder', 'left_hip', 'left_ankle', 'right_shoulder', 'right_hip', 'right_ankle'],
   secondsPerRep: 2,
@@ -39,15 +41,18 @@ export const plank: HoldExercise = {
     {
       id: 'hip_sag', measure: hipOffset, stat: 'max', bad: 'above', warn: 0.04, fail: 0.08,
       message: 'Hips sagging: squeeze your glutes to keep one straight line',
+      live: true, parts: ['shoulder', 'hip', 'knee', 'ankle'],
     },
     {
       id: 'hip_pike', measure: (p) => { const v = hipOffset(p); return v === null ? null : -v; },
       stat: 'max', bad: 'above', warn: 0.05, fail: 0.1,
       message: 'Hips too high: lower them into one straight line',
+      live: true, parts: ['shoulder', 'hip', 'knee', 'ankle'],
     },
     {
       id: 'tilt', measure: tilt, stat: 'max', bad: 'above', warn: 0.35, fail: 0.5,
       message: 'Get into plank position: body flat, side-on to the camera',
+      live: true, parts: ['shoulder', 'hip', 'ankle'],
     },
   ],
 };

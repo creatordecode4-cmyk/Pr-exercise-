@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { mock, overallRank, rankFromXp, type Rank } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
@@ -58,8 +59,8 @@ export default function Home() {
           <Text style={type.small}>about {next.minutes} min</Text>
         </View>
         <Text style={[type.h2, { fontVariant: ['tabular-nums'] }]}>{next.name} · {next.sets}×{next.reps}</Text>
-        {/* STUB: no-op until the AI referee screen is built (later phase). */}
-        <Button label="Open AI referee" icon={<Ionicons name="camera-outline" size={18} color={color.onAccent} />} />
+        <Button label="Open AI referee" onPress={() => router.push(`/referee/${next.exerciseId}`)}
+          icon={<Ionicons name="camera-outline" size={18} color={color.onAccent} />} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Ionicons name="checkmark" size={14} color={color.mint} />
           <Text style={type.small}>{mock.home.lastSet}</Text>

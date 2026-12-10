@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { formatSeconds, mock, type ExerciseGroup } from '@pr/core';
 import { Screen } from '../components/Screen';
@@ -29,7 +30,9 @@ export default function Train() {
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
         {list.map((e) => (
-          <GlassCard key={e.id} style={{ flexBasis: '47%', flexGrow: 1, minHeight: 150, justifyContent: 'space-between' }}>
+          <Pressable key={e.id} accessibilityRole="button" accessibilityLabel={`${e.name}: start with the AI referee`}
+            onPress={() => router.push(`/referee/${e.id}`)} style={({ pressed }) => ({ flexBasis: '47%', flexGrow: 1, opacity: pressed ? 0.85 : 1 })}>
+          <GlassCard style={{ minHeight: 150, justifyContent: 'space-between', flex: 1 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <Text style={[type.label, { color: color.accent }]}>{e.group}</Text>
               <Ionicons name="shield-checkmark-outline" size={14} color={color.mint} accessibilityLabel="AI referee supported" />
@@ -45,6 +48,7 @@ export default function Train() {
               </Text>
             </View>
           </GlassCard>
+          </Pressable>
         ))}
       </View>
     </Screen>

@@ -1,0 +1,312 @@
+// AI Referee: setup check -> live set -> upload -> summary.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { formatSeconds, referee } from '@pr/core';
+import { PoseSource } from '../../pose/PoseSource';
+import type { PoseSourceHandle, SourceInfo } from '../../pose/types';
+import { Skeleton } from '../../components/Skeleton';
+import { Button } from '../../components/Button';
+import { usePhoneMotion } from '../../lib/motion';
+import { finishSet, setLastSet, startSession } from '../../lib/sets';
+import { saveRecording } from '../../lib/recording';
+import { color, font, glass, radius, space, touch, type } from '../../theme';
+
+type Stage = 'setup' | 'starting' | 'live' | 'paused' | 'saving';
+const UI_EVERY_MS = 33; // redraw at most ~30 times a second
+
+export default function Referee() {
+  const { exercise: id } = useLocalSearchParams<{ exercise: string }>();
+  const ex = referee.EXERCISES[id ?? ''];
+  if (!ex) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: color.bg, padding: space.xl, gap: space.lg, justifyContent: 'center' }}>
+        <Text style={type.h3}>The referee doesn't know this exercise yet.</Text>
+        <Button label="Back" variant="secondary" onPress={() => router.back()} />
+      </SafeAreaView>
+    );
+  }
+  return <RefereeFor ex={ex} />;
+}
+
+function RefereeFor({ ex }: { ex: referee.Exercise }) {
+  const cam = useRef<PoseSourceHandle>(null);
+  const [stage, setStage] = useState<Stage>('setup');
+  const [info, setInfo] = useState<SourceInfo | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [frame, setFrame] = useState<referee.Frame | null>(null);
+  const [checks, setChecks] = useState<referee.SetupCheck[] | null>(null);
+  const [live, setLive] = useState<referee.Live | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [fps, setFps] = useState<number | null>(null);
+  const [record, setRecord] = useState(false);
+  const [nativeOverlay, setNativeOverlay] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+
+  const phoneMotion = usePhoneMotion(stage === 'setup');
+  const motion = useRef(phoneMotion);
+  motion.current = phoneMotion;
+
+  const setupFrames = useRef<referee.Frame[]>([]);
+  const session = useRef<ReturnType<typeof referee.createSession> | null>(null);
+  const sessionId = useRef<string | null>(null);
+  const recorded = useRef<referee.Frame[]>([]);
+  const lastUi = useRef(0);
+  const lastCheck = useRef(0);
+  const lastRep = useRef<referee.RepEvent | null>(null);
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
+  const clock = useRef({ runMs: 0, since: 0 });
+
+  // Live set timer (excludes pauses) and fps readout.
+  useEffect(() => {
+    const t = setInterval(() => {
+      const c = clock.current;
+      if (stageRef.current === 'live') setElapsed(c.runMs + (Date.now() - c.since));
+      setFps(cam.current?.fps() ?? null);
+    }, 500);
+    return () => clearInterval(t);
+  }, []);
+
+  const onFrame = useCallback((f: referee.Frame) => {
+    const s = stageRef.current;
+    const now = Date.now();
+    if (s === 'setup' && info) {
+      const w = setupFrames.current;
+      w.push(f);
+      while (w.length && f.t - w[0].t > referee.SETUP.WINDOW_MS) w.shift();
+      if (now - lastCheck.current > 250) {
+        lastCheck.current = now;
+        setChecks(referee.checkSetup(ex, w, { aspect: info.aspect, phoneMotion: motion.current }));
+      }
+    } else if (s === 'live' && session.current) {
+      const l = session.current.push(f);
+      if (record) recorded.current.push(f);
+      if (now - lastUi.current > UI_EVERY_MS || l.lastRep !== lastRep.current) setLive(l); // never miss a rep result
+      lastRep.current = l.lastRep;
+    }
+    if (now - lastUi.current > UI_EVERY_MS) {
+      lastUi.current = now;
+      setFrame(f);
+    }
+  }, [ex, info, record]);
+
+  const ready = checks !== null && referee.setupPassed(checks);
+
+  const start = async () => {
+    if (!ready || !info) return;
+    setError(null);
+    setStage('starting');
+    try {
+      sessionId.current = await startSession(ex.id);
+    } catch (e) {
+      setError(`Can't start the set: ${e instanceof Error ? e.message : String(e)}. Check your connection and try again.`);
+      setStage('setup');
+      return;
+    }
+    session.current = referee.createSession(ex, info.aspect);
+    recorded.current = [];
+    clock.current = { runMs: 0, since: Date.now() };
+    setElapsed(0);
+    setLive(session.current.live);
+    setStage('live');
+  };
+
+  const pause = () => {
+    clock.current.runMs += Date.now() - clock.current.since;
+    setStage('paused');
+  };
+  const resume = () => {
+    clock.current.since = Date.now();
+    setStage('live');
+  };
+
+  const finish = async () => {
+    if (!session.current || !sessionId.current || !info) return;
+    setStage('saving');
+    const result = session.current.finish();
+    let recordingSaved: string | null = null;
+    if (record && recorded.current.length) {
+      recordingSaved = await saveRecording({
+        synthetic: false,
+        fps: fps ?? 0,
+        exercise: ex.id,
+        aspect: info.aspect,
+        device: `${Platform.OS} ${Platform.Version}`,
+        recordedAt: new Date().toISOString(),
+        frames: recorded.current,
+      }).catch((e) => `not saved: ${String(e)}`);
+    }
+    const base = { exerciseId: ex.id, exerciseName: ex.name, kind: ex.kind, secondsPerRep: ex.kind === 'hold' ? ex.secondsPerRep : 0,
+      result, sessionId: sessionId.current, recordingSaved };
+    setLastSet({ ...base, upload: null });
+    const upload = await finishSet({ sessionId: sessionId.current, exerciseId: ex.id, reps: result.reps, flags: result.flags });
+    setLastSet({ ...base, upload });
+    router.replace('/set-summary');
+  };
+
+  const isLive = stage === 'live' || stage === 'paused';
+  const bad = isLive && live ? live.badParts : [];
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }} edges={['top', 'bottom']}>
+      <View style={{ flex: 1 }} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+        <PoseSource
+          ref={cam}
+          style={{ flex: 1 }}
+          detecting={stage !== 'saving' && stage !== 'paused'}
+          onFrame={onFrame}
+          onInfo={setInfo}
+          nativeOverlay={nativeOverlay}
+        >
+          {info && <Skeleton frame={frame} aspect={info.aspect} mirrored={info.mirrored} width={size.w} height={size.h} bad={bad} />}
+        </PoseSource>
+
+        {/* Top bar */}
+        <View style={{ position: 'absolute', top: space.md, left: space.md, right: space.md, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+          <IconButton name="close" label="Leave without saving" onPress={() => router.back()} disabled={isLive || stage === 'saving'} />
+          <View style={{ flex: 1 }}>
+            <Text style={[type.h3, { textShadowColor: '#000', textShadowRadius: 4 }]}>{ex.name}</Text>
+            {ex.tuning === 'untuned' && <Text style={[type.small, { color: color.accent }]}>Beta: thresholds not tuned yet</Text>}
+          </View>
+          {__DEV__ && <Text style={[type.small, { color: color.text }]} accessibilityLabel={`Frames per second ${fps ?? 'unknown'}`}>{fps === null ? '— fps' : `${Math.round(fps)} fps`}</Text>}
+          <IconButton name="camera-reverse-outline" label="Switch camera" onPress={() => cam.current?.flip()} disabled={isLive} />
+        </View>
+
+        {stage === 'setup' || stage === 'starting'
+          ? <SetupPanel ex={ex} checks={checks} ready={ready} starting={stage === 'starting'} error={error} onStart={start}
+              dev={__DEV__ ? { record, setRecord, nativeOverlay, setNativeOverlay } : null} />
+          : <LiveHud ex={ex} live={live} elapsed={elapsed} stage={stage} recording={record}
+              onPause={pause} onResume={resume} onFinish={finish} />}
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function SetupPanel({ ex, checks, ready, starting, error, onStart, dev }: {
+  ex: referee.Exercise;
+  checks: referee.SetupCheck[] | null;
+  ready: boolean;
+  starting: boolean;
+  error: string | null;
+  onStart: () => void;
+  dev: { record: boolean; setRecord: (v: boolean) => void; nativeOverlay: boolean; setNativeOverlay: (v: boolean) => void } | null;
+}) {
+  return (
+    <View style={[panel, { bottom: space.md }]}>
+      <Text style={type.label}>Before you start</Text>
+      <Text style={type.small}>{ex.camera}</Text>
+      <View style={{ gap: space.xs }} accessibilityRole="list">
+        {(checks ?? []).map((c) => (
+          <View key={c.id} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }} accessible accessibilityLabel={`${c.label}: ${c.ok ? 'OK' : c.fix}`}>
+            <Ionicons name={c.ok ? 'checkmark-circle' : 'close-circle'} size={18} color={c.ok ? color.mint : color.red} />
+            <View style={{ flex: 1 }}>
+              <Text style={[type.body, { fontFamily: font.bodyBold }]}>{c.label}</Text>
+              {!c.ok && <Text style={type.small}>{c.fix}</Text>}
+            </View>
+          </View>
+        ))}
+        {!checks && <Text style={type.small}>Starting the camera…</Text>}
+      </View>
+      {error && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="polite">{error}</Text>}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Start set"
+        accessibilityState={{ disabled: !ready || starting }}
+        disabled={!ready || starting}
+        onPress={onStart}
+        style={{ minHeight: touch + 8, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: ready ? color.accent : 'rgba(255,255,255,0.08)' }}
+      >
+        <Text style={{ fontFamily: font.bodyBold, fontSize: 15, color: ready ? color.onAccent : color.muted }}>
+          {starting ? 'Starting…' : ready ? 'Start' : 'Fix the checks above to start'}
+        </Text>
+      </Pressable>
+      {dev && (
+        <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' }}>
+          <DevToggle label="Record fixture" on={dev.record} set={dev.setRecord} />
+          <DevToggle label="Library overlay" on={dev.nativeOverlay} set={dev.setNativeOverlay} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+function LiveHud({ ex, live, elapsed, stage, recording, onPause, onResume, onFinish }: {
+  ex: referee.Exercise;
+  live: referee.Live | null;
+  elapsed: number;
+  stage: Stage;
+  recording: boolean;
+  onPause: () => void;
+  onResume: () => void;
+  onFinish: () => void;
+}) {
+  const hold = ex.kind === 'hold';
+  const big = hold ? formatSeconds((live?.valid ?? 0) * ex.secondsPerRep) : String(live?.valid ?? 0);
+  const banner = live?.banner;
+  return (
+    <>
+      {banner && (
+        <View accessibilityLiveRegion="assertive" style={{ position: 'absolute', top: 72, left: space.md, right: space.md,
+          backgroundColor: 'rgba(255,84,112,0.92)', borderRadius: radius.md, padding: space.md }}>
+          <Text style={[type.body, { fontFamily: font.bodyBold, color: '#fff' }]}>{banner}</Text>
+        </View>
+      )}
+      <View style={[panel, { bottom: space.md }]}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+          <Stat label={hold ? 'Valid hold' : 'Valid reps'} value={big} big />
+          <Stat label="Form" value={live?.formPct === null || !live ? '—' : `${live.formPct}%`} />
+          <Stat label="Time" value={formatSeconds(Math.floor(elapsed / 1000))} />
+        </View>
+        {live?.lastRep && !hold && (
+          <Text style={[type.small, { color: live.lastRep.valid ? color.mint : color.red }]} accessibilityLiveRegion="polite">
+            Rep {live.lastRep.rep_no}: {live.lastRep.valid ? 'counted' : 'not counted'}{live.lastRep.reason ? ` · ${live.lastRep.reason}` : ''}
+          </Text>
+        )}
+        {recording && <Text style={[type.small, { color: color.accent }]}>● Recording landmarks (dev)</Text>}
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <Button style={{ flex: 1 }} variant="secondary" label={stage === 'paused' ? 'Resume' : 'Pause'} onPress={stage === 'paused' ? onResume : onPause} />
+          <Button style={{ flex: 1 }} label={stage === 'saving' ? 'Saving…' : 'Finish set'} onPress={stage === 'saving' ? undefined : onFinish} />
+        </View>
+      </View>
+    </>
+  );
+}
+
+function Stat({ label, value, big }: { label: string; value: string; big?: boolean }) {
+  return (
+    <View accessible accessibilityLabel={`${label} ${value}`}>
+      <Text style={type.label}>{label}</Text>
+      <Text style={[type.number, big && { fontSize: 48, color: color.accent }]}>{value}</Text>
+    </View>
+  );
+}
+
+function IconButton({ name, label, onPress, disabled }: { name: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+      style={{ width: touch, height: touch, borderRadius: touch / 2, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: 'rgba(0,0,0,0.45)', opacity: disabled ? 0.35 : 1 }}>
+      <Ionicons name={name} size={22} color={color.text} />
+    </Pressable>
+  );
+}
+
+function DevToggle({ label, on, set }: { label: string; on: boolean; set: (v: boolean) => void }) {
+  return (
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel={label} onPress={() => set(!on)}
+      hitSlop={8} style={{ minHeight: 32, paddingHorizontal: space.md, borderRadius: 16, justifyContent: 'center',
+        borderWidth: 1, borderColor: on ? color.accent : glass.border }}>
+      <Text style={[type.small, { color: on ? color.accent : color.muted }]}>DEV · {label}{on ? ' ON' : ''}</Text>
+    </Pressable>
+  );
+}
+
+const panel = {
+  position: 'absolute' as const, left: space.md, right: space.md,
+  backgroundColor: 'rgba(7,11,22,0.86)', borderColor: glass.border, borderWidth: 1, borderRadius: radius.lg,
+  padding: space.lg, gap: space.md,
+};

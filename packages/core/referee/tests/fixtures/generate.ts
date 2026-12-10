@@ -41,7 +41,8 @@ const ease = (top: number, bottom: number, u: number) => top - ((top - bottom) *
 
 // ---------- push-up (side view, camera sees the left side best) ----------
 
-export type PushupRep = { bottom: number; top?: number; sag?: number };
+/** seconds: how long the down-and-up takes (default 1.6). */
+export type PushupRep = { bottom: number; top?: number; sag?: number; seconds?: number };
 
 function pushupPose(elbowDeg: number, sag: number): Pose {
   const L1 = 0.3, L2 = 0.27; // upper arm, forearm
@@ -83,7 +84,7 @@ export function pushupSet(reps: PushupRep[], seed = 1, sigma = 0.004, holdTop = 
   hold(holdTop, 172);
   let from = 172; // each descent starts where the last rep ended
   for (const r of reps) {
-    const steps = 1.6 * FPS;
+    const steps = 2 * Math.round(((r.seconds ?? 1.6) * FPS) / 2);
     const top = r.top ?? 172;
     // down from the previous top to bottom, then up to this rep's top (e.g. 135 = no lockout)
     for (let i = 0; i < steps / 2; i++) emit(ease(from, r.bottom, i / steps), r.sag ?? 0);
@@ -131,11 +132,11 @@ export function plankHold(segments: { seconds: number; sag: number }[], seed = 1
   return frames;
 }
 
-// ---------- squat (front view: x = left/right, z = toward camera is negative) ----------
+// ---------- squat (built front-on, then turned to a SIDE view: x = forward, y down) ----------
 
-export type SquatRep = { bottom: number; cave?: number; heelLift?: number };
+export type SquatRep = { bottom: number; heelLift?: number };
 
-function squatPose(kneeDeg: number, cave = 0, heelLift = 0): Pose {
+function squatPose(kneeDeg: number, heelLift = 0): Pose {
   const shin = 0.45, thigh = 0.45, torso = 0.5;
   const bend = 180 - kneeDeg;
   const frac = bend / 140;
@@ -145,7 +146,7 @@ function squatPose(kneeDeg: number, cave = 0, heelLift = 0): Pose {
   const pose: Pose = {};
   for (const [side, sx] of [['left', -1], ['right', 1]] as const) {
     const ankle: Pt = [sx * 0.15, -0.08, 0];
-    const kneeX = sx * (0.15 + 0.02 * frac - cave * 0.1 * frac);
+    const kneeX = sx * (0.15 + 0.02 * frac);
     const knee: Pt = [kneeX, ankle[1] - shin * Math.cos(beta), -shin * Math.sin(beta)];
     const hip: Pt = [sx * 0.12, knee[1] - thigh * Math.cos(gamma), knee[2] + thigh * Math.sin(gamma)];
     const lift = heelLift * frac;
@@ -158,6 +159,11 @@ function squatPose(kneeDeg: number, cave = 0, heelLift = 0): Pose {
   }
   const ls = pose.left_shoulder as Pt;
   pose.nose = [0, ls[1] - 0.25, ls[2] - 0.05];
+  // Turn to a side view: forward (-z) becomes +x, left/right becomes depth.
+  for (const k of Object.keys(pose) as Joint[]) {
+    const [x, y, z] = pose[k] as Pt;
+    pose[k] = [-z, y, x];
+  }
   return pose;
 }
 
@@ -166,7 +172,7 @@ export function squatSet(reps: SquatRep[], seed = 3, sigma = 0.004): Frame[] {
   const frames: Frame[] = [];
   let t = 0;
   const emit = (knee: number, r: SquatRep = { bottom: 175 }) => {
-    frames.push(toFrame(t, squatPose(knee, r.cave, r.heelLift), () => 0.95, n));
+    frames.push(toFrame(t, squatPose(knee, r.heelLift), sideVis, n));
     t += DT;
   };
   for (let i = 0; i < FPS; i++) emit(175);
@@ -187,8 +193,8 @@ const FIXTURES: Record<string, () => Frame[]> = {
   // 3 heavy sags (should not count), then 2 mild sags (count, lower form score)
   pushup_sagging_hips: () => pushupSet([0.14, 0.14, 0.14, 0.07, 0.07].map((sag) => ({ bottom: 75, sag })), 4),
   squat_clean: () => squatSet(Array.from({ length: 8 }, () => ({ bottom: 40 }))),
-  // 2 shallow, 2 knees caving, 2 heels up, in that order
-  squat_faults: () => squatSet([{ bottom: 95 }, { bottom: 95 }, { bottom: 40, cave: 1 }, { bottom: 40, cave: 1 },
+  // 2 shallow, then 2 with heels up (knees caving can't be seen from the side)
+  squat_faults: () => squatSet([{ bottom: 95 }, { bottom: 95 },
     { bottom: 40, heelLift: 0.07 }, { bottom: 40, heelLift: 0.07 }], 5),
   jittery_noise: () => pushupJitter(),
   // 21 s good, then 7 s sagging

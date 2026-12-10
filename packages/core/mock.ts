@@ -7,7 +7,7 @@ export const home = {
   day: 12,
   ofDays: 90,
   streak: 12,
-  next: { name: 'Squats', sets: 4, reps: 15, done: 2, total: 3, minutes: 6 },
+  next: { exerciseId: 'squat', name: 'Squats', sets: 4, reps: 15, done: 2, total: 3, minutes: 6 },
   lastSet: 'Push-ups done · form 94% · +40 XP',
   challenge: { from: rival, exercise: 'Push-ups', seconds: 60, tier: 'Gold I' },
   fuel: { kcal: 1420, goal: 2200 },

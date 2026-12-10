@@ -1,4 +1,4 @@
-import type { Frame, Joint, PoseView, Vec } from './types.ts';
+import type { Frame, Joint, PoseView, SidePart, Vec } from './types.ts';
 
 /** Landmarks below this confidence are treated as not seen. */
 export const MIN_VISIBILITY = 0.5;
@@ -41,16 +41,36 @@ export function movingAverage(n: number) {
 
 const SIDE_PARTS = ['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'] as const;
 
+/** 2D view of a frame: z is dropped on purpose (see Landmark in types.ts). */
 export function poseView(frame: Frame): PoseView {
   const get = (j: Joint): Vec | null => {
     const l = frame.j[j];
-    return l && l[3] >= MIN_VISIBILITY ? [l[0], l[1], l[2]] : null;
+    return l && l[3] >= MIN_VISIBILITY ? [l[0], l[1], 0] : null;
   };
   // Pick the side the camera sees best (sum of visibility over the side's joints).
   const score = (s: 'left' | 'right') => SIDE_PARTS.reduce((sum, p) => sum + (frame.j[`${s}_${p}`]?.[3] ?? 0), 0);
   const best = score('left') >= score('right') ? 'left' : 'right';
-  return { get, side: (part) => get(`${best}_${part}`) };
+  return { get, side: (part: SidePart) => get(`${best}_${part}`) };
 }
+
+/**
+ * How square-on the person is to the camera: shoulder width / torso length, in 2D.
+ * Side view: near 0 (shoulders overlap). Facing the camera: roughly 0.6 or more.
+ * null if it can't be told (e.g. far shoulder hidden, which itself means side-on).
+ */
+export function facingRatio(p: PoseView): number | null {
+  const ls = p.get('left_shoulder'), rs = p.get('right_shoulder');
+  const lh = p.get('left_hip'), rh = p.get('right_hip');
+  if (!ls || !rs) return null;
+  const hip = lh && rh ? [(lh[0] + rh[0]) / 2, (lh[1] + rh[1]) / 2, 0] as Vec : lh ?? rh;
+  if (!hip) return null;
+  const mid: Vec = [(ls[0] + rs[0]) / 2, (ls[1] + rs[1]) / 2, 0];
+  const torso = dist(mid, hip);
+  return torso > 0 ? dist(ls, rs) / torso : null;
+}
+
+/** Above this facingRatio the person is turned toward the camera, so side-view rules can't be trusted. */
+export const FACING_LIMIT = 0.45;
 
 /** Average of left and right values, or whichever one exists. */
 export function both(f: (s: 'left' | 'right') => number | null): number | null {
