@@ -1,0 +1,10 @@
+{
+  "_how": "Ground truth for each fixture: the exercise id, and one letter per rep a person would count as an attempt: V = should count, x = should be flagged. Add a line for every recording you add, then run: npm run referee:accuracy",
+  "pushup_clean": { "exercise": "pushup", "reps": "VVVVVVVVVV" },
+  "pushup_half_reps": { "exercise": "pushup", "reps": "xxxxx" },
+  "pushup_sagging_hips": { "exercise": "pushup", "reps": "xxxVV" },
+  "jittery_noise": { "exercise": "pushup", "reps": "V" },
+  "squat_clean": { "exercise": "squat", "reps": "VVVVVVVV" },
+  "squat_faults": { "exercise": "squat", "reps": "xxxx" },
+  "plank_hold": { "exercise": "plank", "reps": "VVVVVVVVVVxxx" }
+}

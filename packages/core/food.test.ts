@@ -1,0 +1,96 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  FOODS, kcalRange, mealLabelAt, mealTotals, newItem, roundGrams, roundKcal, searchFoods, stepPortion, toLogRows, withGrams,
+} from './food.ts';
+import { macroTargets } from './nutrition.ts';
+
+const dal = newItem({ name: 'Dal tadka', grams: 150, kcal: 180, protein_g: 9, carbs_g: 22, fat_g: 6, confidence: 0.7 });
+const roti = newItem({ name: 'Roti x2', grams: 76, kcal: 220, protein_g: 7, carbs_g: 44, fat_g: 2, confidence: 0.8 });
+
+test('totals add up and follow every portion edit', () => {
+  let items = [dal, roti];
+  assert.deepEqual(mealTotals(items), { kcal: 400, protein_g: 16, carbs_g: 66, fat_g: 8 });
+  items = [stepPortion(items[0], 1), items[1]]; // dal 1.25x
+  assert.equal(mealTotals(items).kcal, 180 * 1.25 + 220);
+  items = [items[0], stepPortion(stepPortion(items[1], -1), -1)]; // roti 0.5x
+  assert.equal(mealTotals(items).kcal, 225 + 110);
+  assert.equal(mealTotals(items).protein_g, 9 * 1.25 + 3.5);
+  items = items.filter((i) => i.key !== dal.key); // delete dal
+  assert.deepEqual(mealTotals(items), { kcal: 110, protein_g: 3.5, carbs_g: 22, fat_g: 1 });
+  assert.deepEqual(mealTotals([]), { kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0 });
+});
+
+test('portion steps clamp and snap to the grid', () => {
+  let x = dal;
+  for (let i = 0; i < 10; i++) x = stepPortion(x, -1);
+  assert.equal(x.portion, 0.25);
+  for (let i = 0; i < 40; i++) x = stepPortion(x, 1);
+  assert.equal(x.portion, 5);
+  const odd = withGrams(dal, 165); // 1.1x
+  assert.equal(odd.portion, 1.1);
+  assert.equal(stepPortion(odd, 1).portion, 1.25);
+  assert.equal(stepPortion(odd, -1).portion, 1);
+});
+
+test('grams edit sets the portion; bad input is ignored', () => {
+  assert.equal(withGrams(dal, 300).portion, 2);
+  assert.equal(withGrams(dal, 0), dal);
+  assert.equal(withGrams(dal, Number.NaN), dal);
+  const noWeight = { ...dal, grams: 0 };
+  assert.equal(withGrams(noWeight, 100), noWeight);
+});
+
+test('display rounding never claims precision', () => {
+  assert.equal(roundKcal(434), 430);
+  assert.equal(roundKcal(435), 440);
+  assert.equal(roundGrams(2), 5);
+  assert.equal(roundGrams(152), 150);
+  assert.deepEqual(kcalRange(540), [430, 650]);
+});
+
+test('log rows use the chosen portion and the DB precision', () => {
+  const rows = toLogRows([stepPortion(dal, 1)]);
+  assert.deepEqual(rows[0], { name: 'Dal tadka', grams: 187.5, kcal: 225, protein_g: 11.3, carbs_g: 27.5, fat_g: 7.5 });
+});
+
+test('meal label from the hour', () => {
+  assert.equal(mealLabelAt(8), 'breakfast');
+  assert.equal(mealLabelAt(13), 'lunch');
+  assert.equal(mealLabelAt(17), 'snack');
+  assert.equal(mealLabelAt(21), 'dinner');
+  assert.equal(mealLabelAt(2), 'dinner');
+});
+
+test('local food search', () => {
+  assert.equal(searchFoods('roti')[0].name, 'Roti / chapati');
+  assert.ok(searchFoods('DOSA').every((f) => f.name.toLowerCase().includes('dosa')));
+  assert.ok(searchFoods('paneer').length >= 3);
+  assert.deepEqual(searchFoods('zzz'), []);
+  // Table sanity: macros never hold more energy than the kcal (with slack for rounding).
+  for (const f of FOODS) assert.ok(f.protein_g * 4 + f.carbs_g * 4 + f.fat_g * 9 <= f.kcal * 1.15 + 10, f.name);
+});
+
+test('macro targets fill the kcal', () => {
+  const m = macroTargets(2200, 140);
+  assert.equal(m.fat_g, 68);
+  assert.equal(m.carbs_g, Math.round((2200 - 560 - 612) / 4));
+  assert.ok(Math.abs(m.protein_g * 4 + m.carbs_g * 4 + m.fat_g * 9 - 2200) < 10);
+  assert.equal(macroTargets(1200, 300).carbs_g, 0); // never negative
+});
+
+test('logged meals: string numerics, null macros, per-day kcal', async () => {
+  const { kcalByDay, sumMeals } = await import('./food.ts');
+  const { localToday } = await import('./dates.ts');
+  const at = (d: Date) => d.toISOString();
+  const today = new Date(); today.setHours(13, 0, 0, 0);
+  const yest = new Date(today); yest.setDate(yest.getDate() - 1);
+  const item = (kcal: unknown, protein_g: unknown = 1) => ({ name: 'x', kcal, protein_g, carbs_g: null, fat_g: '2.5' }) as never;
+  const meals = [
+    { id: '1', label: 'lunch' as const, eaten_at: at(today), meal_items: [item('200.5'), item(100, null)] },
+    { id: '2', label: 'snack' as const, eaten_at: at(today), meal_items: [item(50)] },
+    { id: '3', label: 'dinner' as const, eaten_at: at(yest), meal_items: [item(700)] },
+  ];
+  assert.deepEqual(sumMeals(meals.slice(0, 2)), { kcal: 350.5, protein_g: 2, carbs_g: 0, fat_g: 7.5 });
+  assert.deepEqual(kcalByDay(meals, [localToday(yest), localToday(today), '1999-01-01']), [700, 350.5, 0]);
+});

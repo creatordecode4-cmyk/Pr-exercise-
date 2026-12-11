@@ -1,0 +1,76 @@
+// Privacy, consent and safety text. Shared by the phone app (Privacy screen, first-set screen) and
+// the web app (/privacy, the URL the store listings link to).
+import { BRAND } from './brand.ts';
+
+export const MIN_AGE = 16;
+export const AGE_GATE_TEXT = `You must be ${MIN_AGE} or older to use ${BRAND.name}.`;
+
+// ---------- Safety ----------
+export const FITNESS_DISCLAIMER =
+  `${BRAND.name} is a fitness game, not medical advice. Check with a doctor before starting if you have ` +
+  'an injury, a heart condition, are pregnant, or are unsure whether exercise is safe for you.';
+export const WARM_UP_TEXT = 'Warm up first: 3 to 5 minutes of easy movement (marching, arm circles, a few slow squats).';
+export const STOP_IF_PAIN = 'Stop if you feel pain, dizziness or chest tightness. A missed rep costs nothing; an injury costs weeks.';
+
+// ---------- Consent ----------
+export const CAMERA_CONSENT =
+  'The camera watches your body to count reps and check form. The video stays on this phone and is never ' +
+  'uploaded or saved. Only small rep events go to our server: rep number, whether it counted, a form score and timing.';
+
+// ---------- Privacy policy ----------
+// STUB: plain-language draft written from what the code does. A lawyer must review it before launch
+// (India DPDP Act 2023, GDPR if EU users, Play / App Store rules). Fill in the contact address and entity.
+export const PRIVACY_CONTACT = 'privacy@example.com'; // STUB: real address before launch
+export const PRIVACY_UPDATED = '2026-12-10';
+
+export const PRIVACY_POLICY: { heading: string; body: string }[] = [
+  {
+    heading: 'Who we are',
+    body: `${BRAND.name} is a fitness app that counts reps with your phone camera. Contact: ${PRIVACY_CONTACT}.`,
+  },
+  {
+    heading: 'Camera video stays on your phone',
+    body: 'Rep counting runs on your device. We never upload, store or see your workout video. ' +
+      'We receive rep events only: rep number, whether it counted, the reason it did not, a form score and timing.',
+  },
+  {
+    heading: 'What we store',
+    body: 'Your account (email, display name, profile picture if you sign in with Google); your profile answers ' +
+      '(goal, level, sex, height, weight, age) used to build your plan and calorie estimate; workouts, XP and ranks; ' +
+      'friends and battles; meals you log; push notification settings and device tokens; feedback you send.',
+  },
+  {
+    heading: 'Food photos',
+    body: 'When you scan a meal, that photo is sent to our server and to Anthropic, our AI provider, to estimate ' +
+      'nutrition. We delete it after the estimate unless you turn on "Keep photo". Estimates are approximate.',
+  },
+  {
+    heading: 'Who can see what',
+    body: 'Only you can see your profile, workouts and meals. Friends you accept can see your name, picture, ranks ' +
+      'and the battles you play with them. Nobody else can.',
+  },
+  {
+    heading: 'Usage and error data',
+    body: 'We record anonymous app events and error messages to fix bugs (for example "set finished" or a crash ' +
+      'message). They carry no user ID, email or device ID, and times are rounded to the hour. You can turn this off in Settings.',
+  },
+  {
+    heading: 'Notifications',
+    body: 'Push messages go through Expo, Apple and Google. They name the exercise only, never your friends or scores. ' +
+      'Turn each type off, or set quiet hours, in Settings.',
+  },
+  {
+    heading: 'Service providers',
+    body: 'Supabase (database, sign-in, hosting), Anthropic (food photo analysis), Expo, Apple and Google (push ' +
+      'notifications, app delivery). We do not sell your data and show no ads.',
+  },
+  {
+    heading: 'Delete your account',
+    body: 'Settings > Delete account removes your account and every row linked to it at once, including battles ' +
+      'with friends and stored food photos. Server backups roll off on their own schedule.', // STUB: confirm backup retention
+  },
+  {
+    heading: 'Age',
+    body: `You must be ${MIN_AGE} or older to use ${BRAND.name}.`,
+  },
+];

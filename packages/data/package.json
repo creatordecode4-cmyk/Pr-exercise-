@@ -1,0 +1,11 @@
+{
+  "name": "@pr/data",
+  "version": "0.0.0",
+  "private": true,
+  "main": "index.ts",
+  "types": "index.ts",
+  "peerDependencies": {
+    "@pr/core": "*",
+    "@supabase/supabase-js": "^2.120.0"
+  }
+}
