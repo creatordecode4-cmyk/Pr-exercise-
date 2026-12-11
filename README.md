@@ -146,6 +146,14 @@ The web build shows a notice instead of the camera.
 - Every chart has a "Show as table" text alternative; every table uses `<th scope>`. Loading skeletons, empty
   states, errors with "Try again", an offline banner (last loaded data stays on screen, reloads on reconnect).
 
+### Deploy the web app on Vercel
+- Root Directory `apps/web`, Framework Next.js. Install/build commands come from `apps/web/vercel.json`
+  (installs only the `web` workspace plus `packages/core` and `packages/data` from the repo root).
+- Environment variables: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` only. The site is static, with no
+  server code, so it needs no server-only variables. The service-role key and the Anthropic key stay in Supabase secrets.
+  The build fails on Vercel if either public variable is missing, or if a `NEXT_PUBLIC_` name looks like a secret.
+- In Supabase > Authentication > URL Configuration add the Vercel URL (`https://<project>.vercel.app/**`).
+
 ## Performance
 - Camera + pose code is lazy-loaded: the referee screen imports `PoseSource` with `React.lazy`, so the native
   pose module is only evaluated when a set starts. On web every route is already its own chunk.

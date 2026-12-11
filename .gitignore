@@ -8,3 +8,10 @@ node_modules/
 out/
 next-env.d.ts
 *.tsbuildinfo
+
+# Deploy / tool output
+.vercel/
+.expo/
+dist/
+web-build/
+*.pem
