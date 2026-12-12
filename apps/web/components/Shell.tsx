@@ -1,12 +1,13 @@
 'use client';
-// Sidebar + page frame. Signed-out redirects happen in SessionProvider (lib/session.tsx); here: not set up → finish on the phone.
+// Sidebar + page frame. Signed-out redirects happen in SessionProvider (lib/session.tsx); here: not set up → onboarding form.
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { BRAND } from '@pr/core';
 import { db } from '../lib/db';
 import { useLoad, useOnline } from '../lib/hooks';
 import { MeContext, loadProfile, useSession } from '../lib/session';
-import { Empty, ErrorBox, Skeleton } from './States';
+import { ErrorBox, Skeleton } from './States';
+import { Onboarding } from './Onboarding';
 
 const NAV = [
   { href: '/', label: 'Dashboard' },
@@ -24,9 +25,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   if (!db()) body = <ErrorBox message="This build has no Supabase settings. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY (see .env.example) and rebuild." />;
   else if (!session || (profile.loading && !profile.data)) body = <Skeleton h={300} label="Loading your account" />;
   else if (!profile.data) body = <ErrorBox message={profile.error ?? 'Could not load your profile.'} retry={profile.reload} />;
-  else if (!profile.data.onboarded_at) body = (
-    <div className="card"><Empty title="Finish setting up on your phone">Your goal, level and body stats are set in the phone app. Open it once, then come back here.</Empty></div>
-  );
+  else if (!profile.data.onboarded_at) body = <Onboarding userId={session.user.id} onDone={profile.reload} />;
   else body = <MeContext.Provider value={{ session, profile: profile.data }}>{children}</MeContext.Provider>;
 
   const name = profile.data?.display_name;

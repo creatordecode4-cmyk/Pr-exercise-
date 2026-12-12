@@ -1,7 +1,8 @@
 // Onboarding input validation. Same limits as the CHECK constraints in supabase/migrations.
-import { PACES, type Equipment, type Pace } from './plan.ts';
+import { PACES, initialState, type Equipment, type Pace } from './plan.ts';
 import { SEXES, type Sex } from './nutrition.ts';
 import { AGE_GATE_TEXT } from './legal.ts';
+import { localToday } from './dates.ts';
 
 export const GOALS = ['lose_fat', 'build_muscle', 'get_fit'] as const;
 export const LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
@@ -54,5 +55,25 @@ export function parseOnboarding(input: OnboardingInput):
     ok: true,
     value: { goal: input.goal as Goal, level: input.level as Level, sex: input.sex as Sex, weight_kg, height_cm, age },
     plan: { pace: input.pace as Pace, equipment: input.pullupBar === true ? ['pullup_bar'] : [] },
+  };
+}
+
+/** The two rows onboarding writes (phone and web), built from the raw form. Saving is in @pr/data saveOnboarding. */
+export function onboardingWrites(input: OnboardingInput, userId: string, now = new Date()):
+  | { ok: true; plan: { user_id: string; start_date: string; pace: Pace; equipment: Equipment[]; loads: Record<string, number> };
+      profile: Onboarding & { onboarded_at: string } }
+  | { ok: false; errors: Partial<Record<keyof OnboardingInput, string>> } {
+  const parsed = parseOnboarding(input);
+  if (!parsed.ok) return parsed;
+  return {
+    ok: true,
+    plan: {
+      user_id: userId,
+      start_date: localToday(now),
+      pace: parsed.plan.pace,
+      equipment: parsed.plan.equipment,
+      loads: initialState({ level: parsed.value.level, equipment: parsed.plan.equipment }).loads,
+    },
+    profile: { ...parsed.value, onboarded_at: now.toISOString() },
   };
 }

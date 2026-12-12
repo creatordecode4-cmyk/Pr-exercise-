@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOnboarding } from './profile.ts';
+import { onboardingWrites, parseOnboarding } from './profile.ts';
 import { AGE_GATE_TEXT } from './legal.ts';
 
 const good = { goal: 'build_muscle', level: 'beginner', sex: 'unspecified', pace: 'steady', weight: '78.4', height: '175', age: '24' };
@@ -36,4 +36,19 @@ test('age gate: 15 gets the age message, 16 passes', () => {
   assert.ok(parseOnboarding({ ...good, age: '16' }).ok);
   const junk = parseOnboarding({ ...good, age: 'abc' });
   assert.ok(!junk.ok && junk.errors.age !== AGE_GATE_TEXT);
+});
+
+test('onboardingWrites: same rows on phone and web, onboarded_at only when valid', () => {
+  const input = { goal: 'lose_fat', level: 'beginner', sex: 'female', pace: 'fast', pullupBar: true, weight: '61,5', height: '165', age: '22' };
+  const now = new Date('2026-12-12T10:00:00Z');
+  const w = onboardingWrites(input, 'user-1', now);
+  assert.ok(w.ok);
+  assert.equal(w.plan.user_id, 'user-1');
+  assert.equal(w.plan.pace, 'fast');
+  assert.deepEqual(w.plan.equipment, ['pullup_bar']);
+  assert.ok(Object.keys(w.plan.loads).length > 0, 'starting loads for the level');
+  assert.match(w.plan.start_date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(w.profile, { goal: 'lose_fat', level: 'beginner', sex: 'female', weight_kg: 61.5, height_cm: 165, age: 22, onboarded_at: now.toISOString() });
+  const young = onboardingWrites({ ...input, age: '15' }, 'user-1', now);
+  assert.ok(!young.ok && young.errors.age === AGE_GATE_TEXT, '16+ rule');
 });
