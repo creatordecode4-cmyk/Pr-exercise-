@@ -59,7 +59,7 @@ function Dashboard() {
         </section>
 
         <section className="card" aria-labelledby="mission">
-          <h2 id="mission" style={{ marginBottom: 12 }}>Today's mission</h2>
+          <h2 id="mission" style={{ marginBottom: 12 }}>Today’s mission</h2>
           {!j ? <Skeleton h={160} /> : !j.todayPlan
             ? <Empty title="Rest day">{j.nextDay ? `Next: ${new Date(j.nextDay.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long' })}.` : 'Your next week is planned on Monday.'}</Empty>
             : (
@@ -110,7 +110,7 @@ function Tile({ label, value, sub, loading, error }: { label: string; value?: st
   return (
     <div className="card stack" style={{ gap: 6 }}>
       <span className="label">{label}</span>
-      {loading ? <Skeleton h={34} label={`Loading ${label}`} /> : error && value === undefined ? <span className="muted">Couldn't load</span> : <span className="big">{value ?? '—'}</span>}
+      {loading ? <Skeleton h={34} label={`Loading ${label}`} /> : error && value === undefined ? <span className="muted">Couldn’t load</span> : <span className="big">{value ?? '—'}</span>}
       {sub && !loading && <span className="muted" style={{ fontSize: 13 }}>{sub}</span>}
     </div>
   );

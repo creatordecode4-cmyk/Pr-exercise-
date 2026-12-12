@@ -1,9 +1,11 @@
 'use client';
-// Who is signed in, and their profile. Pages inside <Shell> get both from useMe().
-import { createContext, useContext, useEffect, useState } from 'react';
+// Session for the whole web app, plus the one auth guard. Mounted once in app/layout.tsx.
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import type { Session } from '@supabase/supabase-js';
 import type { Profile } from '@pr/core';
 import { db } from './db';
+import { authRedirect } from './authRoute';
 
 export type Me = { session: Session; profile: Profile };
 export const MeContext = createContext<Me | null>(null);
@@ -13,17 +15,36 @@ export const useMe = () => {
   return me;
 };
 
+const SessionContext = createContext<Session | null | undefined>(undefined);
 /** undefined while checking, null when signed out. */
-export function useSession(): Session | null | undefined {
-  const [s, set] = useState<Session | null | undefined>(undefined);
+export const useSession = () => useContext(SessionContext);
+
+export function SessionProvider({ children }: { children: React.ReactNode }) {
+  // No Supabase settings in this build: treat as signed out (the login page says what is missing).
+  const [session, setSession] = useState<Session | null | undefined>(() => (db() ? undefined : null));
+  const path = usePathname();
+  const router = useRouter();
+  const last = useRef<string | null>(null);
+
+  // Single source: onAuthStateChange fires INITIAL_SESSION on subscribe (the stored session, read once),
+  // then SIGNED_IN / SIGNED_OUT / TOKEN_REFRESHED. No separate getSession() racing it.
   useEffect(() => {
     const c = db();
-    if (!c) return set(null);
-    c.auth.getSession().then(({ data }) => set(data.session));
-    const { data } = c.auth.onAuthStateChange((_e, session) => set(session));
+    if (!c) return;
+    // Only set state here: calling Supabase inside this callback can deadlock (supabase-js caveat).
+    const { data } = c.auth.onAuthStateChange((_event, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
-  return s;
+
+  useEffect(() => {
+    const state = session === undefined ? 'loading' : session ? 'in' : 'out';
+    const target = authRedirect(path, state, window.location.search);
+    // replace, not push: Back never returns to the login page. `last` stops a repeat of the same redirect.
+    if (target && target !== last.current) router.replace(target);
+    last.current = target;
+  }, [session, path, router]);
+
+  return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }
 
 export async function loadProfile(userId: string): Promise<Profile> {

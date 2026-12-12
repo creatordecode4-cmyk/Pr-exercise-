@@ -6,6 +6,7 @@ import '@fontsource/plus-jakarta-sans/400.css';
 import '@fontsource/plus-jakarta-sans/700.css';
 import '@fontsource/instrument-serif/400-italic.css';
 import './globals.css';
+import { SessionProvider } from '../lib/session';
 
 export const metadata: Metadata = { title: BRAND.name, description: `${BRAND.name}: your training, battles and fuel.` };
 
@@ -18,7 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <head><style>{vars}</style></head>
-      <body>{children}</body>
+      <body><SessionProvider>{children}</SessionProvider></body>
     </html>
   );
 }
