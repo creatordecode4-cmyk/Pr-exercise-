@@ -3,6 +3,8 @@
 # Needs Postgres binaries (initdb, pg_ctl, psql) and Node. No Docker or Supabase CLI.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+# The paste-in setup chunks (docs/db-setup) must match the migrations.
+node --experimental-strip-types --no-warnings "$here/../build-setup.ts" --check
 bin="${PGBIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | tail -1)}"
 dir="$(mktemp -d)"; chmod 777 "$dir"
 as=(); [ "$(id -u)" = 0 ] && as=(runuser -u postgres --) # initdb refuses to run as root

@@ -6,7 +6,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test --experimental-strip-types \"packages/**/*.test.ts\" \"apps/web/**/*.test.ts\" \"supabase/functions/**/*.test.ts\"",
+    "test": "node --test --experimental-strip-types \"packages/**/*.test.ts\" \"apps/web/**/*.test.ts\" \"supabase/functions/**/*.test.ts\" \"supabase/*.test.ts\"",
     "typecheck": "tsc -p packages/core && npm run typecheck -w mobile && npm run typecheck -w web",
     "web": "npm run web -w mobile",
     "test:db": "supabase/tests/run.sh",
