@@ -1,8 +1,7 @@
 'use client';
-// Sidebar + page frame. Gates every page: signed out → /signin, not set up → finish on the phone.
+// Sidebar + page frame. Signed-out redirects happen in SessionProvider (lib/session.tsx); here: not set up → finish on the phone.
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { BRAND } from '@pr/core';
 import { db } from '../lib/db';
 import { useLoad, useOnline } from '../lib/hooks';
@@ -17,12 +16,9 @@ const NAV = [
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const router = useRouter();
   const online = useOnline();
   const session = useSession();
   const profile = useLoad(session ? session.user.id : null, () => loadProfile(session!.user.id));
-
-  useEffect(() => { if (session === null && db()) router.replace('/signin/'); }, [session, router]);
 
   let body: React.ReactNode;
   if (!db()) body = <ErrorBox message="This build has no Supabase settings. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY (see .env.example) and rebuild." />;
@@ -52,7 +48,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         )}
       </nav>
       <main id="main">
-        {!online && <div className="banner" role="status">You're offline. You're seeing the last data that loaded; it updates when you reconnect.</div>}
+        {!online && <div className="banner" role="status">You’re offline. You’re seeing the last data that loaded; it updates when you reconnect.</div>}
         {body}
       </main>
     </div>

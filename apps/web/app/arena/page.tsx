@@ -30,7 +30,7 @@ function Arena() {
       </div>
       <p className="banner" role="note">
         Desktop shows results and replays only. There is no live webcam referee here: ranked reps are counted by the phone camera,
-        and video never leaves the phone, so these panels are drawn from the referee's rep log, not from footage.
+        and video never leaves the phone, so these panels are drawn from the referee’s rep log, not from footage.
       </p>
       {social.error && <ErrorBox message={social.error} retry={social.reload} />}
       {!s ? (!social.error && <Skeleton h={320} label="Loading battles" />) : !judged.length
@@ -80,6 +80,7 @@ function Replay({ battle, me, them }: { battle: BattleRow; me: string; them: str
   if (!data.data) return <Skeleton h={320} label="Loading replay" />;
   const { reps } = data.data;
   const opp = opponentOf(battle, me);
+  // eslint-disable-next-line react-hooks/purity -- "now" only labels open/expired; a re-render showing a newer time is fine
   const outcome = stateText(battleState(battle, me, Date.now()), them);
   const untimed = reps.filter((r) => r.at_ms === null).length;
   const log = reps.filter((r) => r.at_ms === null || r.at_ms <= t).sort((a, b) => (a.at_ms ?? 1e12) - (b.at_ms ?? 1e12));

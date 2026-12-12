@@ -26,6 +26,8 @@ export function useLoad<T>(key: string | null, fn: () => Promise<T>): Load<T> {
   useEffect(() => {
     if (key === null) return;
     let live = true;
+    // Shortcut: loading flag set inside the effect (new react-hooks rule). Revisit if moving to a data library.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     set((p) => ({ ...p, loading: true, error: null }));
     fn().then(
       (data) => live && set({ data, error: null, loading: false }),
@@ -35,6 +37,7 @@ export function useLoad<T>(key: string | null, fn: () => Promise<T>): Load<T> {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fn is re-created each render; key and n decide when to load
   }, [key, n]);
 
-  useEffect(() => { if (online && s.error) reload(); }, [online]); // eslint-disable-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect -- retry once when back online
+  useEffect(() => { if (online && s.error) reload(); }, [online]);
   return { ...s, reload };
 }

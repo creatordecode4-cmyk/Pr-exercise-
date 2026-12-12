@@ -40,7 +40,7 @@ main { padding: 32px; max-width: 1200px; width: 100%; }
 /* Controls: every target at least 44px */
 button, .btn { min-height: var(--touch); min-width: var(--touch); padding: 0 18px; border-radius: 999px; border: 1px solid var(--border); background: var(--glass); color: var(--text); font: 700 14px 'Plus Jakarta Sans', sans-serif; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
 button.primary, .btn.primary { background: var(--grad); color: var(--on-accent); border: 0; }
-button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+button[aria-pressed='true'], button[aria-selected='true'] { border-color: var(--accent); color: var(--accent); }
 button:disabled { opacity: .55; cursor: not-allowed; }
 input { min-height: var(--touch); width: 100%; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 0 14px; font: inherit; }
 .chip { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; background: rgba(255,84,112,.14); color: var(--text); border: 1px solid var(--red); }

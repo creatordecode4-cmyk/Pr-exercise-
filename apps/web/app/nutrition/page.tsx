@@ -79,7 +79,7 @@ function Nutrition() {
       </div>
 
       <section className="card" aria-labelledby="meals">
-        <h2 id="meals" style={{ marginBottom: 12 }}>Today's meals</h2>
+        <h2 id="meals" style={{ marginBottom: 12 }}>Today’s meals</h2>
         {!todays ? (!meals.error && <Skeleton h={140} />) : !todays.length
           ? <Empty title="Nothing logged today">Meals are logged in the phone app.</Empty>
           : (

@@ -16,3 +16,4 @@ export * from './errors';
 export * from './live';
 export * from './notifications';
 export * from './legal';
+export * from './auth';
