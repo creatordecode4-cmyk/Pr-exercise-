@@ -8,6 +8,11 @@ const OPEN = ['/auth/callback', '/privacy']; // anyone, any time (the callback r
 /** Where to send the visitor, or null to stay. `search` is location.search. */
 export function authRedirect(path: string, state: AuthState, search = ''): string | null {
   const p = path.replace(/\/+$/, '') || '/';
+  // Supabase sends the sign-in code to the Site URL (/) instead of /auth/callback when redirect_to is not on
+  // its Redirect URL list. Before this, the code landed on "/" with no session and was dropped -> /login loop.
+  // Forward it (any state: it must not wait for the session check) so the callback exchanges it.
+  const q = new URLSearchParams(search);
+  if (p !== '/auth/callback' && (q.has('code') || q.has('error_description'))) return `/auth/callback?${q}`;
   if (state === 'loading' || OPEN.includes(p)) return null;
   if (p === '/signin') return '/login'; // old URL
   if (p === '/login') {

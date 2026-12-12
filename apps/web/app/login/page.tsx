@@ -8,6 +8,7 @@ import { db, googleEnabled } from '../../lib/db';
 import { useOnline } from '../../lib/hooks';
 import { useSession } from '../../lib/session';
 import { ErrorBox } from '../../components/States';
+import { lastAuthDebug, type AuthDebug } from '../../lib/authDebug';
 
 type Tab = 'signin' | 'signup';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -42,12 +43,13 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [reset, setReset] = useState(false);
+  const [debug, setDebug] = useState<AuthDebug | null>(null); // TEMPORARY: NEXT_PUBLIC_AUTH_DEBUG=1 only
 
   useEffect(() => {
     // Static export: the query string only exists in the browser, so it is read after hydration.
     const q = new URLSearchParams(window.location.search);
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (q.get('error') === 'auth') setError('Sign-in did not finish. Please try again.');
+    if (q.get('error') === 'auth') { setError('Sign-in did not finish. Please try again.'); setDebug(lastAuthDebug()); }
     setReset(q.get('reset') === '1');
     // Back from Google's page restores this page from the cache with the button still "busy": unlock it.
     const onShow = (e: PageTransitionEvent) => { if (e.persisted) { googleLock.current = false; setGoogleBusy(false); } };
@@ -164,6 +166,11 @@ export default function Login() {
             <p className="muted" style={{ textAlign: 'center', margin: 0 }}>or with email</p>
 
             {error && <div className="err" role="alert">{error}</div>}
+            {debug && (
+              <p className="muted" data-testid="auth-debug" style={{ fontSize: 12, margin: 0, fontFamily: 'monospace' }}>
+                debug: code {debug.codePresent ? 'present' : 'missing'}, exchange {debug.exchanged ? 'ok' : 'failed'}{debug.error ? ` — ${debug.error}` : ''}
+              </p>
+            )}
             {info && <div className="banner" role="status">{info}</div>}
 
             <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); if (tab === 'signin') signIn(); else signUp(); }}>

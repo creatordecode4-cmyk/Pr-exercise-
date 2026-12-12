@@ -40,6 +40,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const state = session === undefined ? 'loading' : session ? 'in' : 'out';
     const target = authRedirect(path, state, window.location.search);
     // replace, not push: Back never returns to the login page. `last` stops a repeat of the same redirect.
+    if (target?.startsWith('/auth/callback') && target !== last.current) {
+      // TEMPORARY (fix/web-auth-loop): says where the code landed, never the code itself.
+      console.info(`[auth] sign-in result arrived at ${path}, forwarding to /auth/callback. Add ${window.location.origin}/auth/callback to Supabase > Auth > Redirect URLs.`);
+    }
     if (target && target !== last.current) router.replace(target);
     last.current = target;
   }, [session, path, router]);
