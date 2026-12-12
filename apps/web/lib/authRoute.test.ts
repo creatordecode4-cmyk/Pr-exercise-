@@ -22,3 +22,15 @@ test('old /signin URL forwards to /login', () => {
   assert.equal(authRedirect('/signin/', 'out'), '/login');
   assert.equal(authRedirect('/signin', 'in'), '/login');
 });
+
+test('a sign-in code that lands on any other page is forwarded to the callback, never dropped', () => {
+  // Supabase sends the code to the Site URL (/) when redirect_to is not on its Redirect URL list.
+  for (const state of ['loading', 'out', 'in'] as const) {
+    assert.equal(authRedirect('/', state, '?code=abc'), '/auth/callback?code=abc', state);
+    assert.equal(authRedirect('/login/', state, '?code=abc'), '/auth/callback?code=abc', state);
+  }
+  assert.equal(authRedirect('/', 'out', '?error=access_denied&error_description=Denied'),
+    '/auth/callback?error=access_denied&error_description=Denied', 'provider errors reach the callback too');
+  assert.equal(authRedirect('/auth/callback/', 'out', '?code=abc'), null, 'already there');
+  assert.equal(authRedirect('/login/', 'out', '?error=auth'), null, 'our own error flag is not forwarded');
+});
