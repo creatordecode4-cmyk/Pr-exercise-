@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import {
-  DAYS_PER_WEEK, GOALS, SEXES, GOAL_LABELS, LEVELS, NOT_MEDICAL_ADVICE, PACES, initialState, localToday, parseOnboarding,
-  type Goal, type OnboardingInput,
+  DAYS_PER_WEEK, GOALS, SEXES, GOAL_LABELS, LEVELS, NOT_MEDICAL_ADVICE, PACES, type Goal, type OnboardingInput,
 } from '@pr/core';
+import { saveOnboarding, type OnboardingErrors } from '@pr/data';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { Field } from '../components/Field';
@@ -26,35 +26,18 @@ const TITLES = { goal: 'Your goal', level: 'Your level', sex: 'Sex (only for the
 export default function Onboarding() {
   const { session, refreshProfile } = useAuth();
   const [form, setForm] = useState<OnboardingInput>({ weight: '', height: '', age: '', pace: 'steady', pullupBar: false });
-  const [errors, setErrors] = useState<Partial<Record<keyof OnboardingInput | 'form', string>>>({});
+  const [errors, setErrors] = useState<OnboardingErrors>({});
   const [busy, setBusy] = useState(false);
   const set = (k: 'goal' | 'level' | 'sex' | 'pace' | 'weight' | 'height' | 'age') => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   async function save() {
-    const parsed = parseOnboarding(form);
-    if (!parsed.ok) return setErrors(parsed.errors);
     if (!supabase || !session) return;
-    setErrors({});
     setBusy(true);
-    // Plan first: the profile update below sends the user on to Home.
-    const plan = await supabase.from('transformation_plans').upsert({
-      user_id: session.user.id,
-      start_date: localToday(),
-      pace: parsed.plan.pace,
-      equipment: parsed.plan.equipment,
-      loads: initialState({ level: parsed.value.level, equipment: parsed.plan.equipment }).loads,
-    }, { onConflict: 'user_id' });
-    if (plan.error) {
-      setBusy(false);
-      return setErrors({ form: `Could not save your plan: ${plan.error.message}` });
-    }
-    const { error } = await supabase
-      .from('profiles')
-      .update({ ...parsed.value, onboarded_at: new Date().toISOString() })
-      .eq('id', session.user.id);
+    const errs = await saveOnboarding(supabase, session.user.id, form); // same call as the web app
     setBusy(false);
     // Keep what the user typed on failure; never clear the form.
-    if (error) return setErrors({ form: `Could not save: ${error.message}` });
+    if (errs) return setErrors(errs);
+    setErrors({});
     await refreshProfile(); // AuthGate then moves to Home
   }
 
