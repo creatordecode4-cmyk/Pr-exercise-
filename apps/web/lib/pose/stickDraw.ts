@@ -1,5 +1,6 @@
 // Draws the stick figure (see stick.ts for the smoothing and fitting maths).
 import { referee, web } from '@pr/core';
+import { JOINT_LABELS } from './quality';
 import type { Pt } from './stick';
 
 const LIMBS: [string, string][] = [
@@ -56,3 +57,26 @@ export function drawStick(
   }
 }
 
+
+/** "Show body part names": a small label next to each drawn joint (person's left/right, not the screen's). */
+export function drawLabels(ctx: CanvasRenderingContext2D, pts: Map<referee.Joint, Pt>, project: (x: number, y: number) => Pt, scale: number) {
+  const size = Math.round(Math.max(11 * devicePixelRatio, Math.min(16 * devicePixelRatio, scale * 0.035)));
+  ctx.font = `600 ${size}px system-ui, sans-serif`;
+  ctx.textBaseline = 'middle';
+  const pad = size * 0.35, gap = size * 0.9;
+  const placed: [number, number, number, number][] = []; // label boxes so far: side-on, left and right joints overlap
+  const hits = (x: number, y: number, w: number) => placed.some(([a, b, c, d]) => x < c && x + w > a && y < d && y + size > b);
+  for (const [j, text] of Object.entries(JOINT_LABELS)) {
+    const p = pts.get(j as referee.Joint);
+    if (!p) continue;
+    const [x, y0] = project(p[0], p[1]);
+    const w = ctx.measureText(text).width;
+    let y = y0;
+    for (let k = 0; k < 4 && hits(x + gap - pad, y - size / 2 - pad, w + 2 * pad); k++) y += size + 2 * pad + 2;
+    placed.push([x + gap - pad, y - size / 2 - pad, x + gap + w + pad, y + size / 2 + pad]);
+    ctx.fillStyle = 'rgba(8,6,20,.8)';
+    ctx.beginPath(); ctx.roundRect(x + gap - pad, y - size / 2 - pad, w + 2 * pad, size + 2 * pad, size * 0.4); ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(text, x + gap, y);
+  }
+}
