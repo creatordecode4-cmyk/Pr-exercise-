@@ -76,3 +76,16 @@ test('parseDetails: name and username limits match the database', () => {
   assert.ok(!parseDetails({ name: 'x'.repeat(41), username: 'rohan' }).ok);
   assert.ok(!parseDetails({ name: 'Rohan', username: 'ro han' }).ok);
 });
+
+test('greetName: first word only, trimmed, null when empty, long words cut', async () => {
+  const { greetName, initialOf } = await import('./profile.ts');
+  assert.equal(greetName('Anshsrivastava Edit'), 'Anshsrivastava');
+  assert.equal(greetName('  Priya   Sharma '), 'Priya');
+  assert.equal(greetName(''), null);
+  assert.equal(greetName('   '), null);
+  assert.equal(greetName(null), null);
+  assert.equal(greetName('Abcdefghijklmnopqrstuvwxyz'), 'Abcdefghijklmnopq…');
+  assert.equal(initialOf('anshsrivastava Edit'), 'A');
+  assert.equal(initialOf('', 'rohan'), 'R');
+  assert.equal(initialOf(null, null), null);
+});

@@ -105,3 +105,17 @@ export function parseDetails(input: { name: string; username: string }):
   if (!/^[a-z0-9_]{3,20}$/.test(username)) errors.username = '3 to 20 characters: letters, numbers and _';
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value: { display_name, username } };
 }
+
+/** What the greeting calls you: the first word of your saved name (like "Hello, Alex"), or null when there is none.
+ *  The full name is unchanged and still shown on Profile. Long single words are cut at 18 characters. */
+export function greetName(displayName: string | null | undefined): string | null {
+  const first = (displayName ?? '').trim().split(/\s+/)[0] ?? '';
+  if (!first) return null;
+  return first.length > 18 ? `${first.slice(0, 17)}…` : first;
+}
+
+/** One capital letter for the avatar circle (first letter of the name, else of the username), or null. */
+export function initialOf(displayName: string | null | undefined, username?: string | null): string | null {
+  const c = [...((displayName ?? '').trim() || (username ?? '').trim())][0];
+  return c ? c.toLocaleUpperCase() : null;
+}

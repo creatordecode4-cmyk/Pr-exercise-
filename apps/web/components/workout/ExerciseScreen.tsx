@@ -59,7 +59,7 @@ function Detail({ id }: { id: string }) {
   const minor = profile.age !== null && profile.age < 18;
   return (
     <div className="stack" style={{ gap: 'var(--s-lg)', maxWidth: 720 }}>
-      <Link href="/workout/" className="small">← All exercises</Link>
+      <Link href="/workout/" className="small back-link">← All exercises</Link>
       <div className="stack" style={{ gap: 6 }}>
         <div className="row" style={{ gap: 8 }}><span className="label">{ex.difficulty}</span><CameraTag ex={ex} /></div>
         <h1 style={{ margin: 0 }}>{ex.name}</h1>
