@@ -3,7 +3,7 @@ import { track } from './telemetry';
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import * as Linking from 'expo-linking';
-import { loadSocial, type Card, type Social } from '@pr/data';
+import { loadSocial, requestFriend as requestFriendIn, sendChallenge as sendChallengeIn, type Card, type Social } from '@pr/data';
 import type { BattleRow } from '@pr/core';
 import { supabase } from './supabase';
 
@@ -36,11 +36,7 @@ export function useSocial(me: string | undefined) {
 
 // ---------- friends ----------
 
-export async function requestFriend(username: string): Promise<Card> {
-  const { data, error } = await need().rpc('request_friend', { p_username: username });
-  fail(error);
-  return { ...(data as Card), online: null };
-}
+export const requestFriend = (username: string): Promise<Card> => requestFriendIn(need(), username);
 export async function acceptFriend(me: string, them: string) {
   fail((await need().from('friendships').update({ status: 'accepted' }).eq('user_id', them).eq('friend_id', me)).error);
 }
@@ -55,10 +51,9 @@ export const inviteLink = (username: string) => Linking.createURL('/friends', { 
 // ---------- battles ----------
 
 export async function sendChallenge(opponent: string, exerciseId: string, seconds: number): Promise<string> {
-  const { data, error } = await need().rpc('send_challenge', { p_opponent: opponent, p_exercise: exerciseId, p_duration: seconds });
-  fail(error);
+  const id = await sendChallengeIn(need(), opponent, exerciseId, seconds);
   track('battle.sent', { live: false, seconds });
-  return data as string;
+  return id;
 }
 /** Live: both play at the same time. The friend has 10 minutes to accept. */
 export async function sendLiveChallenge(opponent: string, exerciseId: string, seconds: number): Promise<string> {

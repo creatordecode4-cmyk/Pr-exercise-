@@ -1,8 +1,8 @@
 'use client';
 // The "+" sheet. A native <dialog>: focus stays inside, Esc closes, the page behind is inert.
-// Each action says honestly where it happens. "Start workout" opens the same explanation as Home (the camera referee runs
-// in the phone app). Adding meals and sending challenges run in the phone app today, so those link to where you can see
-// that data. Revisit when the web can log meals (log_meal RPC) / send challenges (send_challenge RPC).
+// Each action says honestly where it happens. "Start workout" opens the same explanation as Home (the camera referee
+// runs in the phone app). "Log food" and "Challenge a friend" open their forms on the Nutrition and Arena pages
+// (#log / #challenge, or an event when you're already there).
 import Link from 'next/link';
 import { forwardRef, useRef } from 'react';
 import { ExplainDialog, WORKOUT } from './Explain';
@@ -10,8 +10,8 @@ import { ChallengeIcon, FoodIcon, WorkoutIcon } from './Icons';
 
 
 const ACTIONS = [
-  { href: '/nutrition/', icon: FoodIcon, title: 'Log food', note: 'See today’s meals and calories. Adding a meal works in the phone app for now.' },
-  { href: '/arena/', icon: ChallengeIcon, title: 'Challenge a friend', note: 'See your friends and battle results. Challenges are sent from the phone app for now.' },
+  { href: '/nutrition/#log', open: 'log', icon: FoodIcon, title: 'Log food', note: 'Search common foods and log a meal.' },
+  { href: '/arena/#challenge', open: 'challenge', icon: ChallengeIcon, title: 'Challenge a friend', note: 'Send it here. You both play it in the phone app.' },
 ];
 
 export const QuickSheet = forwardRef<HTMLDialogElement>(function QuickSheet(_, ref) {
@@ -37,9 +37,9 @@ export const QuickSheet = forwardRef<HTMLDialogElement>(function QuickSheet(_, r
               </span>
             </button>
           </li>
-          {ACTIONS.map(({ href, icon: Icon, title, note }) => (
+          {ACTIONS.map(({ href, open, icon: Icon, title, note }) => (
             <li key={title}>
-              <Link href={href} className="list-row" onClick={close}>
+              <Link href={href} className="list-row" onClick={() => { close(); if (location.pathname === href.split('#')[0]) dispatchEvent(new CustomEvent('pr:open', { detail: open })); }}>
                 <span className="list-icon"><Icon /></span>
                 <span className="stack" style={{ gap: 2 }}>
                   <strong>{title}</strong>

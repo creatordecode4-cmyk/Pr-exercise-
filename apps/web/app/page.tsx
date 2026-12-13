@@ -111,7 +111,7 @@ function Dashboard() {
       <section className="card" aria-labelledby="recent" style={{ marginBottom: 16 }}>
         <h2 id="recent" style={{ marginBottom: 12 }}>Recent activity</h2>
         {loading ? <Skeleton h={120} /> : !items.length
-          ? <Empty title="Nothing this week yet">Sets you finish, meals you log and battles you play in the phone app show up here.</Empty>
+          ? <Empty title="Nothing this week yet">Meals you log, and sets and battles you finish in the phone app, show up here.</Empty>
           : (
             <ul className="list" role="list">
               {items.map((it) => (
@@ -139,7 +139,7 @@ function Dashboard() {
         <h2 id="lb" style={{ marginBottom: 12 }}>Friends leaderboard</h2>
         {social.error && <ErrorBox message={social.error} retry={social.reload} />}
         {!s ? (!social.error && <Skeleton h={160} />) : board.length < 2
-          ? <Empty title="No friends yet">Add friends in the phone app to compare ranks.</Empty>
+          ? <Empty title="No friends yet">Add friends on the Arena page to compare ranks.</Empty>
           : (
             <div className="scroll">
               <table>

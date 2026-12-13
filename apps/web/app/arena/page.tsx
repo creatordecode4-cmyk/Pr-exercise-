@@ -1,7 +1,10 @@
 'use client';
-// Battle Arena on the web = REPLAY of judged battles from rep events. No camera and no video here:
-// live battles and the camera referee run in the phone app, and video never leaves that phone.
+// Battle Arena on the web: add friends, send challenges (played in the phone app), and REPLAY judged battles from
+// rep events. No camera and no video here: the camera referee runs in the phone app, and video never leaves that phone.
 import { useEffect, useRef, useState } from 'react';
+import { AddFriend } from '../../components/AddFriend';
+import { ChallengeSheet } from '../../components/Challenge';
+import { openOn } from '../../components/Sheet';
 import { battleState, opponentOf, replayAt, stateText, type BattleRow, type ReplayRep } from '@pr/core';
 import { exerciseName, loadReplay, loadSocial, name } from '@pr/data';
 import { Shell } from '../../components/Shell';
@@ -21,20 +24,43 @@ function Arena() {
   const judged = s?.battles.filter((b) => JUDGED.includes(b.status)) ?? [];
   const open = s ? s.battles.length - judged.length : 0;
   const battle = judged.find((b) => b.id === pick) ?? judged[0] ?? null;
+  const sheet = useRef<HTMLDialogElement>(null);
+  const [sent, setSent] = useState<string | null>(null);
+  useEffect(() => openOn('challenge', () => sheet.current?.showModal()), []);
 
   return (
     <>
       <div className="head">
         <h1>Battle <em className="serif">Arena</em></h1>
-        <span className="muted">Results and replays of your battles.</span>
+        <span className="muted">Friends, challenges and replays of your battles.</span>
       </div>
       <p className="banner" role="note">
-        Live battles and the camera referee run in the PR Exercise phone app. Here you can see results and replays.
-        Replays are drawn from the referee’s rep log: video never leaves the phone that recorded it.
+        Battles are played in the PR Exercise phone app, where the camera referee counts your reps. Here you can add friends,
+        send challenges and watch replays. Replays are drawn from the referee’s rep log: video never leaves the phone that recorded it.
       </p>
       {social.error && <ErrorBox message={social.error} retry={social.reload} />}
+      {sent && <p className="banner" role="status">{sent}</p>}
+      <div className="grid two" style={{ marginBottom: 16 }}>
+        <section className="card stack" aria-labelledby="friends">
+          <h2 id="friends">Friends</h2>
+          {!s ? (!social.error && <Skeleton h={60} label="Loading friends" />) : (
+            <>
+              {s.friends.length ? <p style={{ margin: 0 }}>{s.friends.map((f) => name(f)).join(', ')}</p>
+                : <p className="muted" style={{ margin: 0 }}>No friends yet. Add one by username to start battling.</p>}
+              {s.outgoing.length > 0 && <p className="muted small" style={{ margin: 0 }}>Waiting for: {s.outgoing.map((f) => name(f)).join(', ')}</p>}
+              {s.incoming.length > 0 && <p className="muted small" style={{ margin: 0 }}>Asked you: {s.incoming.map((f) => name(f)).join(', ')}. Add them back below to accept.</p>}
+              <button type="button" className="primary" aria-haspopup="dialog" onClick={() => sheet.current?.showModal()}>Challenge a friend</button>
+            </>
+          )}
+        </section>
+        <section className="card stack" aria-labelledby="addf">
+          <h2 id="addf">Add a friend</h2>
+          {s && <AddFriend incoming={s.incoming} onAdded={social.reload} />}
+        </section>
+      </div>
+      <ChallengeSheet ref={sheet} friends={s?.friends ?? []} onSent={(t) => { setSent(t); social.reload(); }} />
       {!s ? (!social.error && <Skeleton h={320} label="Loading battles" />) : !judged.length
-        ? <div className="card"><Empty title="No finished battles yet">{open ? `${open} battle${open === 1 ? ' is' : 's are'} still open. Play them in the phone app; replays show up here once judged.` : 'Challenge a friend in the phone app.'}</Empty></div>
+        ? <div className="card"><Empty title="No finished battles yet">{open ? `${open} battle${open === 1 ? ' is' : 's are'} still open. Play them in the phone app; replays show up here once judged.` : 'Send a challenge above. You both play it in the phone app; the replay shows up here once it’s judged.'}</Empty></div>
         : (
           <>
             <div className="row" role="group" aria-label="Choose a battle" style={{ marginBottom: 16 }}>
