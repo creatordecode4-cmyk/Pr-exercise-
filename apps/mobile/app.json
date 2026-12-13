@@ -69,6 +69,12 @@
       ]
     ],
     "scheme": "prexercise",
-    "backgroundColor": "#070B16"
+    "backgroundColor": "#070B16",
+    "extra": {
+      "eas": {
+        "projectId": "2489dce3-d127-4ee7-8a89-fed4622d58b8"
+      }
+    },
+    "owner": "ansh0iqhh"
   }
 }
