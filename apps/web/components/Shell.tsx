@@ -43,7 +43,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   else if (!session || (profile.loading && !profile.data)) body = <Skeleton h={300} label="Loading your account" />;
   else if (!profile.data) body = <ErrorBox message={profile.error ?? 'Could not load your profile.'} retry={profile.reload} />;
   else if (!profile.data.onboarded_at) body = <Onboarding userId={session.user.id} onDone={profile.reload} />;
-  else body = <MeContext.Provider value={{ session, profile: profile.data }}>{children}</MeContext.Provider>;
+  else body = <MeContext.Provider value={{ session, profile: profile.data, reload: profile.reload }}>{children}</MeContext.Provider>;
 
   const name = profile.data?.display_name;
   const ready = !!profile.data?.onboarded_at; // tabs and "+" only once there is an app to move around in

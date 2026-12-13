@@ -170,8 +170,9 @@ export async function setPaused(db: SupabaseClient, plan: PlanRow, paused: boole
 /** New pace. Re-plans the rest of this week (days after today); past days and today stay as they were. */
 export async function setPace(db: SupabaseClient, plan: PlanRow, pace: Pace, profile: Profile) {
   const today = localToday();
-  const { error } = await db.from('transformation_plans').update({ pace }).eq('id', plan.id);
+  const { data, error } = await db.from('transformation_plans').update({ pace }).eq('id', plan.id).select('id');
   if (error) throw new Error(error.message);
+  if (data?.length !== 1) throw new Error('The server did not confirm the new pace. Try again.');
   const del = await db.from('daily_tasks').delete().eq('plan_id', plan.id).gt('on_date', today);
   if (del.error) throw new Error(del.error.message);
   const monday = weekStart(today);

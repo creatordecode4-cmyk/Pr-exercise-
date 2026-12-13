@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { onboardingWrites, parseOnboarding } from './profile.ts';
+import { onboardingWrites, parseDetails, parseOnboarding, profileEdit } from './profile.ts';
 import { AGE_GATE_TEXT } from './legal.ts';
 
 const good = { goal: 'build_muscle', level: 'beginner', sex: 'unspecified', pace: 'steady', weight: '78.4', height: '175', age: '24' };
@@ -51,4 +51,28 @@ test('onboardingWrites: same rows on phone and web, onboarded_at only when valid
   assert.deepEqual(w.profile, { goal: 'lose_fat', level: 'beginner', sex: 'female', weight_kg: 61.5, height_cm: 165, age: 22, onboarded_at: now.toISOString() });
   const young = onboardingWrites({ ...input, age: '15' }, 'user-1', now);
   assert.ok(!young.ok && young.errors.age === AGE_GATE_TEXT, '16+ rule');
+});
+
+test('profileEdit: same validation as onboarding, pace/equipment only when changed, never start date or loads', () => {
+  const input = { goal: 'lose_fat', level: 'beginner', sex: 'male', pace: 'steady', pullupBar: false, weight: '82', height: '176', age: '27' };
+  const same = profileEdit(input, { pace: 'steady', equipment: [] });
+  assert.ok(same.ok);
+  if (same.ok) {
+    assert.equal(same.pace, null);
+    assert.equal(same.equipment, null);
+    assert.deepEqual(Object.keys(same.profile).sort(), ['age', 'goal', 'height_cm', 'level', 'sex', 'weight_kg']);
+  }
+  const changed = profileEdit({ ...input, pace: 'fast', pullupBar: true }, { pace: 'steady', equipment: [] });
+  assert.ok(changed.ok && changed.pace === 'fast' && changed.equipment?.[0] === 'pullup_bar');
+  const young = profileEdit({ ...input, age: '15' }, { pace: 'steady', equipment: [] });
+  assert.ok(!young.ok && young.errors.age === AGE_GATE_TEXT);
+});
+
+test('parseDetails: name and username limits match the database', () => {
+  const ok = parseDetails({ name: '  Rohan   K ', username: '@Rohan_27' });
+  assert.deepEqual(ok, { ok: true, value: { display_name: 'Rohan K', username: 'rohan_27' } });
+  const bad = parseDetails({ name: ' ', username: 'ro' });
+  assert.ok(!bad.ok && bad.errors.name && bad.errors.username);
+  assert.ok(!parseDetails({ name: 'x'.repeat(41), username: 'rohan' }).ok);
+  assert.ok(!parseDetails({ name: 'Rohan', username: 'ro han' }).ok);
 });

@@ -173,3 +173,12 @@ button.list-row { width: 100%; text-align: left; font: inherit; cursor: pointer;
 /* ---- Forms in sheets (Phase 3b) ---- */
 .sheet fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .sheet legend { padding: 0; margin-bottom: var(--s-sm); }
+/* Phase 4: settings forms */
+.field-err { color: var(--red); font-size: 14px; }
+textarea { width: 100%; min-height: 120px; border-radius: var(--r-sm); font: 16px/1.4 inherit; font-family: inherit; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 12px 14px; resize: vertical; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-md); min-height: var(--touch); cursor: pointer; }
+.switch-row input { width: 24px; min-height: 24px; height: 24px; flex: none; accent-color: var(--accent); cursor: pointer; }
+button.danger { background: var(--red); color: #fff; border: 0; }
+button.danger:disabled { opacity: .5; }
+.list-row .chev { margin-left: auto; color: var(--muted); flex: none; }
+.group-title { margin: 0 0 var(--s-sm); }

@@ -1,6 +1,7 @@
 'use client';
-// Web onboarding: same fields, validation (packages/core/profile.ts) and save (@pr/data saveOnboarding) as the phone app.
-// Shown by <Shell> while profiles.onboarded_at is null.
+// The goal / level / pace / equipment / body-stats form. Same fields and validation (packages/core/profile.ts) as the
+// phone app. <Onboarding> (shown by <Shell> while onboarded_at is null) saves with saveOnboarding; the Profile page
+// reuses <ProfileForm> with saveProfileEdit, which keeps the plan's start date and loads.
 import { useState } from 'react';
 import {
   DAYS_PER_WEEK, GOALS, GOAL_LABELS, LEVELS, NOT_MEDICAL_ADVICE, PACES, SEXES, type Goal, type OnboardingInput,
@@ -30,17 +31,30 @@ const NUMS: { key: Num; label: string; mode: 'decimal' | 'numeric'; hint: string
 const big = { minHeight: 48, padding: '0 16px' }; // larger than the 44px minimum: thumbs on a phone
 
 export function Onboarding({ userId, onDone }: { userId: string; onDone: () => void }) {
+  return (
+    <ProfileForm initial={{ weight: '', height: '', age: '', pace: 'steady', pullupBar: false }} submit="Build my plan"
+      save={(form) => saveOnboarding(db()!, userId, form)} onDone={onDone}
+      intro={<div className="stack" style={{ gap: 6 }}>
+        <h1 style={{ margin: 0 }}>Your <em className="serif">pace</em> starts now</h1>
+        <p className="muted" style={{ margin: 0 }}>No countdown, no deadline. Your plan adapts every week to how it actually went.</p>
+      </div>} />
+  );
+}
+
+export function ProfileForm({ initial, save: write, onDone, intro, submit, card = true }: {
+  initial: OnboardingInput; save: (form: OnboardingInput) => Promise<OnboardingErrors | null>; onDone: () => void;
+  intro?: React.ReactNode; submit: string; card?: boolean;
+}) {
   const online = useOnline();
-  const [form, setForm] = useState<OnboardingInput>({ weight: '', height: '', age: '', pace: 'steady', pullupBar: false });
+  const [form, setForm] = useState<OnboardingInput>(initial);
   const [errors, setErrors] = useState<OnboardingErrors>({});
   const [busy, setBusy] = useState(false);
 
   async function save() {
-    const c = db();
-    if (!c || busy) return;
+    if (!db() || busy) return;
     setBusy(true);
     try {
-      const errs = await saveOnboarding(c, userId, form);
+      const errs = await write(form);
       setErrors(errs ?? {});
       if (!errs) onDone(); // Shell reloads the profile and shows the dashboard
       // After React paints the errors: focus the first problem in page order (a choice group's first button, or a field).
@@ -68,11 +82,8 @@ export function Onboarding({ userId, onDone }: { userId: string; onDone: () => v
   );
 
   return (
-    <form className="card stack" style={{ maxWidth: 560, gap: 20 }} noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <div className="stack" style={{ gap: 6 }}>
-        <h1 style={{ margin: 0 }}>Your <em className="serif">pace</em> starts now</h1>
-        <p className="muted" style={{ margin: 0 }}>No countdown, no deadline. Your plan adapts every week to how it actually went.</p>
-      </div>
+    <form className={card ? 'card stack' : 'stack'} style={{ maxWidth: 560, gap: 20 }} noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
+      {intro}
       {chips('goal')}
       {chips('level')}
       {chips('pace')}
@@ -99,7 +110,7 @@ export function Onboarding({ userId, onDone }: { userId: string; onDone: () => v
       <p className="muted" style={{ fontSize: 13, margin: 0 }}>{NOT_MEDICAL_ADVICE}</p>
       {errors.form && <div id="onb-form-error" className="err" role="alert" tabIndex={-1}>{errors.form}</div>}
       <button className="primary" type="submit" disabled={busy || !online} style={{ minHeight: 52 }}>
-        {busy ? 'Saving…' : online ? 'Build my plan' : 'You’re offline'}
+        {busy ? 'Saving…' : online ? submit : 'You’re offline'}
       </button>
     </form>
   );

@@ -21,7 +21,12 @@ export const CAMERA_CONSENT =
 // STUB: plain-language draft written from what the code does. A lawyer must review it before launch
 // (India DPDP Act 2023, GDPR if EU users, Play / App Store rules). Fill in the contact address and entity.
 export const PRIVACY_CONTACT = 'privacy@example.com'; // STUB: real address before launch
-export const PRIVACY_UPDATED = '2026-12-10';
+export const PRIVACY_UPDATED = '2026-12-13';
+/** STUB: real support address before launch. While it is a placeholder, the apps say so instead of linking to it. */
+export const SUPPORT_EMAIL = 'support@example.com';
+export const isPlaceholderEmail = (e: string) => /@example\.(com|org|net)$/i.test(e);
+/** Shown on both legal pages until a lawyer has reviewed them. */
+export const LEGAL_DRAFT = 'Draft. This text needs a lawyer’s review before public launch.';
 
 export const PRIVACY_POLICY: { heading: string; body: string }[] = [
   {
@@ -31,7 +36,8 @@ export const PRIVACY_POLICY: { heading: string; body: string }[] = [
   {
     heading: 'Camera video stays on your phone',
     body: 'Rep counting runs on your device. We never upload, store or see your workout video. ' +
-      'We receive rep events only: rep number, whether it counted, the reason it did not, a form score and timing.',
+      'We receive rep events only: rep number, whether it counted, the reason it did not, a form score and timing. ' +
+      'The website never uses your camera.',
   },
   {
     heading: 'What we store',
@@ -41,8 +47,9 @@ export const PRIVACY_POLICY: { heading: string; body: string }[] = [
   },
   {
     heading: 'Food photos',
-    body: 'When you scan a meal, that photo is sent to our server and to Anthropic, our AI provider, to estimate ' +
-      'nutrition. We delete it after the estimate unless you turn on "Keep photo". Estimates are approximate.',
+    body: 'Food photos are only used if you agree first: the phone app asks before your first scan. When you scan a meal, ' +
+      'that photo is sent to our server and to Anthropic, our AI provider, to estimate nutrition. We delete it after the ' +
+      'estimate unless you turn on "Keep photo". Meals you add by hand (phone or website) use no photo. Estimates are approximate.',
   },
   {
     heading: 'Who can see what',
@@ -66,11 +73,55 @@ export const PRIVACY_POLICY: { heading: string; body: string }[] = [
   },
   {
     heading: 'Delete your account',
-    body: 'Settings > Delete account removes your account and every row linked to it at once, including battles ' +
-      'with friends and stored food photos. Server backups roll off on their own schedule.', // STUB: confirm backup retention
+    body: 'Delete account (Settings in the phone app, or Profile on the website) removes your account and every row ' +
+      'linked to it at once, including battles with friends and stored food photos. Server backups roll off on their own schedule.', // STUB: confirm backup retention
   },
   {
     heading: 'Age',
     body: `You must be ${MIN_AGE} or older to use ${BRAND.name}.`,
+  },
+];
+
+// ---------- Terms of use ----------
+// STUB: plain-language draft written from what the apps do. A lawyer must review it before launch
+// (governing law, liability limits, the company's legal name and address are still open).
+export const TERMS_UPDATED = '2026-12-13';
+export const TERMS: { heading: string; body: string }[] = [
+  {
+    heading: 'Who can use it',
+    body: `You must be ${MIN_AGE} or older. One account per person. Keep your sign-in safe; you are responsible for what happens in your account.`,
+  },
+  {
+    heading: 'Not medical advice',
+    body: FITNESS_DISCLAIMER + ' Calorie and protein numbers are estimates, not prescriptions.',
+  },
+  {
+    heading: 'Train safely',
+    body: `${WARM_UP_TEXT} ${STOP_IF_PAIN} You choose how hard to train, and you train at your own risk.`,
+  },
+  {
+    heading: 'Fair play',
+    body: 'Ranks and battles only mean something if they are honest. Do not trick the camera referee, use someone else ' +
+      'to do your reps, or tamper with the app. Sets and battles the referee flags can be held for review and may not count.',
+  },
+  {
+    heading: 'Names and friends',
+    body: 'Friends you accept can see your display name, picture, ranks and your battles with them. Anyone who knows your ' +
+      'username can send you a friend request. ' +
+      'Do not use a name that impersonates someone or is offensive; we may change or remove such names.',
+  },
+  {
+    heading: 'The service can change',
+    body: 'We are a small team building this in the open. Features can change or stop, and the app can be down at times. ' +
+      'It is provided as it is, without promises we cannot keep.',
+  },
+  {
+    heading: 'Your data and leaving',
+    body: 'The privacy policy explains what we store. You can delete your account at any time from the phone app or the ' +
+      'website; that removes your data as described there.',
+  },
+  {
+    heading: 'Contact',
+    body: `Questions about these terms: ${PRIVACY_CONTACT}.`,
   },
 ];

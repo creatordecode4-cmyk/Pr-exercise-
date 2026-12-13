@@ -77,3 +77,31 @@ export function onboardingWrites(input: OnboardingInput, userId: string, now = n
     profile: { ...parsed.value, onboarded_at: now.toISOString() },
   };
 }
+
+/**
+ * Editing goal / level / pace / equipment / body stats later (Profile). Same fields and checks as onboarding
+ * (parseOnboarding), but it never touches the plan's start date, loads or onboarded_at: rewriting those would
+ * wipe the streak history and training loads. Returns the profile columns, and pace / equipment only if changed.
+ */
+export function profileEdit(input: OnboardingInput, current: { pace: Pace; equipment: readonly Equipment[] }):
+  | { ok: true; profile: Onboarding; pace: Pace | null; equipment: Equipment[] | null }
+  | { ok: false; errors: Partial<Record<keyof OnboardingInput, string>> } {
+  const parsed = parseOnboarding(input);
+  if (!parsed.ok) return parsed;
+  const { pace, equipment } = parsed.plan;
+  const sameEq = equipment.length === current.equipment.length && equipment.every((e) => current.equipment.includes(e));
+  return { ok: true, profile: parsed.value, pace: pace === current.pace ? null : pace, equipment: sameEq ? null : equipment };
+}
+
+/** Same limits as the profiles CHECKs: display name up to 40 characters, username ^[a-z0-9_]{3,20}$ (unique). */
+export function parseDetails(input: { name: string; username: string }):
+  | { ok: true; value: { display_name: string; username: string } }
+  | { ok: false; errors: Partial<Record<'name' | 'username', string>> } {
+  const errors: Partial<Record<'name' | 'username', string>> = {};
+  const display_name = input.name.trim().replace(/\s+/g, ' ');
+  const username = input.username.trim().replace(/^@/, '').toLowerCase();
+  if (!display_name) errors.name = 'Enter a name';
+  else if (display_name.length > 40) errors.name = 'Up to 40 characters';
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) errors.username = '3 to 20 characters: letters, numbers and _';
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value: { display_name, username } };
+}
