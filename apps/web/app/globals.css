@@ -182,3 +182,7 @@ button.danger { background: var(--red); color: #fff; border: 0; }
 button.danger:disabled { opacity: .5; }
 .list-row .chev { margin-left: auto; color: var(--muted); flex: none; }
 .group-title { margin: 0 0 var(--s-sm); }
+/* Phase 5 prototype: camera referee lab */
+.rep-count { background: rgba(0,0,0,.55); color: #fff; padding: 6px 12px; border-radius: 12px; }
+.cam-hint { position: absolute; left: 12px; right: 12px; bottom: 12px; margin: 0; padding: 10px 14px; border-radius: 12px; background: rgba(0,0,0,.6); color: #fff; font-weight: 700; text-align: center; }
+.cam-hint.bad { background: rgba(255,84,112,.92); }
