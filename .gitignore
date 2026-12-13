@@ -15,3 +15,6 @@ next-env.d.ts
 dist/
 web-build/
 *.pem
+
+# Pose model + runtime, fetched by scripts/pose-assets.mjs
+apps/web/public/pose/

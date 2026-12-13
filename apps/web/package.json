@@ -3,7 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/pose-assets.mjs",
     "dev": "next dev -p 3000",
+    "prebuild": "node scripts/pose-assets.mjs",
     "build": "next build",
     "start": "npx serve out",
     "typecheck": "tsc --noEmit",
@@ -13,6 +15,7 @@
     "@fontsource/barlow-condensed": "^5.2.6",
     "@fontsource/instrument-serif": "^5.2.6",
     "@fontsource/plus-jakarta-sans": "^5.2.6",
+    "@mediapipe/tasks-vision": "^1.4.0",
     "@pr/core": "*",
     "@pr/data": "*",
     "@supabase/supabase-js": "^2.120.0",
