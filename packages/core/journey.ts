@@ -2,8 +2,8 @@
 import { addDays, daysBetween, weekStart } from './dates.ts';
 import { adapt, verdict, type Pace, type PlanState, type Task, type Verdict, type WeekResult } from './plan.ts';
 
-/** One finished set: its local date, exercise, valid reps (plank: 2 s each) and mean form. */
-export type SetLog = { date: string; exerciseId: string; validReps: number; form: number | null };
+/** One finished set: its local date, exercise, valid reps (plank: 2 s each) and mean form. `at` (start time) and `xp` come from the DB when loaded. */
+export type SetLog = { date: string; exerciseId: string; validReps: number; form: number | null; at?: string; xp?: number };
 /** A planned training day on a date. */
 export type PlannedDay = { date: string; kind: 'train' | 'test'; tasks: readonly Task[] };
 /** Inclusive date range. `to` null = still paused. */
