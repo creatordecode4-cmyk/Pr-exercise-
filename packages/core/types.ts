@@ -28,4 +28,6 @@ export type Profile = {
   age: number | null;
   sex: string | null;
   onboarded_at: string | null;
+  /** Unique handle friends add you by (set at sign-up). */
+  username?: string | null;
 };

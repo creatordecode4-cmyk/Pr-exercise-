@@ -3,7 +3,7 @@
 
 export type AuthState = 'loading' | 'in' | 'out';
 
-const OPEN = ['/auth/callback', '/privacy']; // anyone, any time (the callback redirects by itself)
+const OPEN = ['/auth/callback', '/privacy', '/terms']; // anyone, any time (the callback redirects by itself)
 
 /** Where to send the visitor, or null to stay. `search` is location.search. */
 export function authRedirect(path: string, state: AuthState, search = ''): string | null {

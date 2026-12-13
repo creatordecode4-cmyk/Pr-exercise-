@@ -7,7 +7,8 @@ import type { Profile } from '@pr/core';
 import { db } from './db';
 import { authRedirect } from './authRoute';
 
-export type Me = { session: Session; profile: Profile };
+/** reload: fetch the profile again after the user edits it (Profile page). */
+export type Me = { session: Session; profile: Profile; reload: () => void };
 export const MeContext = createContext<Me | null>(null);
 export const useMe = () => {
   const me = useContext(MeContext);
