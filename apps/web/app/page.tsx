@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { ChallengeIcon, ChevronIcon, FlameIcon, FoodIcon, MoonIcon, TargetIcon, TrophyIcon, WorkoutIcon } from '../components/Icons';
 import { Ring } from '../components/Ring';
+import { EmblemTile } from '../components/RankEmblem';
 import { Shell } from '../components/Shell';
 import { Empty, ErrorBox, Skeleton } from '../components/States';
 import { db } from '../lib/db';
@@ -82,7 +83,7 @@ function Dashboard() {
           <span className="muted small">{!j ? '' : j.pausedNow ? 'Paused' : `Best ${j.bestStreak}`}</span>
         </Link>
         <Link href="/arena/" className="card stat">
-          <span className="tile-icon"><TrophyIcon size={20} /></span>
+          {rank ? <EmblemTile tier={rank.tier} size={56} /> : <span className="tile-icon"><TrophyIcon size={20} /></span>}
           {!s ? (social.error ? <span className="muted small">Couldn’t load</span> : <Skeleton h={28} label="Loading rank" />) : <span className="big">{rank!.label}</span>}
           <span className="label">Rank</span>
           <span className="muted small">{!rank ? '' : nextRank ? `${(nextRank.xp - rank.xp).toLocaleString()} XP to ${nextRank.label}` : 'Top rank'}</span>

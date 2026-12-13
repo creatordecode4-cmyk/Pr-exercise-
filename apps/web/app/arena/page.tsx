@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from 'react';
 import { AddFriend } from '../../components/AddFriend';
 import { ChallengeSheet } from '../../components/Challenge';
 import { openOn } from '../../components/Sheet';
-import { battleState, opponentOf, replayAt, stateText, type BattleRow, type ReplayRep } from '@pr/core';
+import { battleState, opponentOf, overallRank, replayAt, stateText, type BattleRow, type ReplayRep } from '@pr/core';
 import { exerciseName, loadReplay, loadSocial, name } from '@pr/data';
+import { RankSummary } from '../../components/RankSummary';
 import { Shell } from '../../components/Shell';
 import { Empty, ErrorBox, Skeleton } from '../../components/States';
 import { db } from '../../lib/db';
@@ -24,6 +25,7 @@ function Arena() {
   const judged = s?.battles.filter((b) => JUDGED.includes(b.status)) ?? [];
   const open = s ? s.battles.length - judged.length : 0;
   const battle = judged.find((b) => b.id === pick) ?? judged[0] ?? null;
+  const rank = s ? overallRank(Object.values(s.xp[profile.id] ?? {})) : null;
   const sheet = useRef<HTMLDialogElement>(null);
   const [sent, setSent] = useState<string | null>(null);
   useEffect(() => openOn('challenge', () => sheet.current?.showModal()), []);
@@ -40,6 +42,7 @@ function Arena() {
       </p>
       {social.error && <ErrorBox message={social.error} retry={social.reload} />}
       {sent && <p className="banner" role="status">{sent}</p>}
+      {rank && <section className="card" aria-label="Your rank" style={{ marginBottom: 16 }}><RankSummary rank={rank} /></section>}
       <div className="grid two" style={{ marginBottom: 16 }}>
         <section className="card stack" aria-labelledby="friends">
           <h2 id="friends">Friends</h2>

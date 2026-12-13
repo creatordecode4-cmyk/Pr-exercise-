@@ -20,3 +20,4 @@ export * from './auth';
 export * from './streaks';
 export * from './catalog';
 export * from './webTheme';
+export * from './rankEmblem';
