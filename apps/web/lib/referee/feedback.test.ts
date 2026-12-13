@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  addManual, addPending, createVoiceGate, listManual, listPending, loadAudioPrefs, MANUAL_KEEP, removePending, repCue,
+  saveAudioPrefs, shortCue, type KV,
+} from './feedback.ts';
+
+const mem = (init: Record<string, string> = {}): KV => {
+  const m = new Map(Object.entries(init));
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) };
+};
+
+test('voice gate: at most one cue every 3 s, the same cue waits 8 s, dropped cues are not queued', () => {
+  const ok = createVoiceGate();
+  assert.equal(ok('Good rep', 0), true);
+  assert.equal(ok('Go lower', 1000), false, 'too soon');
+  assert.equal(ok('Go lower', 2999), false);
+  assert.equal(ok('Go lower', 3000), true);
+  assert.equal(ok('Go lower', 6500), false, 'same sentence needs 8 s');
+  assert.equal(ok('Hips sagging', 6500), true, 'a different one only needs 3 s');
+  assert.equal(ok('Hips sagging', 14600), true);
+});
+
+test('short cues and rep cues', () => {
+  assert.equal(shortCue('Hips sagging: squeeze your glutes to keep one straight line'), 'Hips sagging');
+  assert.equal(shortCue('Good form'), 'Good form');
+  assert.equal(repCue({ rep_no: 1, valid: true, reason: null, form_score: 1, angles: {} }), 'Good rep');
+  assert.equal(repCue({ rep_no: 2, valid: true, reason: 'Go lower: bend your elbows to 90°', form_score: 0.8, angles: {} }), 'Good rep');
+  assert.equal(repCue({ rep_no: 3, valid: false, reason: 'Go lower: bend your elbows to 90°', form_score: 0.5, angles: {} }), 'Go lower');
+  assert.equal(repCue({ rep_no: 4, valid: false, reason: null, form_score: 0, angles: {} }), 'Not counted');
+});
+
+test('audio prefs: default on, remembered, junk ignored', () => {
+  const kv = mem();
+  assert.deepEqual(loadAudioPrefs(kv), { sound: true, voice: true });
+  saveAudioPrefs(kv, { sound: false, voice: true });
+  assert.deepEqual(loadAudioPrefs(kv), { sound: false, voice: true });
+  assert.deepEqual(loadAudioPrefs(mem({ 'pr.web.audio.v1': '{oops' })), { sound: true, voice: true });
+  assert.deepEqual(loadAudioPrefs(mem({ 'pr.web.audio.v1': '{"sound":"no"}' })), { sound: true, voice: true });
+});
+
+test('pending sets: added once per session, removed after the server confirms, corrupt storage = empty', () => {
+  const kv = mem();
+  const set = { sessionId: 's1', exerciseId: 'pushup', exerciseName: 'Push-up', reps: [], flags: { out_of_frame: 0, low_confidence: 0, pose_jump: 0, identical_timing: false } };
+  addPending(kv, set);
+  addPending(kv, set);
+  assert.equal(listPending(kv).length, 1);
+  addPending(kv, { ...set, sessionId: 's2' });
+  removePending(kv, 's1');
+  assert.deepEqual(listPending(kv).map((p) => p.sessionId), ['s2']);
+  assert.deepEqual(listPending(mem({ 'pr.web.pendingSets.v1': 'not json' })), []);
+  assert.deepEqual(listPending(mem({ 'pr.web.pendingSets.v1': '{"a":1}' })), []);
+});
+
+test('manual sets: newest first, filtered by exercise, capped', () => {
+  const kv = mem();
+  addManual(kv, { exerciseId: 'bench_dips', amount: 10, unit: 'reps', at: '2026-12-13T10:00:00Z' });
+  addManual(kv, { exerciseId: 'chin_up', amount: 5, unit: 'reps', at: '2026-12-13T10:05:00Z' });
+  assert.equal(listManual(kv)[0].exerciseId, 'chin_up');
+  assert.equal(listManual(kv, 'bench_dips').length, 1);
+  for (let i = 0; i < MANUAL_KEEP + 5; i++) addManual(kv, { exerciseId: 'x', amount: 1, unit: 'reps', at: 'now' });
+  assert.equal(listManual(kv).length, MANUAL_KEEP);
+});

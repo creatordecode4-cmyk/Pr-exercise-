@@ -186,3 +186,12 @@ button.danger:disabled { opacity: .5; }
 .rep-count { background: rgba(0,0,0,.55); color: #fff; padding: 6px 12px; border-radius: 12px; }
 .cam-hint { position: absolute; left: 12px; right: 12px; bottom: 12px; margin: 0; padding: 10px 14px; border-radius: 12px; background: rgba(0,0,0,.6); color: #fff; font-weight: 700; text-align: center; }
 .cam-hint.bad { background: rgba(255,84,112,.92); }
+
+/* Camera referee: form light (colour + word, never colour alone) */
+.form-light { display: inline-flex; align-items: center; gap: 8px; background: rgba(0,0,0,.65); color: #fff; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 14px; }
+.form-light .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; background: var(--mint); }
+.form-light.warn .dot { background: var(--accent); }
+.form-light.bad .dot { background: var(--red); }
+.tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.tag.cam { border-color: var(--mint); color: var(--mint); }
+.tag.beta { border-color: var(--accent); color: var(--accent); }

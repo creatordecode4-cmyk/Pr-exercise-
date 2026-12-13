@@ -4,28 +4,15 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
   checkSetup, setupPassed, createSession, summarize, createIntegrity, identicalTiming, timingSpread,
-  serializeRecording, parseRecording, compactFrame, EXERCISES, INTEGRITY_REASONS, FACING_WARNING,
+  serializeRecording, parseRecording, compactFrame, EXERCISES, REFEREES, INTEGRITY_REASONS, FACING_WARNING,
   fromFlat, coverProject, pushup, squat, type Frame, type Joint, type Landmark,
 } from '../index.ts';
 import { pushupSet } from './fixtures/generate.ts';
+import { ASPECT, place } from './place.ts';
 
-const ASPECT = 16 / 9; // landscape phone
 const dir = new URL('./fixtures/', import.meta.url);
 const load = (name: string) => parseRecording(readFileSync(new URL(`${name}.json`, dir), 'utf8')).frames;
 
-/** Synthetic fixtures are in body units. Place the whole set inside a camera image (x 0..ASPECT, y 0..1). */
-function place(frames: Frame[], dx = 0, dy = 0): Frame[] {
-  const all = frames.flatMap((f) => Object.values(f.j) as Landmark[]);
-  const [x0, x1] = [Math.min(...all.map((l) => l[0])), Math.max(...all.map((l) => l[0]))];
-  const [y0, y1] = [Math.min(...all.map((l) => l[1])), Math.max(...all.map((l) => l[1]))];
-  const s = Math.min(0.8 / (y1 - y0), (ASPECT * 0.8) / (x1 - x0));
-  const ox = (ASPECT - s * (x1 - x0)) / 2 - s * x0 + dx;
-  const oy = (1 - s * (y1 - y0)) / 2 - s * y0 + dy;
-  return frames.map((f) => ({
-    t: f.t,
-    j: Object.fromEntries(Object.entries(f.j).map(([k, l]) => [k, [l[0] * s + ox, l[1] * s + oy, l[2], l[3]]])),
-  }));
-}
 const edit = (frames: Frame[], from: number, to: number, fn: (f: Frame) => Frame) =>
   frames.map((f, i) => (i >= from && i < to ? fn(f) : f));
 const mapJoints = (f: Frame, fn: (l: Landmark, k: Joint) => Landmark): Frame =>
@@ -210,7 +197,7 @@ test('recording: rejects bad files with a reason', () => {
 // ---------- config sanity (catches typos in UNTUNED configs) ----------
 
 test('every exercise config is internally consistent', () => {
-  for (const ex of Object.values(EXERCISES)) {
+  for (const ex of Object.values(REFEREES)) {
     assert.ok(ex.name && ex.camera.length > 10, ex.id);
     if (ex.kind === 'reps') {
       const p = ex.primary;
