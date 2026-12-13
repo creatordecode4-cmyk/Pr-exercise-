@@ -379,3 +379,16 @@ div.cam:has(.cam-setup) canvas.cam-avatar { right: calc(12px + env(safe-area-ins
   .cam-countdown { font-size: 96px; }
   div.cam canvas.cam-avatar { width: 96px; height: 96px; top: calc(64px + env(safe-area-inset-top)); }
 }
+
+/* Tracking quality: one dot per body part under the count (green seen, amber unsure, red not seen). */
+.cam-quality { position: absolute; top: calc(var(--cam-top-h, 92px) + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 4px; margin: 0; padding: 4px 8px; list-style: none; border-radius: 999px; background: var(--cam-scrim); pointer-events: none; }
+.cam-quality li { display: grid; justify-items: center; gap: 2px; min-width: 38px; font-size: 10px; font-weight: 700; color: #fff; }
+.cam-quality .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(0,0,0,.6); background: var(--cam-bad); }
+.cam-quality .good .dot { background: var(--cam-good); }
+.cam-quality .warn .dot { background: var(--cam-warn); }
+/* Landscape: the checklist sits on the left, so the strip starts to its right. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .cam-quality { --cam-top-h: 70px; left: calc(min(300px, 42%) + 20px); transform: none; }
+  .cam-quality li { min-width: 0; padding: 0 2px; }
+}
+.cam-track-msg { margin: 0; padding: 6px 10px; border-radius: 10px; background: rgba(192,31,60,.94); color: #fff; font-weight: 700; font-size: 14px; }

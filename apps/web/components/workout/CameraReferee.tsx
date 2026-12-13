@@ -9,9 +9,11 @@ import { canSaveCameraSet, parseManualAmount, referee, UNDER_18_NOTE, type Catal
 import { saveCameraSet, startCameraSet } from '@pr/data';
 import { useEffect, useRef, useState } from 'react';
 import { db, friendly } from '../../lib/db';
-import { detect, loadPose, type Pose } from '../../lib/pose/landmarker';
+import { loadPose, type Pose, type PoseStats } from '../../lib/pose/landmarker';
+import { partQuality, qualityMessage, type PartQuality } from '../../lib/pose/quality';
+import { saveTestFrame, TEST_FRAMES, TEST_FRAME_GAP_MS } from '../../lib/pose/testFrames';
 import { bodyLength, createStick, fitProject, updateStick, type Pt } from '../../lib/pose/stick';
-import { drawStick } from '../../lib/pose/stickDraw';
+import { drawLabels, drawStick } from '../../lib/pose/stickDraw';
 import { cameraError } from '../../lib/pose/names';
 import { createAudio, type Audio } from '../../lib/referee/audio';
 import {
@@ -71,6 +73,15 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
   // Hidden debug view (live angles): add ?debug=1 to the address, or triple-tap the rep count.
   const [debug, setDebug] = useState(() => new URLSearchParams(location.search).has('debug'));
   const [fps, setFps] = useState(0);
+  // Tracking quality: one dot per body part, a plain message when a part is not seen, optional joint names.
+  const [quality, setQuality] = useState<PartQuality[] | null>(null);
+  const [trackMsg, setTrackMsg] = useState<string | null>(null);
+  const [poseStats, setPoseStats] = useState<PoseStats | null>(null);
+  const [labels, setLabels] = useState(false);
+  const labelsRef = useRef(labels);
+  // "Save test frames": only when tapped, TEST_FRAMES pictures with the skeleton go to this phone's downloads.
+  const shots = useRef<{ left: number; nextAt: number; saved: number; failed: number }>({ left: 0, nextAt: 0, saved: 0, failed: 0 });
+  const [shotNote, setShotNote] = useState<string | null>(null);
   const portrait = usePortrait();
   const guide = referee.setupGuide(rule);
   const [summary, setSummary] = useState<ReturnType<typeof referee.summarize> | null>(null);
@@ -106,7 +117,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     if (!r) return;
     r.stop = true;
     r.stream.getTracks().forEach((t) => t.stop()); // camera light goes off
-    r.pose?.landmarker.close();
+    r.pose?.close();
     void r.wake?.release().catch(() => {});
     run.current = null;
     audio.current?.close();
@@ -148,7 +159,8 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     if (targetError) return;
     const mine = ++attempt.current;
     setTarget(targetCheck?.ok ? targetCheck.value : null);
-    setNote(null); setSummary(null); setLive(null); setHint(null); setSave(null); setConfirmEnd(false); setRepResult(null); setChecks(null); setCountdown(null); pending.current = null;
+    setNote(null); setSummary(null); setLive(null); setHint(null); setSave(null); setConfirmEnd(false); setRepResult(null); setChecks(null); setCountdown(null); setQuality(null); setTrackMsg(null); setShotNote(null); pending.current = null;
+    shots.current = { left: 0, nextAt: 0, saved: 0, failed: 0 };
     finishRef.current = cancel; // hidden tab / leaving the page before the set is live stops the camera, saves nothing
     audio.current = createAudio(() => prefsRef.current);
     audio.current.unlock(); // must happen inside the tap
@@ -162,7 +174,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     let stream: MediaStream;
     try {
       // The browser asks for permission here, the first time. No microphone.
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facingRef.current, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facingRef.current, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     } catch (e) {
       if (mine !== attempt.current) return;
       exitFullscreen(); setNote(cameraError(e, true)); setStage('error'); return;
@@ -173,12 +185,12 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     const v = video.current!;
     v.srcObject = stream;
     await v.play().catch(() => {});
-    setNote('Loading the referee model (about 10 MB the first time)…');
+    setNote('Loading the pose model (about 10–15 MB the first time)…');
     try { r.pose = await loadPose(); } catch {
       if (r.stop) return;
       stop(false); setNote('The referee model did not load. Check your connection and tap Start again.'); setStage('error'); return;
     }
-    if (r.stop) { r.pose.landmarker.close(); return; }
+    if (r.stop) { r.pose.close(); return; }
 
     // Wake lock and Back handling start now: the checklist and countdown are part of the set screen.
     try { r.wake = await navigator.wakeLock?.request('screen') ?? null; } catch { /* screen may dim; not critical */ }
@@ -207,7 +219,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     let bar: ReturnType<typeof referee.createRepBar> | null = null;
     let barLevel = '', barIdle: boolean | null = null;
     let lastRep: referee.RepEvent | null = null, lastUi = 0, lastT = 0, lastBanner: string | null = null;
-    let frames = 0, fpsAt = 0;
+    let frames = 0, fpsAt = 0, lastQ = 0, fpsNow = 0;
 
     const goLive = (sessionId: string | null) => {
       mode = 'live';
@@ -218,7 +230,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
       finishRef.current = () => stop(true, session!, sessionId);
     };
 
-    const draw = (frame: referee.Frame | null, now: number, level: referee.FormLevel, bad: readonly string[]) => {
+    const draw = (frame: referee.Frame, now: number, level: referee.FormLevel, bad: readonly string[], conf: readonly number[]) => {
       const c = canvas.current!;
       const w = Math.round(c.clientWidth * devicePixelRatio), h = Math.round(c.clientHeight * devicePixelRatio);
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
@@ -228,6 +240,17 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
       const at = referee.coverProject(aspect(), w, h, mirror);
       const unit = at(0, 1)[1] - at(0, 0)[1]; // px per referee unit (1 = image height)
       drawStick(ctx, pts, at, level, bad, (bodyLength(pts) ?? 0.6) * unit);
+      if (labelsRef.current) drawLabels(ctx, pts, at, (bodyLength(pts) ?? 0.6) * unit);
+      const sh = shots.current;
+      if (sh.left > 0 && now >= sh.nextAt) {
+        sh.left--; sh.nextAt = now + TEST_FRAME_GAP_MS;
+        const n = TEST_FRAMES - sh.left;
+        const info = { stats: r.pose!.stats, fps: fpsNow, conf, n };
+        void saveTestFrame(v, pts, mirror, level, bad, info).then(
+          () => { sh.saved++; setShotNote(sh.left > 0 ? `Saving test frames… ${sh.saved} of ${TEST_FRAMES}` : `Saved ${sh.saved} test frames to this phone’s downloads`); },
+          () => { sh.failed++; setShotNote('Could not save a test frame on this browser'); },
+        ).finally(() => { if (sh.left === 0) setTimeout(() => { if (shots.current === sh && sh.left === 0) setShotNote(null); }, 4000); });
+      }
       const a = avatarCanvas.current;
       if (a && avatarRef.current) {
         const aw = Math.round(a.clientWidth * devicePixelRatio), ah = Math.round(a.clientHeight * devicePixelRatio);
@@ -246,16 +269,16 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
         lastT = now;
         frames++;
         fpsAt ||= now;
-        const frame = detect(r.pose!, v, now);
+        const { frame, tracked } = r.pose!.detect(v, now);
 
         if (mode !== 'live') {
-          recent.push(frame ?? { t: now, j: {} });
+          recent.push(frame);
           while (recent.length && now - recent[0].t > SETUP_BUFFER_MS) recent.shift();
           const cs = referee.checkSetup(rule, recent, { aspect: aspect(), phoneMotion: null });
           const ok = referee.setupPassed(cs);
           if (mode === 'setup' && ok) { mode = 'countdown'; cdStart = now; lastTick = -1; startServer(); }
           else if (mode === 'countdown' && !ok) { mode = 'setup'; }
-          draw(frame, now, ok ? 'good' : 'warn', []);
+          draw(frame, now, ok ? 'good' : 'warn', [], tracked.conf);
           let left: number | null = null;
           if (mode === 'countdown') {
             left = countdownLeft(cdStart, now);
@@ -270,10 +293,10 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
           if (now - lastUi > 100) { lastUi = now; setChecks(cs); setCountdown(mode === 'countdown' ? left : null); }
         } else {
           const s = session!;
-          const state = frame ? s.push(frame) : s.live;
-          draw(frame, now, state.level, state.badParts);
+          const state = s.push(frame);
+          draw(frame, now, state.level, state.badParts, tracked.conf);
           // Progress bar: two style writes per frame, no React render, no canvas work.
-          const reading = frame ? bar!.push(frame) : null;
+          const reading = bar!.push(frame);
           const fill = barFill.current, bb = barBox.current;
           if (fill && bb) {
             if (reading) fill.style.transform = `scaleY(${reading.value / 100})`;
@@ -297,7 +320,13 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
             setHint(state.banner);
           }
         }
-        if (now - fpsAt >= 1000) { setFps(Math.round((frames * 1000) / (now - fpsAt))); frames = 0; fpsAt = now; }
+        if (now - lastQ > 200) { // the quality dots and message: 5 times a second is plenty
+          lastQ = now;
+          setQuality(partQuality(tracked.conf));
+          setTrackMsg(qualityMessage(tracked.conf));
+          setPoseStats(r.pose!.stats);
+        }
+        if (now - fpsAt >= 1000) { fpsNow = Math.round((frames * 1000) / (now - fpsAt)); setFps(fpsNow); frames = 0; fpsAt = now; }
       }
       if ('requestVideoFrameCallback' in v) v.requestVideoFrameCallback(loop); else requestAnimationFrame(loop);
     };
@@ -321,7 +350,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     const old = r.stream;
     old.getTracks().forEach((t) => t.stop()); // many phones can't open both cameras at once
     const open = (f: 'user' | 'environment') =>
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: f, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: f, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     let stream: MediaStream | null = null, got: 'user' | 'environment' = next;
     try { stream = await open(next); } catch {
       got = facingRef.current;
@@ -346,8 +375,19 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
   const secs = rule.kind === 'hold' ? rule.secondsPerRep : null;
   const scale = rule.kind === 'reps' ? referee.barScale(rule) : null;
 
-  const debugRows = { ...(live?.debug ?? {}), fps, ...(checks ? Object.fromEntries(checks.map((c) => [c.id, c.ok ? 'ok' : 'no'])) : {}) };
+  const debugRows = {
+    ...(live?.debug ?? {}), fps,
+    ...(poseStats ? { model: poseStats.tier + (poseStats.switching ? ' → lite' : ''), delegate: poseStats.delegate, turn: `${poseStats.rotation}°`, ms: poseStats.frameMs } : {}),
+    ...(checks ? Object.fromEntries(checks.map((c) => [c.id, c.ok ? 'ok' : 'no'])) : {}) };
   const toggleAvatar = () => { avatarRef.current = !avatarRef.current; setAvatar(avatarRef.current); };
+  const toggleLabels = () => { labelsRef.current = !labelsRef.current; setLabels(labelsRef.current); };
+  const saveShots = () => {
+    if (shots.current.left > 0) return;
+    shots.current = { left: TEST_FRAMES, nextAt: 0, saved: 0, failed: 0 };
+    setShotNote('Saving test frames…');
+  };
+  const savingShots = shotNote?.startsWith('Saving') ?? false;
+  const firstFail = checks?.find((c) => !c.ok)?.id ?? null;
 
   return (
     <section className="stack" aria-labelledby="cam-title" style={{ gap: 'var(--s-md)' }}>
@@ -376,6 +416,16 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
                 <span>{stage === 'live' ? repSubline(valid, live?.count ?? 0, hold) : 'Counting starts after the checks'}</span>
               </div>
             </div>
+            {quality && (
+              <ul className="cam-quality" aria-label="Tracking quality">
+                {quality.map((q) => (
+                  <li key={q.id} className={q.level} aria-label={`${q.label}: ${q.level === 'good' ? 'clearly seen' : q.level === 'warn' ? 'partly seen' : 'not seen'}`}>
+                    <span className="dot" aria-hidden="true" />
+                    <span aria-hidden="true">{q.label}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {debug && (
               <dl className="cam-debug" aria-label="Debug values">
                 {Object.entries(debugRows).map(([k, val]) => <div key={k}><dt>{k}</dt><dd>{String(val)}</dd></div>)}
@@ -389,11 +439,13 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
                 ) : (
                   <>
                     <strong>Get into position</strong>
+                    {trackMsg && <p className="cam-track-msg" role="status">{trackMsg}</p>}
                     <ul className="cam-checks" aria-live="polite">
                       {(checks ?? []).map((c) => (
                         <li key={c.id} className={c.ok ? 'ok' : undefined}>
                           <span className="tick" aria-hidden="true">{c.ok ? '✓' : ''}</span>
-                          <span>{c.label}{c.ok ? '' : <><span className="sr-only">: not yet. </span><small>{c.fix}</small></>}</span>
+                          {/* One fix at a time: the first check that fails shows how to fix it. */}
+                          <span>{c.label}{c.ok ? '' : <><span className="sr-only">: not yet. </span>{c.id === firstFail && <small>{c.fix}</small>}</>}</span>
                         </li>
                       ))}
                     </ul>
@@ -411,11 +463,12 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
             )}
             <div className="cam-bottom">
               {stage === 'starting' && <p role="status" className="cam-hint">{note ?? 'Starting the camera…'}</p>}
+              {shotNote && <p role="status" className="cam-hint">{shotNote}</p>}
               {stage === 'live' && (
                 <>
                   {repResult && <p className={repResult.valid ? 'cam-rep ok' : 'cam-rep bad'} role="status">{repResult.text}</p>}
-                  <p role="status" className={hint || note ? 'cam-hint bad' : 'cam-hint'}>
-                    {note ?? hint ?? (live?.phase === 'waiting' ? (hold ? 'Get into position' : 'Get in the start position, arms straight') : 'Good form')}
+                  <p role="status" className={hint || note || trackMsg ? 'cam-hint bad' : 'cam-hint'}>
+                    {note ?? hint ?? trackMsg ?? (live?.phase === 'waiting' ? (hold ? 'Get into position' : 'Get in the start position, arms straight') : 'Good form')}
                   </p>
                 </>
               )}
@@ -430,6 +483,9 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
                   <button type="button" aria-pressed={prefs.sound} onClick={() => setPref({ sound: !prefs.sound })}>{prefs.sound ? 'Sound on' : 'Sound off'}</button>
                   <button type="button" aria-pressed={prefs.voice} onClick={() => setPref({ voice: !prefs.voice })}>{prefs.voice ? 'Voice on' : 'Voice off'}</button>
                   <button type="button" aria-pressed={avatar} onClick={toggleAvatar}>Avatar</button>
+                  <button type="button" aria-pressed={labels} onClick={toggleLabels} aria-label="Show body part names">Names</button>
+                  <button type="button" onClick={saveShots} disabled={stage === 'starting' || savingShots}
+                    aria-label={`Save test frames: ${TEST_FRAMES} pictures with the skeleton, to this phone's downloads. Nothing is uploaded.`}>Save test frames</button>
                   <button type="button" onClick={switchCamera} disabled={switching || stage === 'starting'}
                     aria-label={`Camera: ${facing === 'user' ? 'front' : 'back'}. Switch camera.`}>Flip</button>
                   <button type="button" className="primary finish" onClick={() => (stage === 'live' ? setConfirmEnd(true) : cancel())}>

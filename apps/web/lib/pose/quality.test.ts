@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { levelOf, nearSide, partQuality, qualityMessage } from './quality.ts';
+
+const conf = (fill: number, set: Record<number, number> = {}) => Array.from({ length: 33 }, (_, i) => set[i] ?? fill);
+
+test('quality: levels are green / amber / red', () => {
+  assert.equal(levelOf(0.9), 'good');
+  assert.equal(levelOf(0.6), 'warn');
+  assert.equal(levelOf(0.2), 'bad');
+});
+
+test('quality: seven parts, each from its better side', () => {
+  const q = partQuality(conf(0.1, { 13: 0.9 })); // left elbow seen
+  assert.deepEqual(q.map((p) => p.id), ['head', 'shoulders', 'elbows', 'wrists', 'hips', 'knees', 'ankles']);
+  assert.equal(q.find((p) => p.id === 'elbows')!.level, 'good');
+  assert.equal(q.find((p) => p.id === 'wrists')!.level, 'bad');
+});
+
+test('quality: all seen -> no message', () => {
+  assert.equal(qualityMessage(conf(0.9)), null);
+});
+
+test('quality: names the near side joint with a plain fix', () => {
+  const c = conf(0.9);
+  for (const i of [12, 14, 16, 24, 26, 28]) c[i] = 0.1; // right side hidden: left is near
+  c[13] = 0.2; // left elbow lost too
+  assert.equal(nearSide(c), 'left');
+  assert.equal(qualityMessage(c), 'Left elbow not visible: turn slightly or add light');
+});
+
+test('quality: feet out of the picture says to move the phone back', () => {
+  assert.match(qualityMessage(conf(0.9, { 27: 0.1, 28: 0.1 }))!, /ankle not visible: move the phone back/);
+});
+
+test('quality: nobody seen', () => {
+  assert.equal(qualityMessage(conf(0)), 'Nobody found: step into the picture, head to feet');
+});
