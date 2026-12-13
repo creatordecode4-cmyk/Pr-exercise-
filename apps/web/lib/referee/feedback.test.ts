@@ -61,3 +61,23 @@ test('manual sets: newest first, filtered by exercise, capped', () => {
   for (let i = 0; i < MANUAL_KEEP + 5; i++) addManual(kv, { exerciseId: 'x', amount: 1, unit: 'reps', at: 'now' });
   assert.equal(listManual(kv).length, MANUAL_KEEP);
 });
+
+test('bar side: right by default, remembered, junk ignored', async () => {
+  const { loadBarSide, saveBarSide } = await import('./feedback.ts');
+  const kv = mem();
+  assert.equal(loadBarSide(kv), 'right');
+  saveBarSide(kv, 'left');
+  assert.equal(loadBarSide(kv), 'left');
+  assert.equal(loadBarSide(mem({ 'pr.web.referee.v1': '{"barSide":"up"}' })), 'right');
+  assert.equal(loadBarSide(mem({ 'pr.web.referee.v1': 'nope' })), 'right');
+});
+
+test('rep headline and subline', async () => {
+  const { repHeadline, repSubline } = await import('./feedback.ts');
+  assert.equal(repHeadline(12, null, null), '12');
+  assert.equal(repHeadline(12, 20, null), '12 / 20');
+  assert.equal(repHeadline(5, 60, 2), '10 s / 60 s');
+  assert.equal(repSubline(12, 14, false), 'clean reps · 2 not counted');
+  assert.equal(repSubline(1, 1, false), 'clean rep');
+  assert.equal(repSubline(3, 3, true), 'held with good form');
+});

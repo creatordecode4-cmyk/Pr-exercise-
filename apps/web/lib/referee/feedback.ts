@@ -86,3 +86,31 @@ export function addManual(kv: KV, set: ManualSet) {
   kv.setItem(MANUAL_KEY, JSON.stringify(list));
   return list;
 }
+
+// ---------- referee screen layout (remembered) ----------
+
+export type BarSide = 'left' | 'right';
+const LAYOUT_KEY = 'pr.web.referee.v1';
+export function loadBarSide(kv: KV): BarSide {
+  try {
+    const v = JSON.parse(kv.getItem(LAYOUT_KEY) ?? 'null') as { barSide?: unknown } | null;
+    return v?.barSide === 'left' ? 'left' : 'right';
+  } catch {
+    return 'right';
+  }
+}
+export const saveBarSide = (kv: KV, barSide: BarSide) => kv.setItem(LAYOUT_KEY, JSON.stringify({ barSide }));
+
+/** "12 / 20" when a target was set, else "12". Holds show seconds. */
+export function repHeadline(valid: number, target: number | null, unitSeconds: number | null): string {
+  const n = unitSeconds ? valid * unitSeconds : valid;
+  const s = unitSeconds ? ' s' : '';
+  return target ? `${n}${s} / ${target}${s}` : `${n}${s}`;
+}
+
+/** The smaller line under the big number: "reps · 2 not counted". */
+export function repSubline(valid: number, total: number, hold: boolean): string {
+  const bad = total - valid;
+  const base = hold ? 'held with good form' : valid === 1 ? 'clean rep' : 'clean reps';
+  return bad > 0 ? `${base} · ${bad} not counted` : base;
+}

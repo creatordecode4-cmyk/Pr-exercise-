@@ -7,3 +7,4 @@ export * from './integrity.ts';
 export * from './session.ts';
 export * from './recording.ts';
 export { keyJoints, inFrame, EDGE_MARGIN, fromFlat, coverProject, REFEREE_JOINTS } from './frame.ts';
+export * from './bar.ts';

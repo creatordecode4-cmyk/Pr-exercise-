@@ -195,3 +195,42 @@ button.danger:disabled { opacity: .5; }
 .tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
 .tag.cam { border-color: var(--mint); color: var(--mint); }
 .tag.beta { border-color: var(--accent); color: var(--accent); }
+
+/* Camera referee: idle placeholder box, then the full-screen live view (like the phone's own camera). */
+.cam { position: relative; aspect-ratio: 4 / 3; border-radius: var(--r-md); overflow: hidden; background: #000; }
+.cam video { width: 100%; height: 100%; object-fit: cover; }
+.cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* Fallback for browsers without element fullscreen (iPhone Safari): cover the viewport, above topbar and tab bar. */
+.cam-full { position: fixed; inset: 0; z-index: 100; width: 100vw; height: 100vh; height: 100dvh; aspect-ratio: auto; border-radius: 0; }
+.cam-full:fullscreen { width: 100%; height: 100%; }
+html:has(.cam-full) { overflow: hidden; }
+/* Overlays sit only at the edges, inside the safe areas (notch, home bar), so the body in the middle stays clear. */
+.cam-top { position: absolute; top: 0; left: 0; right: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 8px;
+  padding: calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left)); pointer-events: none; }
+.cam-top .form-light { justify-self: start; white-space: nowrap; font-size: 13px; padding: 6px 10px; }
+.cam-count { grid-column: 2; display: grid; justify-items: center; text-align: center; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.9), 0 0 12px rgba(0,0,0,.6); }
+.cam-count strong { font: 800 56px/1 'Barlow Condensed', sans-serif; font-variant-numeric: tabular-nums; }
+.cam-count span { font-size: 14px; font-weight: 700; }
+.cam-bottom { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 8px;
+  padding: 0 calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+.cam-full .cam-hint { position: static; justify-self: center; max-width: 520px; }
+.cam-controls { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.cam-controls button:not(.primary) { background: rgba(0,0,0,.6); color: #fff; border-color: rgba(255,255,255,.35); padding: 0 14px; }
+.cam-controls button[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); }
+.cam-controls .finish { padding: 0 24px; }
+.cam-ask { color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000; }
+/* Depth bar: 0 at the bottom of the rep, 100 at lockout; the line marks the depth the referee needs. */
+.rep-bar { position: absolute; top: 28%; bottom: 28%; width: 16px; border-radius: 999px; background: rgba(0,0,0,.55); border: 2px solid rgba(255,255,255,.85); overflow: hidden; pointer-events: none; }
+.cam[data-bar='right'] .rep-bar { right: calc(10px + env(safe-area-inset-right)); }
+.cam[data-bar='left'] .rep-bar { left: calc(10px + env(safe-area-inset-left)); }
+.rep-bar .fill { position: absolute; inset: 0; transform-origin: bottom; transform: scaleY(0); background: var(--mint); will-change: transform; }
+.rep-bar .fill[data-level='warn'] { background: var(--accent); }
+.rep-bar .fill[data-level='bad'] { background: var(--red); }
+.rep-bar .tick { position: absolute; left: -2px; right: -2px; height: 3px; background: #fff; box-shadow: 0 0 0 1px #000; }
+.rep-bar.idle .fill { opacity: .35; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .cam-count strong { font-size: 44px; }
+  .rep-bar { top: 22%; bottom: 22%; }
+  .cam-bottom { grid-template-columns: 1fr auto; align-items: end; }
+  .cam-full .cam-hint { justify-self: start; }
+}
