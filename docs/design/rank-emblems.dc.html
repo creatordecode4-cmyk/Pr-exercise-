@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PR Exercise rank emblems</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;family=Inter:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.stage{perspective:760px;display:flex;justify-content:center}
+.emb{display:block;transform-style:preserve-3d;animation:tilt 7s ease-in-out infinite alternate;overflow:visible}
+@keyframes tilt{0%{transform:rotateY(-16deg) rotateX(4deg) translateY(2px)}100%{transform:rotateY(16deg) rotateX(-3deg) translateY(-7px)}}
+.fl{transform-box:fill-box;transform-origin:50% 100%;animation:flick 1.6s ease-in-out infinite}
+.fl2{animation-duration:1.1s;animation-delay:-.4s}
+.fl3{animation-duration:2.1s;animation-delay:-.9s}
+@keyframes flick{0%,100%{transform:scale(1,1) rotate(-1.5deg)}35%{transform:scale(.95,1.08) rotate(1.8deg)}70%{transform:scale(1.04,.95) rotate(-.6deg)}}
+.aura{transform-box:fill-box;transform-origin:50% 50%;animation:aura 2.4s ease-in-out infinite}
+@keyframes aura{0%,100%{transform:scale(.92);opacity:.75}50%{transform:scale(1.08);opacity:1}}
+.em{opacity:0;animation:rise 2.6s ease-out infinite}
+.e2{animation-duration:3.1s;animation-delay:-.8s}
+.e3{animation-duration:2.2s;animation-delay:-1.4s}
+.e4{animation-duration:3.4s;animation-delay:-2s}
+.e5{animation-duration:2.8s;animation-delay:-.3s}
+.e6{animation-duration:3.6s;animation-delay:-1.1s}
+@keyframes rise{0%{transform:translate(0,8px) scale(1);opacity:0}15%{opacity:1}100%{transform:translate(6px,-58px) scale(.2);opacity:0}}
+.sw{animation:sweep 3.8s ease-in-out infinite}
+.sw2{animation-delay:-1.9s}
+@keyframes sweep{0%{transform:translateX(-90px)}55%,100%{transform:translateX(120px)}}
+.gem{transform-box:fill-box;transform-origin:50% 50%;animation:gem 2.2s ease-in-out infinite}
+@keyframes gem{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+.tw{transform-box:fill-box;transform-origin:50% 50%;animation:tw 2.4s ease-in-out infinite}
+@keyframes tw{0%,100%{transform:scale(.2) rotate(0);opacity:0}50%{transform:scale(1) rotate(45deg);opacity:1}}
+.halo{transform-box:fill-box;transform-origin:50% 50%;animation:spin 22s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.emb,.fl,.aura,.em,.sw,.gem,.tw,.halo{animation:none}.em{opacity:.6}}
+</style>
+</helmet>
+<div style="width:1200px;height:1840px;box-sizing:border-box;padding:64px 56px;background:#0B0A1A;color:#FFFFFF;font-family:'Inter',system-ui,sans-serif;display:flex;flex-direction:column;gap:40px">
+<div style="display:flex;flex-direction:column;gap:12px">
+<h1 style="margin:0;font-family:'Space Grotesk',system-ui,sans-serif;font-weight:700;font-size:56px;letter-spacing:-1px">Rank emblems</h1>
+<p style="margin:0;font-size:20px;line-height:1.5;color:#B4B0D6;max-width:780px">Nine tiers, nine metal shields, one live flame each. The flame never goes out, and it burns bigger and brighter as you climb.</p>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px">
+<sc-for list="{{items}}" as="item" hint-placeholder-count="9">
+<div style="box-sizing:border-box;background:#14122B;border:1px solid #2A2650;border-radius:28px;padding:26px 24px 28px;display:flex;flex-direction:column;align-items:center;gap:6px;overflow:hidden;position:relative">
+<div style="position:absolute;left:0;right:0;top:0;height:300px;background:radial-gradient(60% 70% at 50% 45%, {{item.c1}}30, transparent 70%);pointer-events:none"></div>
+<div class="stage" style="position:relative">
+<svg class="emb" style="animation-delay:{{item.d}}s" width="236" height="283" viewBox="0 0 200 240" role="img" aria-label="{{item.name}} rank emblem">
+<defs>
+<radialGradient id="au-{{item.id}}" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="{{item.c1}}" stop-opacity="0.55"></stop><stop offset="100%" stop-color="{{item.c1}}" stop-opacity="0"></stop></radialGradient>
+<radialGradient id="fo-{{item.id}}" cx="50%" cy="90%" r="85%"><stop offset="0%" stop-color="{{item.c2}}"></stop><stop offset="45%" stop-color="{{item.c1}}"></stop><stop offset="100%" stop-color="{{item.c3}}"></stop></radialGradient>
+<linearGradient id="fm-{{item.id}}" x1="0" y1="1" x2="0" y2="0"><stop offset="0%" stop-color="{{item.c1}}"></stop><stop offset="60%" stop-color="{{item.c2}}"></stop><stop offset="100%" stop-color="#FFFFFF"></stop></linearGradient>
+<linearGradient id="rim-{{item.id}}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="{{item.c2}}"></stop><stop offset="35%" stop-color="{{item.c1}}"></stop><stop offset="70%" stop-color="{{item.c3}}"></stop><stop offset="100%" stop-color="{{item.c1}}"></stop></linearGradient>
+<linearGradient id="bd-{{item.id}}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3A3478"></stop><stop offset="100%" stop-color="#0E0C22"></stop></linearGradient>
+<radialGradient id="ti-{{item.id}}" cx="50%" cy="100%" r="80%"><stop offset="0%" stop-color="{{item.c1}}" stop-opacity="0.38"></stop><stop offset="100%" stop-color="{{item.c1}}" stop-opacity="0"></stop></radialGradient>
+<radialGradient id="gs-{{item.id}}" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#000000" stop-opacity="0.55"></stop><stop offset="100%" stop-color="#000000" stop-opacity="0"></stop></radialGradient>
+<linearGradient id="sh-{{item.id}}" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"></stop><stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.55"></stop><stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"></stop></linearGradient>
+<clipPath id="cs-{{item.id}}"><path d="M100 106 L152 120 V170 C152 200 128 218 100 230 C72 218 48 200 48 170 V120 Z"></path></clipPath>
+<clipPath id="cg-{{item.id}}"><path d="M100 130 L120 150 L100 172 L80 150 Z"></path></clipPath>
+</defs>
+<ellipse cx="100" cy="233" rx="62" ry="9" fill="url(#gs-{{item.id}})"></ellipse>
+<sc-if value="{{item.halo}}" hint-placeholder-val="{{ false }}">
+<circle class="halo" cx="100" cy="124" r="97" fill="none" stroke="{{item.c2}}" stroke-width="1.6" stroke-dasharray="2 9" stroke-linecap="round" opacity="0.8"></circle>
+</sc-if>
+<g transform="translate(100 130) scale({{item.s}}) translate(-100 -130)">
+<circle class="aura" cx="100" cy="84" r="86" fill="url(#au-{{item.id}})"></circle>
+<sc-if value="{{item.side}}" hint-placeholder-val="{{ true }}">
+<g><path class="fl fl3" d="M52 72 C60 88 70 94 66 112 C64 122 58 128 52 128 C44 128 40 122 40 114 C38 98 48 90 52 72 Z" fill="url(#fo-{{item.id}})" opacity="0.92"></path></g>
+<g transform="translate(200 0) scale(-1 1)"><path class="fl fl3" style="animation-delay:-.3s" d="M52 72 C60 88 70 94 66 112 C64 122 58 128 52 128 C44 128 40 122 40 114 C38 98 48 90 52 72 Z" fill="url(#fo-{{item.id}})" opacity="0.92"></path></g>
+</sc-if>
+<path class="fl" d="M100 10 C120 44 154 58 146 104 C142 124 122 134 100 134 C78 134 58 124 54 104 C46 58 80 44 100 10 Z" fill="url(#fo-{{item.id}})"></path>
+<path class="fl fl2" d="M100 46 C113 67 130 76 126 102 C124 117 113 124 100 124 C87 124 76 117 74 102 C70 76 87 67 100 46 Z" fill="url(#fm-{{item.id}})"></path>
+<path class="fl fl3" d="M100 76 C107 89 116 94 114 108 C113 115 107 120 100 120 C93 120 87 115 86 108 C84 94 93 89 100 76 Z" fill="#FFFFFF" opacity="0.92"></path>
+<circle class="em e1" cx="76" cy="84" r="2.2" fill="{{item.c2}}"></circle>
+<circle class="em e2" cx="124" cy="78" r="1.8" fill="{{item.c1}}"></circle>
+<circle class="em e3" cx="98" cy="62" r="2" fill="#FFFFFF"></circle>
+<circle class="em e4" cx="64" cy="100" r="1.6" fill="{{item.c1}}"></circle>
+<circle class="em e5" cx="136" cy="96" r="2.2" fill="{{item.c2}}"></circle>
+<circle class="em e6" cx="108" cy="50" r="1.5" fill="#FFFFFF"></circle>
+</g>
+<path d="M100 110 L156 125 V172 C156 204 131 222 100 235 C69 222 44 204 44 172 V125 Z" fill="#000000" opacity="0.45" transform="translate(0 3)"></path>
+<path d="M100 106 L152 120 V170 C152 200 128 218 100 230 C72 218 48 200 48 170 V120 Z" fill="url(#rim-{{item.id}})" stroke="{{item.c3}}" stroke-width="1.2" stroke-linejoin="round"></path>
+<path d="M100 116 L142 128 V169 C142 193 122 208 100 218 C78 208 58 193 58 169 V128 Z" fill="url(#bd-{{item.id}})"></path>
+<path d="M100 116 L142 128 V169 C142 193 122 208 100 218 C78 208 58 193 58 169 V128 Z" fill="url(#ti-{{item.id}})"></path>
+<path d="M100 116 L58 128 V169 C58 193 78 208 100 218 Z" fill="#000000" opacity="0.28"></path>
+<path d="M100 116 L142 128 V169 C142 193 122 208 100 218 Z" fill="#FFFFFF" opacity="0.07"></path>
+<path d="M100 116 L142 128 V169 C142 193 122 208 100 218 C78 208 58 193 58 169 V128 Z" fill="none" stroke="#000000" stroke-opacity="0.5" stroke-width="2.2"></path>
+<path d="M100 109 L148 122" fill="none" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="1.6" stroke-linecap="round"></path>
+<path d="M100 109 L52 122 V169" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"></path>
+<g clip-path="url(#cs-{{item.id}})"><g transform="skewX(-20)"><rect class="sw" x="20" y="100" width="26" height="140" fill="url(#sh-{{item.id}})"></rect></g></g>
+<sc-if value="{{item.ch1}}" hint-placeholder-val="{{ true }}"><path d="M84 184 L100 192 L116 184" fill="none" stroke="{{item.c2}}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"></path></sc-if>
+<sc-if value="{{item.ch2}}" hint-placeholder-val="{{ true }}"><path d="M88 192 L100 198 L112 192" fill="none" stroke="{{item.c1}}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path></sc-if>
+<sc-if value="{{item.ch3}}" hint-placeholder-val="{{ true }}"><path d="M92 199 L100 203 L108 199" fill="none" stroke="{{item.c1}}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></sc-if>
+<g class="gem">
+<path d="M100 130 L120 150 L100 172 L80 150 Z" fill="{{item.c3}}"></path>
+<path d="M100 130 L80 150 L100 150 Z" fill="{{item.c2}}"></path>
+<path d="M100 130 L120 150 L100 150 Z" fill="{{item.c1}}"></path>
+<path d="M80 150 L100 172 L100 150 Z" fill="{{item.c1}}" opacity="0.85"></path>
+<path d="M120 150 L100 172 L100 150 Z" fill="{{item.c3}}"></path>
+<path d="M120 150 L100 172 L100 150 Z" fill="#000000" opacity="0.2"></path>
+<g clip-path="url(#cg-{{item.id}})"><g transform="skewX(-20)"><rect class="sw sw2" x="70" y="126" width="12" height="50" fill="url(#sh-{{item.id}})"></rect></g></g>
+<path d="M100 130 L120 150 L100 172 L80 150 Z" fill="none" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="1" stroke-linejoin="round"></path>
+</g>
+<path class="tw" d="M88 138 L89.6 142.4 L94 144 L89.6 145.6 L88 150 L86.4 145.6 L82 144 L86.4 142.4 Z" fill="#FFFFFF"></path>
+</svg>
+</div>
+<div style="position:relative;font-size:12px;font-weight:500;letter-spacing:2px;text-transform:uppercase;color:{{item.c1}};margin-top:2px">{{item.tier}}</div>
+<div style="position:relative;font-family:'Space Grotesk',system-ui,sans-serif;font-weight:700;font-size:30px;letter-spacing:-0.5px">{{item.name}}</div>
+<div style="position:relative;font-size:16px;line-height:1.4;color:#B4B0D6;text-align:center;max-width:290px">{{item.note}}</div>
+<div style="position:relative;margin-top:8px;font-size:14px;font-weight:500;letter-spacing:1px;text-transform:uppercase;color:{{item.c1}}">{{item.divs}}</div>
+</div>
+</sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":1840}}'>
+class Component extends DCLogic {
+renderVals() {
+return { items: [
+{ id: 'br', tier: 'Tier 1', name: 'Bronze', note: 'First spark. Every rep counts from here.', divs: 'III · II · I', c1: '#E8863F', c2: '#FFD2A1', c3: '#8A3D12', s: 0.78, side: false, halo: false, ch1: true, ch2: false, ch3: false, d: 0 },
+{ id: 'sv', tier: 'Tier 2', name: 'Silver', note: 'A steady blue-white flame.', divs: 'III · II · I', c1: '#9DB8D1', c2: '#F1F7FC', c3: '#5E7A94', s: 0.84, side: false, halo: false, ch1: true, ch2: false, ch3: false, d: -1.2 },
+{ id: 'gd', tier: 'Tier 3', name: 'Gold', note: 'The flame turns golden and tall.', divs: 'III · II · I', c1: '#FFC83D', c2: '#FFF1B8', c3: '#B87700', s: 0.9, side: false, halo: false, ch1: true, ch2: true, ch3: false, d: -2.4 },
+{ id: 'pl', tier: 'Tier 4', name: 'Platinum', note: 'Cool teal fire. Clean form, every rep.', divs: 'III · II · I', c1: '#3DD6C4', c2: '#D2FFF9', c3: '#138C7F', s: 0.95, side: false, halo: false, ch1: true, ch2: true, ch3: false, d: -3.6 },
+{ id: 'dm', tier: 'Tier 5', name: 'Diamond', note: 'Electric blue. Side flames light up.', divs: 'III · II · I', c1: '#4FB5FF', c2: '#DDF1FF', c3: '#1C6FD1', s: 1.0, side: true, halo: false, ch1: true, ch2: true, ch3: false, d: -4.8 },
+{ id: 'ms', tier: 'Tier 6', name: 'Master', note: 'Deep purple fire for the disciplined.', divs: 'III · II · I', c1: '#A66BFF', c2: '#EBDDFF', c3: '#5B2BC4', s: 1.03, side: true, halo: false, ch1: true, ch2: true, ch3: true, d: -6 },
+{ id: 'gm', tier: 'Tier 7', name: 'Grandmaster', note: 'Magenta flame. Few get this far.', divs: 'III · II · I', c1: '#FF59D6', c2: '#FFE0F7', c3: '#B3178F', s: 1.06, side: true, halo: false, ch1: true, ch2: true, ch3: true, d: -1.8 },
+{ id: 'lg', tier: 'Tier 8', name: 'Legend', note: 'Crimson fire with a white-hot core.', divs: 'III · II · I', c1: '#FF4D4D', c2: '#FFE3D1', c3: '#A81616', s: 1.09, side: true, halo: true, ch1: true, ch2: true, ch3: true, d: -3 },
+{ id: 'ap', tier: 'Tier 9', name: 'Apex', note: 'The top of the leaderboard. White-gold fire.', divs: 'Top 100 only', c1: '#FFD36B', c2: '#FFFFFF', c3: '#C98A00', s: 1.12, side: true, halo: true, ch1: true, ch2: true, ch3: true, d: -4.2 }
+] };
+}
+}
+</script>
+</body>
+</html>
