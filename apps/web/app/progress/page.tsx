@@ -6,6 +6,7 @@ import { addDays, addMonths, badges, monthGrid, overallRank, perWeek, rankFromXp
 import { loadBattleXp, loadSocial } from '@pr/data';
 import { useState } from 'react';
 import { BarChart } from '../../components/BarChart';
+import { EmblemTile } from '../../components/RankEmblem';
 import { Shell } from '../../components/Shell';
 import { Empty, ErrorBox, Skeleton } from '../../components/States';
 import { db } from '../../lib/db';
@@ -123,9 +124,12 @@ function Progress() {
           {social.error && <ErrorBox message={social.error} retry={social.reload} />}
           {!rank ? (!social.error && <Skeleton h={60} />) : (
             <div className="stack" style={{ gap: 6 }}>
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <strong>{rank.label}</strong>
-                <span className="muted small">{next ? `${(next.xp - rank.xp).toLocaleString()} XP to ${next.label}` : 'Top rank'}</span>
+              <div className="row" style={{ gap: 'var(--s-md)', flexWrap: 'nowrap' }}>
+                <EmblemTile tier={rank.tier} size={88} />
+                <div className="stack" style={{ gap: 2, minWidth: 0 }}>
+                  <strong style={{ fontSize: 22 }}>{rank.label}</strong>
+                  <span className="muted small">{next ? `${(next.xp - rank.xp).toLocaleString()} XP to ${next.label}` : 'Top rank'}</span>
+                </div>
               </div>
               <div className="bar" role="progressbar" aria-label={`Progress to ${next?.label ?? 'top rank'}`} aria-valuenow={toNext} aria-valuemin={0} aria-valuemax={100}>
                 <span style={{ width: `${toNext}%`, background: 'var(--grad)' }} />

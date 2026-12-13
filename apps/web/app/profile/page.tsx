@@ -1,7 +1,8 @@
 'use client';
 // Profile and settings: who you are, grouped settings, legal pages, sign out and delete account.
 // Every row opens a working form; saves count only when the server confirms them.
-import { GOAL_LABELS, isPlaceholderEmail, SUPPORT_EMAIL, type Goal } from '@pr/core';
+import { GOAL_LABELS, isPlaceholderEmail, overallRank, SUPPORT_EMAIL, type Goal } from '@pr/core';
+import { loadSocial } from '@pr/data';
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { DeleteSheet } from '../../components/profile/DeleteSheet';
@@ -9,8 +10,11 @@ import { DetailsSheet } from '../../components/profile/DetailsSheet';
 import { FeedbackSheet } from '../../components/profile/FeedbackSheet';
 import { GoalsSheet } from '../../components/profile/GoalsSheet';
 import { PrefsSheet } from '../../components/profile/PrefsSheet';
+import { RankSummary } from '../../components/RankSummary';
 import { Shell } from '../../components/Shell';
+import { ErrorBox, Skeleton } from '../../components/States';
 import { db, friendly } from '../../lib/db';
+import { useLoad } from '../../lib/hooks';
 import { useMe } from '../../lib/session';
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
@@ -50,6 +54,8 @@ function Profile() {
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const placeholder = isPlaceholderEmail(SUPPORT_EMAIL);
+  const social = useLoad(`social:${profile.id}`, () => loadSocial(db()!, profile.id));
+  const rank = social.data ? overallRank(Object.values(social.data.xp[profile.id] ?? {})) : null;
 
   const goalsSub = [profile.goal && (GOAL_LABELS[profile.goal as Goal] ?? cap(profile.goal)), profile.level && cap(profile.level), profile.weight_kg && `${profile.weight_kg} kg`, profile.height_cm && `${profile.height_cm} cm`]
     .filter(Boolean).join(' · ') || 'Goal, level, pace and body stats';
@@ -71,6 +77,10 @@ function Profile() {
           <span className="muted small" style={{ overflowWrap: 'anywhere' }}>{session.user.email}</span>
         </div>
       </div>
+
+      <section className="card" aria-label="Your rank">
+        {rank ? <RankSummary rank={rank} /> : social.error ? <ErrorBox message={social.error} retry={social.reload} /> : <Skeleton h={72} label="Loading rank" />}
+      </section>
 
       {toast && <p className={toast.ok ? 'banner' : 'banner err'} role={toast.ok ? 'status' : 'alert'} style={{ margin: 0 }}>{toast.text}</p>}
 
