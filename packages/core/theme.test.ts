@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { color, contrast, surface } from './theme.ts';
+import { color, contrast, surface, surfaceRaised } from './theme.ts';
 
 test('contrast maths matches WCAG reference values', () => {
   assert.equal(Math.round(contrast('#000000', '#FFFFFF') * 10) / 10, 21);
@@ -8,7 +8,7 @@ test('contrast maths matches WCAG reference values', () => {
 });
 
 test('every text color is readable (WCAG AA 4.5:1) on the page and on cards', () => {
-  for (const bg of [color.bg, surface]) {
+  for (const bg of [color.bg, surface, surfaceRaised]) {
     for (const [name, fg] of Object.entries({ text: color.text, muted: color.muted, accent: color.accent, mint: color.mint, red: color.red, blue: color.blue })) {
       assert.ok(contrast(fg, bg) >= 4.5, `${name} on ${bg}: ${contrast(fg, bg).toFixed(2)}`);
     }

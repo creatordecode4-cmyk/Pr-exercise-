@@ -47,14 +47,14 @@ function Dashboard() {
         <Tile label="Form" loading={journey.loading && !j} value={j ? (j.formPct === null ? '—' : `${j.formPct}%`) : undefined} sub={j?.formPct === null ? 'No sets yet' : 'Average of your valid reps'} />
         <Tile label="Calories left" loading={(meals.loading && !meals.data) || (journey.loading && !j)} error={meals.error}
           value={left === null ? (j && !j.targets ? '—' : undefined) : `≈ ${Math.abs(Math.round(left / 10) * 10).toLocaleString()}${left < 0 ? ' over' : ''}`}
-          sub={j && !j.targets ? 'Add your body stats on the phone' : 'Estimate, not exact'} />
+          sub={j && !j.targets ? 'Add your weight, height and age' : 'Estimate, not exact'} />
       </section>
 
       <div className="grid two" style={{ marginBottom: 16 }}>
         <section className="card" aria-labelledby="vol">
           <h2 id="vol" style={{ marginBottom: 12 }}>Weekly volume</h2>
           {!j ? <Skeleton h={220} /> : week.every((v) => v === 0)
-            ? <Empty title="No reps this week yet">Sets you finish on the phone show up here.</Empty>
+            ? <Empty title="No reps this week yet">Sets you finish in the phone app show up here.</Empty>
             : <BarChart title="Valid reps per day, this week" labels={DAYS} values={week} unit="valid reps" />}
         </section>
 

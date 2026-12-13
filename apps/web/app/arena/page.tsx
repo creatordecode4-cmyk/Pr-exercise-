@@ -1,6 +1,6 @@
 'use client';
-// Battle Arena on desktop = REPLAY of judged battles from rep events. No webcam and no video:
-// live refereeing (and ranked reps) happen only on the phone, and video never leaves the phone.
+// Battle Arena on the web = REPLAY of judged battles from rep events. No camera and no video here:
+// live battles and the camera referee run in the phone app, and video never leaves that phone.
 import { useEffect, useRef, useState } from 'react';
 import { battleState, opponentOf, replayAt, stateText, type BattleRow, type ReplayRep } from '@pr/core';
 import { exerciseName, loadReplay, loadSocial, name } from '@pr/data';
@@ -26,15 +26,15 @@ function Arena() {
     <>
       <div className="head">
         <h1>Battle <em className="serif">Arena</em></h1>
-        <span className="muted">Replays from rep data. Battles are played live on the phone.</span>
+        <span className="muted">Results and replays of your battles.</span>
       </div>
       <p className="banner" role="note">
-        Desktop shows results and replays only. There is no live webcam referee here: ranked reps are counted by the phone camera,
-        and video never leaves the phone, so these panels are drawn from the referee’s rep log, not from footage.
+        Live battles and the camera referee run in the PR Exercise phone app. Here you can see results and replays.
+        Replays are drawn from the referee’s rep log: video never leaves the phone that recorded it.
       </p>
       {social.error && <ErrorBox message={social.error} retry={social.reload} />}
       {!s ? (!social.error && <Skeleton h={320} label="Loading battles" />) : !judged.length
-        ? <div className="card"><Empty title="No finished battles yet">{open ? `${open} battle${open === 1 ? ' is' : 's are'} still open. Play them on the phone; replays show up here once judged.` : 'Challenge a friend in the phone app.'}</Empty></div>
+        ? <div className="card"><Empty title="No finished battles yet">{open ? `${open} battle${open === 1 ? ' is' : 's are'} still open. Play them in the phone app; replays show up here once judged.` : 'Challenge a friend in the phone app.'}</Empty></div>
         : (
           <>
             <div className="row" role="group" aria-label="Choose a battle" style={{ marginBottom: 16 }}>

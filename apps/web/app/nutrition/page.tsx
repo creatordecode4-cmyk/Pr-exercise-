@@ -41,7 +41,7 @@ function Nutrition() {
         <section className="card" aria-labelledby="today">
           <h2 id="today" style={{ marginBottom: 12 }}>Today</h2>
           {!eaten || !journey.data ? <Skeleton h={180} /> : !t
-            ? <Empty title="No daily target yet">Add your weight, height and age in the phone app to get one.</Empty>
+            ? <Empty title="No daily target yet">Add your weight, height and age to get one.</Empty>
             : (
               <div className="row" style={{ gap: 24 }}>
                 <div style={{ position: 'relative' }}>
@@ -71,7 +71,7 @@ function Nutrition() {
         <section className="card" aria-labelledby="week">
           <h2 id="week" style={{ marginBottom: 12 }}>Last 7 days</h2>
           {!meals.data || !today ? <Skeleton h={220} /> : perDay.every((k) => k === 0)
-            ? <Empty title="No meals logged this week">Log meals on the phone (scan or search) and they show up here.</Empty>
+            ? <Empty title="No meals logged this week">Log meals in the phone app (scan or search) and they show up here.</Empty>
             : <BarChart title="Calories eaten per day (estimates)" unit="kcal"
                 labels={days.map((d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short' }))} values={perDay}
                 target={t ? { value: t.kcal, label: `Target ${t.kcal.toLocaleString()}` } : undefined} />}
