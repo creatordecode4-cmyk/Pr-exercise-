@@ -39,6 +39,25 @@ export function movingAverage(n: number) {
   };
 }
 
+/**
+ * One-euro filter (Casiez et al. 2012): smooths hard when the value is still, follows fast when it moves.
+ * Time-based, so dropped frames don't change how much it smooths. `t` in ms. A gap longer than `resetMs` restarts it,
+ * so a value coming back after a dropout isn't dragged toward the old one.
+ */
+export function oneEuro({ minCutoff = 1.2, beta = 0.03, dCutoff = 1, resetMs = 400 } = {}) {
+  let x: number | null = null, dx = 0, last = 0;
+  const alpha = (cutoff: number, dt: number) => { const r = 2 * Math.PI * cutoff * dt; return r / (r + 1); };
+  return (v: number, t: number): number => {
+    const dt = (t - last) / 1000;
+    if (x === null || dt <= 0 || t - last > resetMs) { x = v; dx = 0; last = t; return v; }
+    last = t;
+    const d = (v - x) / dt;
+    dx += alpha(dCutoff, dt) * (d - dx);
+    x += alpha(minCutoff + beta * Math.abs(dx), dt) * (v - x);
+    return x;
+  };
+}
+
 const SIDE_PARTS = ['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'] as const;
 
 /** 2D view of a frame: z is dropped on purpose (see Landmark in types.ts). */
@@ -50,7 +69,23 @@ export function poseView(frame: Frame): PoseView {
   // Pick the side the camera sees best (sum of visibility over the side's joints).
   const score = (s: 'left' | 'right') => SIDE_PARTS.reduce((sum, p) => sum + (frame.j[`${s}_${p}`]?.[3] ?? 0), 0);
   const best = score('left') >= score('right') ? 'left' : 'right';
-  return { get, side: (part: SidePart) => get(`${best}_${part}`) };
+  return { get, side: (part: SidePart) => get(`${best}_${part}`), vis: (j: Joint) => frame.j[j]?.[3] ?? 0 };
+}
+
+/**
+ * The given chain of parts (e.g. shoulder, elbow, wrist) on the side where ALL of them are seen best this frame
+ * (highest lowest-visibility). Arms are judged on their own: the body side the camera sees best can still have
+ * its arm hidden behind the chest at the bottom of a push-up, while the other arm is clear.
+ */
+export function bestChain(p: PoseView, parts: readonly SidePart[]): { side: 'left' | 'right'; pts: Vec[] } | null {
+  let best: { side: 'left' | 'right'; pts: Vec[]; v: number } | null = null;
+  for (const side of ['left', 'right'] as const) {
+    const pts = parts.map((part) => p.get(`${side}_${part}`));
+    if (pts.some((x) => x === null)) continue;
+    const v = Math.min(...parts.map((part) => p.vis(`${side}_${part}`)));
+    if (!best || v > best.v) best = { side, pts: pts as Vec[], v };
+  }
+  return best && { side: best.side, pts: best.pts };
 }
 
 /**

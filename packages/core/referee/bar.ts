@@ -51,10 +51,11 @@ export function createRepBar(ex: Exercise) {
   if (ex.kind !== 'reps') return { scale: null, push: (_f: Frame): BarReading | null => null };
   const scale = barScale(ex);
   const smooth = movingAverage(BAR_SMOOTHING);
+  const measure = ex.primary.track?.() ?? ex.primary.measure; // same bridging of hidden joints as the counter
   return {
     scale,
     push(frame: Frame): BarReading | null {
-      const a = ex.primary.measure(poseView(frame));
+      const a = measure(poseView(frame));
       if (a === null || !Number.isFinite(a)) return null;
       const v = toPercent(smooth(a), scale.low, scale.high);
       return Number.isNaN(v) ? null : { value: v, tick: scale.tick };

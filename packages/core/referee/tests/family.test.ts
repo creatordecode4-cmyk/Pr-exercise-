@@ -32,7 +32,7 @@ test('wide push-up uses push-up rules: clean set counts, half reps do not', () =
   const half = judgeSet(widePushup, pushupSet([{ bottom: 80 }, { bottom: 125 }, { bottom: 80 }], 5));
   assert.equal(half.length, 3);
   assert.equal(valid(half), 2);
-  assert.match(half[1].reason!, /Go lower/);
+  assert.match(half[1].reason!, /Not deep enough/);
 });
 
 test('incline and decline (body tilted ~25°): clean reps count, sagging hips are still caught', () => {

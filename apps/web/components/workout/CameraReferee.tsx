@@ -3,24 +3,30 @@
 // the first time). This device's own camera only. Frames go to the pose model in this tab and nowhere else;
 // only rep results (count, valid, reason, form score, angles) are uploaded, and only for sets that can be saved.
 // Counting and form rules are the shared referee (packages/core/referee), the same code as the phone app.
+// Flow: setup guide (where to put the phone) -> Start -> live checklist until every check passes -> 3-2-1 -> counting.
+// Every rep that doesn't count says why on screen until the next rep.
 import { canSaveCameraSet, parseManualAmount, referee, UNDER_18_NOTE, type CatalogExercise } from '@pr/core';
 import { saveCameraSet, startCameraSet } from '@pr/data';
 import { useEffect, useRef, useState } from 'react';
 import { db, friendly } from '../../lib/db';
-import { drawSkeleton } from '../../lib/pose/draw';
 import { detect, loadPose, type Pose } from '../../lib/pose/landmarker';
+import { bodyLength, createStick, fitProject, updateStick, type Pt } from '../../lib/pose/stick';
+import { drawStick } from '../../lib/pose/stickDraw';
 import { cameraError } from '../../lib/pose/names';
 import { createAudio, type Audio } from '../../lib/referee/audio';
 import {
-  addPending, loadAudioPrefs, loadBarSide, removePending, repCue, repHeadline, repSubline, saveAudioPrefs, saveBarSide, shortCue,
+  addPending, countdownLeft, loadAudioPrefs, loadBarSide, removePending, repCue, repHeadline, repLine, repSubline, saveAudioPrefs, saveBarSide, shortCue,
   type AudioPrefs, type BarSide, type PendingSet,
 } from '../../lib/referee/feedback';
 import { enterFullscreen, exitFullscreen } from '../../lib/referee/fullscreen';
+import { RotateHint, SetupGuide, usePortrait } from './SetupGuide';
 
-type Stage = 'idle' | 'starting' | 'live' | 'done' | 'error';
+/** idle -> starting (camera + model) -> setup (live checklist, then 3-2-1) -> live (counting) -> done. */
+type Stage = 'idle' | 'starting' | 'setup' | 'live' | 'done' | 'error';
 type Save = { state: 'saving' } | { state: 'saved'; xp: number | null; capped: boolean } | { state: 'failed'; error: string } | { state: 'practice'; why: string };
-/** How long a per-rep message ("Go lower…") stays up after the rep. */
-const REP_HINT_MS = 2500;
+/** Setup checks look at this much recent camera time (plus a little slack for frame timing). */
+const SETUP_BUFFER_MS = referee.SETUP.WINDOW_MS * 1.2;
+const orientationApi = () => (typeof screen !== 'undefined' ? screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> } : undefined);
 const LEVEL_TEXT: Record<referee.FormLevel, string> = { good: 'Good form', warn: 'Check form', bad: 'Fix form' };
 
 export function practiceReason(ex: CatalogExercise): string | null {
@@ -35,6 +41,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
   const canvas = useRef<HTMLCanvasElement>(null);
   const barFill = useRef<HTMLDivElement>(null);
   const barBox = useRef<HTMLDivElement>(null);
+  const avatarCanvas = useRef<HTMLCanvasElement>(null);
   const run = useRef<{ stream: MediaStream; pose: Pose | null; stop: boolean; wake: WakeLockSentinel | null } | null>(null);
   const finishRef = useRef<() => void>(() => {});
   // Shell renders this only on the client, after sign-in, so localStorage is there on the first render.
@@ -56,13 +63,23 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
   const [note, setNote] = useState<string | null>(null);
   const [live, setLive] = useState<referee.Live | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  const [checks, setChecks] = useState<referee.SetupCheck[] | null>(null);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [repResult, setRepResult] = useState<{ text: string; valid: boolean } | null>(null);
+  const [avatar, setAvatar] = useState(false);
+  const avatarRef = useRef(avatar);
+  // Hidden debug view (live angles): add ?debug=1 to the address, or triple-tap the rep count.
+  const [debug, setDebug] = useState(() => new URLSearchParams(location.search).has('debug'));
+  const [fps, setFps] = useState(0);
+  const portrait = usePortrait();
+  const guide = referee.setupGuide(rule);
   const [summary, setSummary] = useState<ReturnType<typeof referee.summarize> | null>(null);
   const [save, setSave] = useState<Save | null>(null);
   const pending = useRef<PendingSet | null>(null);
   const practice = practiceReason(ex);
   const hold = rule.kind === 'hold';
   const mirrored = facing === 'user';
-  const fullScreen = stage === 'live' || stage === 'starting';
+  const fullScreen = stage === 'live' || stage === 'starting' || stage === 'setup';
   const targetCheck = targetRaw.trim() === '' ? null : parseManualAmount(targetRaw, hold ? 'time' : 'reps');
   const targetError = targetCheck && !targetCheck.ok ? targetCheck.error : null;
 
@@ -84,6 +101,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
   };
 
   const stop = (finished: boolean, session?: ReturnType<typeof referee.createSession>, sessionId?: string | null) => {
+    // (sessionId: null = practice set, nothing to save)
     const r = run.current;
     if (!r) return;
     r.stop = true;
@@ -94,10 +112,10 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     audio.current?.close();
     if (video.current) video.current.srcObject = null;
     exitFullscreen();
-    setConfirmEnd(false);
+    orientationApi()?.unlock?.();
+    setConfirmEnd(false); setChecks(null); setCountdown(null);
     if (historyEntry.current) { historyEntry.current = false; history.back(); } // drop our entry; popstate then finds no run
-    const c = canvas.current; // no stale skeleton over "Camera is off"
-    c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+    for (const c of [canvas.current, avatarCanvas.current]) c?.getContext('2d')?.clearRect(0, 0, c.width, c.height); // no stale figure
     if (!finished || !session) return;
     const result = session.finish();
     setSummary(referee.summarize(result));
@@ -130,14 +148,17 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     if (targetError) return;
     const mine = ++attempt.current;
     setTarget(targetCheck?.ok ? targetCheck.value : null);
-    setNote(null); setSummary(null); setLive(null); setHint(null); setSave(null); setConfirmEnd(false); pending.current = null;
+    setNote(null); setSummary(null); setLive(null); setHint(null); setSave(null); setConfirmEnd(false); setRepResult(null); setChecks(null); setCountdown(null); pending.current = null;
     finishRef.current = cancel; // hidden tab / leaving the page before the set is live stops the camera, saves nothing
     audio.current = createAudio(() => prefsRef.current);
     audio.current.unlock(); // must happen inside the tap
     if (!window.isSecureContext) { setNote(cameraError(null, false)); setStage('error'); return; }
     if (!navigator.mediaDevices?.getUserMedia) { setNote(cameraError({ name: 'NoMediaDevices' }, true)); setStage('error'); return; }
     setStage('starting'); // the fixed full-screen view; real fullscreen on top where the browser allows it
-    void enterFullscreen(box.current); // inside the tap, before any await
+    void enterFullscreen(box.current).then((ok) => { // inside the tap, before any await
+      // Android browsers can turn the screen for us once in fullscreen; elsewhere the "rotate" hint stays.
+      if (ok && guide.orientation === 'landscape') orientationApi()?.lock?.('landscape').catch(() => {});
+    });
     let stream: MediaStream;
     try {
       // The browser asks for permission here, the first time. No microphone.
@@ -159,63 +180,128 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     }
     if (r.stop) { r.pose.landmarker.close(); return; }
 
-    // Server time starts here, so it starts right before the first rep (it caps reps at 0.8 s each).
-    let sessionId: string | null = null;
-    if (!practice) {
-      try { sessionId = await startCameraSet(db()!, ex.dbId!); } catch (e) {
-        if (r.stop) return;
-        stop(false); setNote(`Could not start the set on the server: ${friendly(e, navigator.onLine)}`); setStage('error'); return;
-      }
-      if (r.stop) return;
-    }
+    // Wake lock and Back handling start now: the checklist and countdown are part of the set screen.
     try { r.wake = await navigator.wakeLock?.request('screen') ?? null; } catch { /* screen may dim; not critical */ }
     if (r.stop) { void r.wake?.release().catch(() => {}); return; }
-    setNote(null); setStage('live');
+    setNote(null); setStage('setup');
     history.pushState({ prReferee: true }, ''); // same URL; Back now ends the set instead of leaving the page
     historyEntry.current = true;
+    finishRef.current = cancel; // nothing counted yet: leaving now just stops the camera
 
-    const session = referee.createSession(rule, v.videoWidth / v.videoHeight);
-    const bar = referee.createRepBar(rule);
-    let barLevel = '', barIdle: boolean | null = null;
+    const aspect = () => v.videoWidth / v.videoHeight;
     const ctx = canvas.current!.getContext('2d')!;
-    let lastRep: referee.RepEvent | null = null, lastRepAt = 0, lastUi = 0, lastT = 0, lastBanner: string | null = null;
+    const stick = createStick();
+    // Setup: recent frames for the checklist. Countdown starts when every check passes, and stops if one fails.
+    const recent: referee.Frame[] = [];
+    let mode: 'setup' | 'countdown' | 'live' = 'setup';
+    let cdStart = 0, lastTick = -1;
+    // The server set starts with the countdown (its clock caps reps at 0.8 s each); practice sets have none.
+    let server: { state: 'pending' | 'ok' | 'err'; id: string | null; err?: string } | null = practice ? { state: 'ok', id: null } : null;
+    const startServer = () => {
+      if (server) return;
+      const s = { state: 'pending' as 'pending' | 'ok' | 'err', id: null as string | null, err: undefined as string | undefined };
+      server = s;
+      startCameraSet(db()!, ex.dbId!).then((id) => { s.state = 'ok'; s.id = id; }, (e) => { s.state = 'err'; s.err = friendly(e, navigator.onLine); });
+    };
+    let session: ReturnType<typeof referee.createSession> | null = null;
+    let bar: ReturnType<typeof referee.createRepBar> | null = null;
+    let barLevel = '', barIdle: boolean | null = null;
+    let lastRep: referee.RepEvent | null = null, lastUi = 0, lastT = 0, lastBanner: string | null = null;
+    let frames = 0, fpsAt = 0;
+
+    const goLive = (sessionId: string | null) => {
+      mode = 'live';
+      session = referee.createSession(rule, aspect());
+      bar = referee.createRepBar(rule);
+      setChecks(null); setCountdown(null); setStage('live');
+      audio.current?.say('Go');
+      finishRef.current = () => stop(true, session!, sessionId);
+    };
+
+    const draw = (frame: referee.Frame | null, now: number, level: referee.FormLevel, bad: readonly string[]) => {
+      const c = canvas.current!;
+      const w = Math.round(c.clientWidth * devicePixelRatio), h = Math.round(c.clientHeight * devicePixelRatio);
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      ctx.clearRect(0, 0, w, h);
+      const pts = updateStick(stick, frame, now);
+      const mirror = facingRef.current === 'user';
+      const at = referee.coverProject(aspect(), w, h, mirror);
+      const unit = at(0, 1)[1] - at(0, 0)[1]; // px per referee unit (1 = image height)
+      drawStick(ctx, pts, at, level, bad, (bodyLength(pts) ?? 0.6) * unit);
+      const a = avatarCanvas.current;
+      if (a && avatarRef.current) {
+        const aw = Math.round(a.clientWidth * devicePixelRatio), ah = Math.round(a.clientHeight * devicePixelRatio);
+        if (a.width !== aw || a.height !== ah) { a.width = aw; a.height = ah; }
+        const actx = a.getContext('2d')!;
+        actx.clearRect(0, 0, aw, ah);
+        const fit = fitProject(pts, aw, ah, mirror);
+        if (fit) drawStick(actx, pts, fit.project as (x: number, y: number) => Pt, level, bad, (bodyLength(pts) ?? 0.6) * fit.scale);
+      }
+    };
+
     const loop = () => {
       if (r.stop) return;
       const now = performance.now();
       if (v.readyState >= 2 && now > lastT) {
         lastT = now;
+        frames++;
+        fpsAt ||= now;
         const frame = detect(r.pose!, v, now);
-        const state = frame ? session.push(frame) : session.live;
-        const c = canvas.current!;
-        const w = Math.round(c.clientWidth * devicePixelRatio), h = Math.round(c.clientHeight * devicePixelRatio);
-        if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-        drawSkeleton(ctx, frame, v.videoWidth / v.videoHeight, facingRef.current === 'user', state.badParts, state.level);
-        // Progress bar: two style writes per frame, no React render, no canvas work.
-        const reading = frame ? bar.push(frame) : null;
-        const fill = barFill.current, bb = barBox.current;
-        if (fill && bb) {
-          if (reading) fill.style.transform = `scaleY(${reading.value / 100})`;
-          if (barLevel !== state.level) { barLevel = state.level; fill.dataset.level = state.level; }
-          if (barIdle !== !reading) { barIdle = !reading; bb.classList.toggle('idle', barIdle); }
+
+        if (mode !== 'live') {
+          recent.push(frame ?? { t: now, j: {} });
+          while (recent.length && now - recent[0].t > SETUP_BUFFER_MS) recent.shift();
+          const cs = referee.checkSetup(rule, recent, { aspect: aspect(), phoneMotion: null });
+          const ok = referee.setupPassed(cs);
+          if (mode === 'setup' && ok) { mode = 'countdown'; cdStart = now; lastTick = -1; startServer(); }
+          else if (mode === 'countdown' && !ok) { mode = 'setup'; }
+          draw(frame, now, ok ? 'good' : 'warn', []);
+          let left: number | null = null;
+          if (mode === 'countdown') {
+            left = countdownLeft(cdStart, now);
+            if (left !== lastTick && left > 0) { lastTick = left; audio.current?.beep('ok'); }
+            if (left === 0) {
+              const sv = server;
+              if (sv?.state === 'err') { stop(false); setNote(`Could not start the set on the server: ${sv.err}`); setStage('error'); return; }
+              if (sv?.state === 'ok') goLive(sv.id);
+              // still pending: keep the countdown at "Go" until the server answers
+            }
+          }
+          if (now - lastUi > 100) { lastUi = now; setChecks(cs); setCountdown(mode === 'countdown' ? left : null); }
+        } else {
+          const s = session!;
+          const state = frame ? s.push(frame) : s.live;
+          draw(frame, now, state.level, state.badParts);
+          // Progress bar: two style writes per frame, no React render, no canvas work.
+          const reading = frame ? bar!.push(frame) : null;
+          const fill = barFill.current, bb = barBox.current;
+          if (fill && bb) {
+            if (reading) fill.style.transform = `scaleY(${reading.value / 100})`;
+            if (barLevel !== state.level) { barLevel = state.level; fill.dataset.level = state.level; }
+            if (barIdle !== !reading) { barIdle = !reading; bb.classList.toggle('idle', barIdle); }
+          }
+          const fresh = state.lastRep !== null && state.lastRep !== lastRep;
+          if (state.lastRep && fresh) {
+            lastRep = state.lastRep;
+            audio.current?.beep(lastRep.valid ? 'ok' : 'bad');
+            if (!hold || !lastRep.valid) audio.current?.say(repCue(lastRep)); // a plank says nothing every 2 s it's fine
+            setRepResult({ text: repLine(lastRep, hold), valid: lastRep.valid });
+          } else if (state.banner && state.banner !== lastBanner) {
+            audio.current?.say(shortCue(state.banner));
+          }
+          lastBanner = state.banner;
+          // React updates at most 10 times a second (the figure draws every frame); a new rep updates at once so the count matches its line
+          if (fresh || now - lastUi > 100) {
+            lastUi = now;
+            setLive(state);
+            setHint(state.banner);
+          }
         }
-        if (state.lastRep && state.lastRep !== lastRep) {
-          lastRep = state.lastRep; lastRepAt = now;
-          audio.current?.beep(lastRep.valid ? 'ok' : 'bad');
-          if (!hold || !lastRep.valid) audio.current?.say(repCue(lastRep)); // a plank says nothing every 2 s it's fine
-        } else if (state.banner && state.banner !== lastBanner) {
-          audio.current?.say(shortCue(state.banner));
-        }
-        lastBanner = state.banner;
-        if (now - lastUi > 100) { // React updates at most 10 times a second; the skeleton draws every frame
-          lastUi = now;
-          setLive(state);
-          setHint(state.banner ?? (lastRep?.reason && now - lastRepAt < REP_HINT_MS ? lastRep.reason : null));
-        }
+        if (now - fpsAt >= 1000) { setFps(Math.round((frames * 1000) / (now - fpsAt))); frames = 0; fpsAt = now; }
       }
       if ('requestVideoFrameCallback' in v) v.requestVideoFrameCallback(loop); else requestAnimationFrame(loop);
     };
     loop();
-    finishRef.current = () => stop(true, session, sessionId);
   };
 
   /** Cancel while the camera or model is still loading (nothing was counted yet). */
@@ -260,14 +346,17 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
   const secs = rule.kind === 'hold' ? rule.secondsPerRep : null;
   const scale = rule.kind === 'reps' ? referee.barScale(rule) : null;
 
+  const debugRows = { ...(live?.debug ?? {}), fps, ...(checks ? Object.fromEntries(checks.map((c) => [c.id, c.ok ? 'ok' : 'no'])) : {}) };
+  const toggleAvatar = () => { avatarRef.current = !avatarRef.current; setAvatar(avatarRef.current); };
+
   return (
     <section className="stack" aria-labelledby="cam-title" style={{ gap: 'var(--s-md)' }}>
       <h2 id="cam-title" style={{ margin: 0 }}>Camera referee</h2>
-      <p className="muted small" style={{ margin: 0 }}>{rule.camera} Put the phone on its side (landscape) so it sees you from the side.</p>
+      <SetupGuide rule={rule} />
       {practice && <p className="banner" style={{ margin: 0 }}>{practice}</p>}
       {minor && ex.difficulty === 'Hard' && <p className="banner" style={{ margin: 0 }}>{UNDER_18_NOTE}</p>}
 
-      {/* Idle: a small placeholder. Starting/live: the same element becomes the full-screen camera (.cam-full). */}
+      {/* Idle: a small placeholder. Starting/setup/live: the same element becomes the full-screen camera (.cam-full). */}
       <div ref={box} className={fullScreen ? 'cam cam-full' : 'cam'} data-bar={barSide}
         role={fullScreen ? 'dialog' : undefined} aria-modal={fullScreen || undefined} aria-label={fullScreen ? `${ex.name} camera referee` : undefined}>
         <video ref={video} playsInline muted aria-label="Your camera preview"
@@ -275,18 +364,45 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
         <canvas ref={canvas} aria-hidden="true" />
         {fullScreen && (
           <>
+            <canvas ref={avatarCanvas} className="cam-avatar" aria-hidden="true" hidden={!avatar} />
             <div className="cam-top">
               {stage === 'live' ? (
                 <span className={`form-light ${level}`} role="status" aria-label={`Form: ${LEVEL_TEXT[level]}`}>
                   <span className="dot" aria-hidden="true" />{LEVEL_TEXT[level]}
                 </span>
               ) : <span />}
-              <div className="cam-count" aria-live="polite" aria-atomic="true">
+              <div className="cam-count" aria-live="polite" aria-atomic="true" onClick={(e) => { if (e.detail === 3) setDebug((d) => !d); }}>
                 <strong>{repHeadline(valid, target, secs)}</strong>
-                <span>{repSubline(valid, live?.count ?? 0, hold)}</span>
+                <span>{stage === 'live' ? repSubline(valid, live?.count ?? 0, hold) : 'Counting starts after the checks'}</span>
               </div>
             </div>
-            {scale && (
+            {debug && (
+              <dl className="cam-debug" aria-label="Debug values">
+                {Object.entries(debugRows).map(([k, val]) => <div key={k}><dt>{k}</dt><dd>{String(val)}</dd></div>)}
+              </dl>
+            )}
+            {stage === 'setup' && (
+              <div className="cam-setup" role="group" aria-label="Position check">
+                {guide.orientation === 'landscape' && portrait && <RotateHint />}
+                {countdown !== null ? (
+                  <p className="cam-countdown" role="status" aria-live="assertive">{countdown > 0 ? countdown : 'Go'}</p>
+                ) : (
+                  <>
+                    <strong>Get into position</strong>
+                    <ul className="cam-checks" aria-live="polite">
+                      {(checks ?? []).map((c) => (
+                        <li key={c.id} className={c.ok ? 'ok' : undefined}>
+                          <span className="tick" aria-hidden="true">{c.ok ? '✓' : ''}</span>
+                          <span>{c.label}{c.ok ? '' : <><span className="sr-only">: not yet. </span><small>{c.fix}</small></>}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {!checks && <p style={{ margin: 0 }}>Looking for you…</p>}
+                  </>
+                )}
+              </div>
+            )}
+            {scale && stage === 'live' && (
               <div ref={barBox} className="rep-bar idle" role="img"
                 aria-label={`Rep depth bar: rises as you push up. The line marks the depth needed for the rep to count.`}>
                 <div ref={barFill} className="fill" data-level="good" />
@@ -296,9 +412,12 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
             <div className="cam-bottom">
               {stage === 'starting' && <p role="status" className="cam-hint">{note ?? 'Starting the camera…'}</p>}
               {stage === 'live' && (
-                <p role="status" className={hint || note ? 'cam-hint bad' : 'cam-hint'}>
-                  {note ?? hint ?? (live?.phase === 'waiting' ? (hold ? 'Get into position' : 'Get in the start position, arms straight') : 'Good form')}
-                </p>
+                <>
+                  {repResult && <p className={repResult.valid ? 'cam-rep ok' : 'cam-rep bad'} role="status">{repResult.text}</p>}
+                  <p role="status" className={hint || note ? 'cam-hint bad' : 'cam-hint'}>
+                    {note ?? hint ?? (live?.phase === 'waiting' ? (hold ? 'Get into position' : 'Get in the start position, arms straight') : 'Good form')}
+                  </p>
+                </>
               )}
               {confirmEnd ? (
                 <div className="cam-controls" role="group" aria-label="End this set?">
@@ -310,7 +429,8 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
                 <div className="cam-controls">
                   <button type="button" aria-pressed={prefs.sound} onClick={() => setPref({ sound: !prefs.sound })}>{prefs.sound ? 'Sound on' : 'Sound off'}</button>
                   <button type="button" aria-pressed={prefs.voice} onClick={() => setPref({ voice: !prefs.voice })}>{prefs.voice ? 'Voice on' : 'Voice off'}</button>
-                  <button type="button" onClick={switchCamera} disabled={switching || stage !== 'live'}
+                  <button type="button" aria-pressed={avatar} onClick={toggleAvatar}>Avatar</button>
+                  <button type="button" onClick={switchCamera} disabled={switching || stage === 'starting'}
                     aria-label={`Camera: ${facing === 'user' ? 'front' : 'back'}. Switch camera.`}>Flip</button>
                   <button type="button" className="primary finish" onClick={() => (stage === 'live' ? setConfirmEnd(true) : cancel())}>
                     {stage === 'live' ? 'Finish' : 'Cancel'}

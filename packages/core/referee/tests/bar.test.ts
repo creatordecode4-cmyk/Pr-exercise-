@@ -25,8 +25,8 @@ test('required depth: the depth fault on the primary angle, else the counter bot
 });
 
 test('push-up scale: 100 at lockout, tick where a rep starts to count', () => {
-  const s = barScale(pushup); // low = min(100, 100) - 20 = 80, high = 160
-  assert.deepEqual(s, { low: 80, high: 160, tick: 25 });
+  const s = barScale(pushup); // low = min(100, 100) - 20 = 80, high = 150
+  assert.deepEqual(s, { low: 80, high: 150, tick: 29 });
   assert.ok(s.tick > 0 && s.tick < 100);
 });
 

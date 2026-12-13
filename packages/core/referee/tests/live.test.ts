@@ -58,7 +58,16 @@ test('setup: facing the camera -> side check fails', () => {
 
 test('setup: dim (lower confidence) -> light fails, per-joint confidence still passes', () => {
   const dim = standing.map((f) => mapJoints(f, (l) => [l[0], l[1], l[2], l[3] * 0.75]));
-  assert.deepEqual(okIds(checkSetup(squat, dim, { aspect: ASPECT, phoneMotion: 0 })), ['body', 'side', 'confidence', 'steady']);
+  assert.deepEqual(okIds(checkSetup(squat, dim, { aspect: ASPECT, phoneMotion: 0 })), ['body', 'side', 'distance', 'confidence', 'steady']);
+});
+
+test('setup: standing far away (small in the picture) -> distance fails and says move closer', () => {
+  const far = standing.map((f) => mapJoints(f, (l) => [0.8 + (l[0] - 0.8) * 0.4, 0.5 + (l[1] - 0.5) * 0.4, l[2], l[3]]));
+  const checks = checkSetup(squat, far, { aspect: ASPECT, phoneMotion: 0 });
+  const d = checks.find((c) => c.id === 'distance')!;
+  assert.equal(d.ok, false);
+  assert.match(d.fix!, /Move closer/);
+  assert.equal(checks.find((c) => c.id === 'body')!.ok, true);
 });
 
 test('setup: one joint unclear -> confidence fails and names it', () => {

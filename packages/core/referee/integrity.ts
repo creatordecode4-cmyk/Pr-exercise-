@@ -32,7 +32,7 @@ export type IntegrityFlags = {
 export type IntegrityEvent = keyof Omit<IntegrityFlags, 'identical_timing'>;
 
 export const INTEGRITY_REASONS: Record<IntegrityEvent | 'identical_timing', string> = {
-  out_of_frame: 'Body left the frame: keep your whole body in view',
+  out_of_frame: 'Body out of frame: keep your whole body, head to feet, in view',
   low_confidence: 'Camera lost you: add light and keep your body clear',
   pose_jump: 'Tracking jumped: keep the phone still and nobody else in frame',
   identical_timing: 'Every rep took exactly the same time: set marked for review',

@@ -1,10 +1,16 @@
-import { movingAverage, poseView } from './geometry.ts';
+import { movingAverage, oneEuro, poseView } from './geometry.ts';
 import type { Fault, Frame, HoldExercise, Phase, RepEvent, RepExercise } from './types.ts';
 
 /** Frames averaged per measure. 5 frames = 250 ms at 20 fps: little lag, kills single-frame jitter. */
 export const SMOOTHING_WINDOW = 5;
 /** Each fault in the warning zone costs up to this much form score; a failed one costs exactly this. */
 const FAULT_PENALTY = 0.5;
+/**
+ * The server counts at most one rep per 0.8 s (finish_session, min_rep_seconds). A rep that ends sooner than this
+ * after the previous one (or after its own start) is flagged here too, so the screen says why it didn't count.
+ */
+export const MIN_REP_MS = 800;
+export const TOO_FAST = 'Too fast: take at least a second for each rep';
 
 const round = (v: number, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
 
@@ -56,7 +62,9 @@ function verdict(faults: readonly Fault[], values: (number | null)[], extraFailu
  */
 export function createRepCounter(ex: RepExercise) {
   const { top, start, bottom, hysteresis: H } = ex.primary;
-  const smoothPrimary = movingAverage(SMOOTHING_WINDOW);
+  const measure = ex.primary.track?.() ?? ex.primary.measure;
+  // One-euro instead of a moving average: steadier when still, less lag at the bottom of a fast rep.
+  const smoothPrimary = oneEuro();
   const smoothFaults = ex.faults.map(() => movingAverage(SMOOTHING_WINDOW));
 
   let phase: Phase = 'waiting';
@@ -65,6 +73,8 @@ export function createRepCounter(ex: RepExercise) {
   let high = -Infinity; // highest primary angle since turning up
   let stats: (number | null)[] = [];
   let skipped = 0;
+  let angleNow: number | null = null;
+  let lastEndT: number | null = null; // when the previous rep ended
 
   const begin = (a: number) => {
     low = a;
@@ -72,9 +82,15 @@ export function createRepCounter(ex: RepExercise) {
     stats = ex.faults.map(() => null);
   };
 
-  const finish = (lockedOut: boolean): RepEvent => {
+  const finish = (lockedOut: boolean, t: number): RepEvent => {
     repNo++;
-    const v = verdict(ex.faults, stats, lockedOut ? null : ex.primary.lockoutMessage);
+    // Same rule as the server: time since the previous rep ended. The first rep is timed by the server from the
+    // set's start, which is always earlier, so it is never too fast here.
+    const fast = lastEndT !== null && t - lastEndT < MIN_REP_MS;
+    lastEndT = t;
+    const judged = verdict(ex.faults, stats, lockedOut ? null : ex.primary.lockoutMessage);
+    // A form failure is the more useful reason; "too fast" only when that is the one thing wrong.
+    const v = fast && judged.valid ? { ...judged, valid: false, reason: TOO_FAST } : judged;
     const angles: Record<string, number> = {
       [`${ex.primary.name}_min`]: round(low),
       [`${ex.primary.name}_top`]: round(high),
@@ -91,17 +107,24 @@ export function createRepCounter(ex: RepExercise) {
     get count() { return repNo; },
     /** Frames ignored because key joints were not visible. */
     get skipped() { return skipped; },
+    /** Smoothed primary angle of the last frame where it could be read (debug view). */
+    get angle() { return angleNow; },
+    /** true when the last primary angle was worked out from other joints (e.g. a hidden elbow). */
+    get inferred() { return 'inferred' in measure ? (measure as { inferred: boolean }).inferred : false; },
 
     /** Feed one frame. Returns a judged rep when one completes, else null. */
     push(frame: Frame): RepEvent | null {
       const p = poseView(frame);
-      const raw = ex.primary.measure(p);
+      const raw = measure(p);
       if (raw === null || Number.isNaN(raw)) {
+        // Short dropouts just pause the state machine: the phase and the rep's lowest angle so far are kept.
         skipped++;
         return null;
       }
-      const a = smoothPrimary(raw);
+      const a = smoothPrimary(raw, frame.t);
+      angleNow = a;
       const values = ex.faults.map((f, i) => {
+        if (f.fromPrimary) return a;
         const v = f.measure(p);
         return v === null || Number.isNaN(v) ? null : smoothFaults[i](v);
       });
@@ -138,10 +161,10 @@ export function createRepCounter(ex: RepExercise) {
         case 'goingUp':
           if (a >= top) {
             phase = 'up';
-            return finish(true);
+            return finish(true, frame.t);
           }
           if (a < high - H) {
-            const rep = finish(false);
+            const rep = finish(false, frame.t);
             begin(a);
             phase = 'goingDown';
             return rep;

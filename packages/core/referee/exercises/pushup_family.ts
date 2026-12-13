@@ -57,7 +57,7 @@ export const pikePushup: RepExercise = {
   camera: 'Side view, phone on the floor about 2 m away, hands to feet in frame.',
   primary: { ...pushup.primary, top: 155, start: 140, bottom: 105 },
   faults: [
-    { ...pushup.faults[0], warn: 95, fail: 110, message: 'Go lower: bring your head toward the floor' },
+    { ...pushup.faults[0], warn: 95, fail: 110, message: 'Not deep enough: bring your head toward the floor' },
     {
       id: 'pike_hold', measure: bodyLine, stat: 'max', bad: 'above', warn: 125, fail: 145,
       message: 'Hips dropping: keep your hips high, like an upside-down V',

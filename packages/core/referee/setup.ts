@@ -17,14 +17,17 @@ export const SETUP = {
   PHONE_MOTION: 0.25,
   /** Without a motion sensor: hip drift over the window, image heights. */
   STILL_DRIFT: 0.03,
+  /** The body (key joints) must span at least this share of the image's width or height, else "move closer". */
+  MIN_EXTENT: 0.4,
 } as const;
 
-export type SetupCheckId = 'body' | 'side' | 'light' | 'confidence' | 'steady';
+export type SetupCheckId = 'body' | 'side' | 'distance' | 'light' | 'confidence' | 'steady';
 export type SetupCheck = { id: SetupCheckId; label: string; ok: boolean; fix: string | null };
 
 const LABELS: Record<SetupCheckId, string> = {
   body: 'Full body in frame',
   side: 'Side-on to the camera',
+  distance: 'Distance OK',
   light: 'Enough light',
   confidence: 'Body clearly seen',
   steady: 'Phone steady',
@@ -70,6 +73,15 @@ export function checkSetup(ex: Exercise, frames: readonly Frame[], { aspect, pho
     return r === null || r < FACING_LIMIT;
   });
 
+  // distance: the body big enough in the picture to judge angles (too close is caught by "body": it gets cut off)
+  const extent = (i: number) => {
+    const pts = reads[i].keys.map((k) => frames[i].j[k]).filter((l) => l !== undefined);
+    if (pts.length < 2) return 0;
+    const xs = pts.map((l) => l[0]), ys = pts.map((l) => l[1]);
+    return Math.max((Math.max(...xs) - Math.min(...xs)) / aspect, Math.max(...ys) - Math.min(...ys));
+  };
+  const distanceOk = share((i) => extent(i) >= SETUP.MIN_EXTENT);
+
   const confOk = share((i) => reads[i].min >= SETUP.MIN_CONFIDENCE);
   const worst = now.keys.find((k) => (last.j[k]?.[3] ?? 0) < SETUP.MIN_CONFIDENCE);
   const lightOk = share((i) => reads[i].mean >= SETUP.LIGHT_CONFIDENCE);
@@ -86,6 +98,7 @@ export function checkSetup(ex: Exercise, frames: readonly Frame[], { aspect, pho
   const result: Record<SetupCheckId, [boolean, string]> = {
     body: [bodyOk, bodyFix],
     side: [sideOk, 'Turn sideways: your side should face the phone'],
+    distance: [distanceOk, 'Move closer: about 2 m from the phone, your body filling most of the picture'],
     light: [lightOk, 'Add light: turn on a lamp or face a window (not with it behind you)'],
     confidence: [confOk, worst
       ? `Your ${jointWord(worst)} isn't clear: wear fitted clothes, clear the area around you`
