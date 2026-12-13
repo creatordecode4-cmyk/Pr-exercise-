@@ -46,19 +46,37 @@ export function dayStatuses(from: string, today: string, planned: readonly Plann
 /**
  * Days in a row with the day's work done. Rest days, paused days and today (not over yet) don't break it.
  * One missed training day per week (Mon-Sun) is forgiven as an extra rest day; a second one resets it.
+ * `best` is the longest run so far under the same rules.
  */
-export function streak(days: readonly { date: string; status: DayStatus }[]): number {
-  let n = 0;
+export function streakRuns(days: readonly { date: string; status: DayStatus }[]): { current: number; best: number } {
+  let n = 0, best = 0;
   const forgiven = new Set<string>();
   for (const { date, status } of days) {
-    if (status === 'done') n++;
+    if (status === 'done') best = Math.max(best, ++n);
     else if (status === 'missed') {
       const w = weekStart(date);
       if (forgiven.has(w)) n = 0;
       else forgiven.add(w);
     }
   }
-  return n;
+  return { current: n, best };
+}
+export const streak = (days: readonly { date: string; status: DayStatus }[]) => streakRuns(days).current;
+
+/** One day of the Home date strip. 'planned' = a training day still ahead; 'none' = before the plan started. */
+export type StripDay = { date: string; status: DayStatus | 'planned' | 'none'; share: number; plan: PlannedDay | null };
+
+/** Mon..Sun around `today`: past days and today take their status; later days show whether training is planned. */
+export function weekStrip(today: string, statuses: readonly { date: string; status: DayStatus }[], planned: readonly PlannedDay[], sets: readonly SetLog[]): StripDay[] {
+  const monday = weekStart(today);
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(monday, i);
+    const plan = planned.find((p) => p.date === date) ?? null;
+    const share = plan ? dayShare(plan, sets) : sets.some((s) => s.date === date && s.validReps > 0) ? 1 : 0;
+    const known = statuses.find((d) => d.date === date)?.status;
+    const status = date > today ? (plan ? 'planned' : 'rest') : known ?? 'none';
+    return { date, status, share, plan };
+  });
 }
 
 /** How a week went, for plan.adapt(). */
