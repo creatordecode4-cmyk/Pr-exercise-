@@ -18,3 +18,6 @@ web-build/
 
 # Pose model + runtime, fetched by scripts/pose-assets.mjs
 apps/web/public/pose/
+
+# Stray test screenshots in the repo root
+/*.png
