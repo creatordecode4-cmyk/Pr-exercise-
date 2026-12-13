@@ -6,8 +6,8 @@ import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { newItem, sumMeals, toLogRows, type Macros, type MealItem, type MealLabel } from '@pr/core';
-import { loadMeals, midnight, type MealRow } from '@pr/data';
+import { newItem, sumMeals, type Macros, type MealItem, type MealLabel } from '@pr/core';
+import { loadMeals, logMeal as logMealIn, midnight, type MealRow } from '@pr/data';
 import { supabase } from './supabase';
 
 const need = () => {
@@ -70,11 +70,7 @@ export async function scanPhoto(photo: Photo, keep: boolean): Promise<ScanResult
 
 // ---------- meals ----------
 
-export async function logMeal(label: MealLabel, items: MealItem[], scanId: string | null) {
-  const { data, error } = await need().rpc('log_meal', { p_label: label, p_items: toLogRows(items), p_scan: scanId });
-  if (error) throw new Error(error.message);
-  return data as string;
-}
+export const logMeal = (label: MealLabel, items: MealItem[], scanId: string | null) => logMealIn(need(), label, items, scanId);
 
 export async function deleteMeal(id: string) {
   const { error } = await need().from('meals').delete().eq('id', id);

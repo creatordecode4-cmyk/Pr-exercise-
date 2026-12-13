@@ -1,7 +1,10 @@
 'use client';
 import { ESTIMATE, NOT_MEDICAL_ADVICE, addDays, kcalByDay, macroTargets, mealMacros, roundKcal, sumMeals } from '@pr/core';
 import { loadMeals, midnight } from '@pr/data';
+import { useEffect, useRef, useState } from 'react';
 import { BarChart } from '../../components/BarChart';
+import { LogMealSheet } from '../../components/LogMeal';
+import { openOn } from '../../components/Sheet';
 import { Ring } from '../../components/Ring';
 import { Shell } from '../../components/Shell';
 import { Empty, ErrorBox, Skeleton } from '../../components/States';
@@ -22,6 +25,9 @@ function Nutrition() {
   const meals = useLoad(`week-meals:${profile.id}`, () => loadMeals(db()!, midnight(6)));
   const t = journey.data?.targets ?? null;
   const today = journey.data?.today;
+  const sheet = useRef<HTMLDialogElement>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  useEffect(() => openOn('log', () => sheet.current?.showModal()), []);
 
   const todays = meals.data && today ? meals.data.filter((m) => new Date(m.eaten_at) >= midnight()) : null;
   const eaten = todays ? sumMeals(todays) : null;
@@ -35,6 +41,11 @@ function Nutrition() {
         <h1>Your <em className="serif">fuel</em></h1>
         <span className="muted">{ESTIMATE}. {NOT_MEDICAL_ADVICE}</span>
       </div>
+      <div className="row" style={{ marginBottom: 16 }}>
+        <button type="button" className="primary" aria-haspopup="dialog" onClick={() => sheet.current?.showModal()}>Log a meal</button>
+      </div>
+      {saved && <p className="banner" role="status">{saved}</p>}
+      <LogMealSheet ref={sheet} onSaved={(t) => { setSaved(t); meals.reload(); }} />
       {(meals.error || journey.error) && <ErrorBox message={(meals.error || journey.error)!} retry={() => { meals.reload(); journey.reload(); }} />}
 
       <div className="grid two" style={{ marginBottom: 16 }}>
@@ -71,7 +82,7 @@ function Nutrition() {
         <section className="card" aria-labelledby="week">
           <h2 id="week" style={{ marginBottom: 12 }}>Last 7 days</h2>
           {!meals.data || !today ? <Skeleton h={220} /> : perDay.every((k) => k === 0)
-            ? <Empty title="No meals logged this week">Log meals in the phone app (scan or search) and they show up here.</Empty>
+            ? <Empty title="No meals logged this week">Tap “Log a meal” above, or scan a meal in the phone app.</Empty>
             : <BarChart title="Calories eaten per day (estimates)" unit="kcal"
                 labels={days.map((d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short' }))} values={perDay}
                 target={t ? { value: t.kcal, label: `Target ${t.kcal.toLocaleString()}` } : undefined} />}
@@ -81,7 +92,7 @@ function Nutrition() {
       <section className="card" aria-labelledby="meals">
         <h2 id="meals" style={{ marginBottom: 12 }}>Today’s meals</h2>
         {!todays ? (!meals.error && <Skeleton h={140} />) : !todays.length
-          ? <Empty title="Nothing logged today">Meals are logged in the phone app.</Empty>
+          ? <Empty title="Nothing logged today">Tap “Log a meal” to add one.</Empty>
           : (
             <div className="scroll">
               <table>
