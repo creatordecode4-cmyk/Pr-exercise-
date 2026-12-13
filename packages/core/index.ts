@@ -17,3 +17,4 @@ export * from './live';
 export * from './notifications';
 export * from './legal';
 export * from './auth';
+export * from './streaks';

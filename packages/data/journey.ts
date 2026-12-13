@@ -55,7 +55,7 @@ const dateOf = (iso: string) => localToday(new Date(iso));
 async function fetchAll(db: SupabaseClient, userId: string, plan: PlanRow) {
   const [tasks, sessions] = await Promise.all([
     db.from('daily_tasks').select('on_date, kind, tasks').eq('plan_id', plan.id).order('on_date').limit(2000),
-    db.from('workout_sessions').select('exercise_id, started_at, valid_reps, form_avg')
+    db.from('workout_sessions').select('exercise_id, started_at, valid_reps, form_avg, xp')
       .eq('user_id', userId).not('ended_at', 'is', null)
       .gte('started_at', `${addDays(plan.start_date, -1)}T00:00:00Z`).order('started_at').limit(5000),
   ]);
@@ -63,7 +63,7 @@ async function fetchAll(db: SupabaseClient, userId: string, plan: PlanRow) {
   if (sessions.error) throw new Error(sessions.error.message);
   const planned: PlannedDay[] = (tasks.data ?? []).map((t) => ({ date: t.on_date, kind: t.kind, tasks: t.tasks as Task[] }));
   const sets: SetLog[] = (sessions.data ?? []).map((s) => ({
-    date: dateOf(s.started_at), exerciseId: s.exercise_id, validReps: s.valid_reps, form: s.form_avg,
+    date: dateOf(s.started_at), exerciseId: s.exercise_id, validReps: s.valid_reps, form: s.form_avg, at: s.started_at, xp: s.xp ?? 0,
   }));
   return { planned, sets };
 }

@@ -95,14 +95,17 @@ function Dashboard() {
 
   function recent() {
     const items = [
-      ...(j ? groupSets(j.sets.filter((x) => strip[0] && x.date >= strip[0].date)) : []),
-      ...(meals.data ?? []).map((m) => ({ date: localToday(new Date(m.eaten_at)), key: m.id, href: '/nutrition/', icon: FoodIcon, title: cap(m.label), sub: `${Math.round(mealMacros(m).kcal)} kcal` })),
+      ...(j ? j.sets.filter((x) => strip[0] && x.date >= strip[0].date).map((x, i) => ({
+        when: x.at ?? `${x.date}T12:00`, timed: !!x.at, date: x.date, key: `set:${x.at ?? x.date}:${i}`, href: '/progress/', icon: WorkoutIcon,
+        title: exerciseName(x.exerciseId), sub: plural(Math.max(0, x.validReps), 'valid rep') + (x.exerciseId === 'plank' ? ' (2 s each)' : ''),
+      })) : []),
+      ...(meals.data ?? []).map((m) => ({ when: m.eaten_at, timed: true, date: localToday(new Date(m.eaten_at)), key: m.id, href: '/nutrition/', icon: FoodIcon, title: cap(m.label), sub: `${Math.round(mealMacros(m).kcal)} kcal` })),
       ...(s?.battles ?? []).filter((b) => b.status === 'done').map((b) => {
         const other = b.challenger_id === profile.id ? b.opponent_id : b.challenger_id;
         const res = b.winner_id === null ? 'Draw' : b.winner_id === profile.id ? 'Won' : 'Lost';
-        return { date: localToday(new Date(b.created_at)), key: b.id, href: '/arena/', icon: ChallengeIcon, title: `Battle vs ${name(s!.cards[other])}`, sub: `${res} · ${exerciseName(b.exercise_id)}` };
+        return { when: b.created_at, timed: true, date: localToday(new Date(b.created_at)), key: b.id, href: '/arena/', icon: ChallengeIcon, title: `Battle vs ${name(s!.cards[other])}`, sub: `${res} · ${exerciseName(b.exercise_id)}` };
       }),
-    ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+    ].sort((a, b) => new Date(b.when).getTime() - new Date(a.when).getTime()).slice(0, 6);
     const loading = !j || (!meals.data && !meals.error) || (!s && !social.error);
     return (
       <section className="card" aria-labelledby="recent" style={{ marginBottom: 16 }}>
@@ -116,7 +119,8 @@ function Dashboard() {
                   <Link href={it.href} className="list-row">
                     <span className="list-icon"><it.icon /></span>
                     <span className="stack" style={{ gap: 2, flex: 1 }}><strong>{it.title}</strong><span className="muted small">{it.sub}</span></span>
-                    <span className="muted small">{it.date === j!.today ? 'Today' : fmt(it.date, { weekday: 'short' })}</span>
+                    <span className="muted small" style={{ textAlign: 'right' }}>{it.date === j!.today ? 'Today' : fmt(it.date, { weekday: 'short' })}
+                      {it.timed && <><br />{new Date(it.when).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</>}</span>
                   </Link>
                 </li>
               ))}
@@ -157,21 +161,6 @@ function Dashboard() {
 }
 
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
-
-/** One row per day and exercise: "Push-ups · 24 valid reps". */
-function groupSets(sets: { date: string; exerciseId: string; validReps: number }[]) {
-  const by = new Map<string, { date: string; ex: string; reps: number }>();
-  for (const x of sets) {
-    const k = `${x.date}:${x.exerciseId}`;
-    const g = by.get(k) ?? { date: x.date, ex: x.exerciseId, reps: 0 };
-    g.reps += Math.max(0, x.validReps);
-    by.set(k, g);
-  }
-  return [...by.values()].map((g) => ({
-    date: g.date, key: `set:${g.date}:${g.ex}`, href: '/progress/', icon: WorkoutIcon,
-    title: exerciseName(g.ex), sub: g.ex === 'plank' ? plural(g.reps, 'valid rep') + ' (2 s each)' : plural(g.reps, 'valid rep'),
-  }));
-}
 
 /** The picked day's plan as a big ring. Only today can be started, and starting explains where workouts run. */
 function DayCard({ day, today, sets, loading }: { day: StripDay | null; today: string | null; sets: { date: string; exerciseId: string; validReps: number; form: number | null }[]; loading: boolean }) {

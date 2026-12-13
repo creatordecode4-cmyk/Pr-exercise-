@@ -5,7 +5,8 @@ import { useState } from 'react';
 
 type Props = { title: string; labels: string[]; values: number[]; unit: string; target?: { value: number; label: string } };
 
-const W = 560, H = 200, PAD = { l: 40, r: 8, t: 12, b: 28 };
+// Narrow viewBox so labels stay readable when the chart is scaled down to a phone (about 10px at 390px).
+const W = 400, H = 200, PAD = { l: 40, r: 8, t: 12, b: 28 };
 
 export function BarChart({ title, labels, values, unit, target }: Props) {
   const [hover, setHover] = useState<number | null>(null);
@@ -23,7 +24,7 @@ export function BarChart({ title, labels, values, unit, target }: Props) {
         {ticks.map((t) => (
           <g key={t}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="rgba(255,255,255,.07)" />
-            <text x={PAD.l - 6} y={y(t) + 4} fill="var(--muted)" fontSize={11} textAnchor="end">{t.toLocaleString()}</text>
+            <text x={PAD.l - 6} y={y(t) + 4} fill="var(--muted)" fontSize={12} textAnchor="end">{t.toLocaleString()}</text>
           </g>
         ))}
         {values.map((v, i) => {
@@ -32,14 +33,14 @@ export function BarChart({ title, labels, values, unit, target }: Props) {
             <g key={i} onMouseEnter={() => setHover(i)}>
               <rect x={cx - slot / 2} y={PAD.t} width={slot} height={H - PAD.t - PAD.b} fill="transparent" />
               {v > 0 && <path d={roundedTop(cx - bw / 2, y(v), bw, h, Math.min(4, h))} fill="var(--accent)" opacity={hover === null || hover === i ? 1 : 0.55} />}
-              <text x={cx} y={H - 8} fill="var(--muted)" fontSize={11} textAnchor="middle">{labels[i]}</text>
+              <text x={cx} y={H - 8} fill="var(--muted)" fontSize={12} textAnchor="middle">{labels[i]}</text>
             </g>
           );
         })}
         {target && (
           <g>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(target.value)} y2={y(target.value)} stroke="var(--text)" strokeDasharray="5 5" strokeWidth={1.5} />
-            <text x={W - PAD.r} y={y(target.value) - 6} fill="var(--text)" fontSize={11} textAnchor="end">{target.label}</text>
+            <text x={W - PAD.r} y={y(target.value) - 6} fill="var(--text)" fontSize={12} textAnchor="end">{target.label}</text>
           </g>
         )}
       </svg>
