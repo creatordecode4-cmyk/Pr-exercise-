@@ -3,7 +3,7 @@
 // Signed-out redirects happen in SessionProvider (lib/session.tsx); here: not set up → onboarding form.
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { BRAND } from '@pr/core';
 import { db } from '../lib/db';
 import { useLoad, useOnline } from '../lib/hooks';
@@ -25,7 +25,17 @@ const TABS_RIGHT = [ARENA, PROFILE];
 
 const here = (path: string, href: string) => (path.replace(/\/+$/, '') || '/') === (href.replace(/\/+$/, '') || '/');
 
+/** Low-end devices get solid surfaces instead of backdrop blur (blur is the most expensive thing in the glass look). */
+function useLiteGlass() {
+  useEffect(() => {
+    const n = navigator as Navigator & { deviceMemory?: number };
+    const low = (n.hardwareConcurrency ?? 8) <= 4 || (n.deviceMemory ?? 8) <= 2;
+    document.documentElement.classList.toggle('lite', low);
+  }, []);
+}
+
 export function Shell({ children }: { children: React.ReactNode }) {
+  useLiteGlass();
   const path = usePathname();
   const online = useOnline();
   const session = useSession();
@@ -50,7 +60,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app">
       <a className="skip" href="#main">Skip to content</a>
-      <nav className="side" aria-label="Main">
+      <nav className="side blur" aria-label="Main">
         <div className="brand"><span className="badge" aria-hidden>{BRAND.badge}</span>{BRAND.name}</div>
         {ready && (
           <>
@@ -69,7 +79,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </div>
         )}
       </nav>
-      <header className="topbar">
+      <header className="topbar blur">
         <div className="brand"><span className="badge" aria-hidden>{BRAND.badge}</span>{BRAND.name}</div>
         {/* Before onboarding there is no Profile tab, so sign-out stays reachable here. */}
         {session && !ready && <button onClick={() => db()!.auth.signOut()}>Sign out</button>}
@@ -79,7 +89,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {body}
       </main>
       {ready && (
-        <nav className="tabbar" aria-label="Main">
+        <nav className="tabbar blur" aria-label="Main">
           {TABS_LEFT.map(tab)}
           <button type="button" className="fab" onClick={openSheet} aria-haspopup="dialog" aria-label="Quick actions"><PlusIcon /></button>
           {TABS_RIGHT.map(tab)}

@@ -23,7 +23,7 @@ export function BarChart({ title, labels, values, unit, target }: Props) {
       <svg viewBox={`0 0 ${W} ${H}`} aria-hidden onMouseLeave={() => setHover(null)}>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="rgba(255,255,255,.07)" />
+            <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="var(--hairline)" />
             <text x={PAD.l - 6} y={y(t) + 4} fill="var(--muted)" fontSize={12} textAnchor="end">{t.toLocaleString()}</text>
           </g>
         ))}
