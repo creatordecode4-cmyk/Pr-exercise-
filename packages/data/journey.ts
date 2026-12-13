@@ -2,7 +2,7 @@
 // week has started (closing each finished week once). All maths is in @pr/core (plan.ts, journey.ts).
 import {
   addDays, advanceStage, formatSeconds, dailyTargets, dayShare, dayStatuses, initialState, journeyStats, localToday,
-  milestones, rollover, stageProgress, streak, taskShare, weekPlan, weekStart, weekday,
+  milestones, rollover, stageProgress, streakRuns, taskShare, weekPlan, weekStart, weekday,
   type Equipment, type Goal, type Level, type Pace, type Pause, type PlanState, type PlannedDay,
   type Profile, type SetLog, type Sex, type Task, type Verdict,
 } from '@pr/core';
@@ -36,6 +36,10 @@ export type Journey = {
   nextTask: Task | null;
   week: PlannedDay[];
   streak: number;
+  /** Longest streak so far (same rules as streak). */
+  bestStreak: number;
+  /** Status of every day since the plan started (for the date strip). */
+  days: ReturnType<typeof dayStatuses>;
   pausedNow: boolean;
   formPct: number | null;
   stageProgress: number;
@@ -124,6 +128,7 @@ export async function loadJourney(db: SupabaseClient, profile: Profile): Promise
   const todaySets = sets.filter((x) => x.date === today);
   const nextDay = week.find((p) => p.date > today) ?? null;
   const open = todayPlan?.tasks.find((t) => taskShare(t, todaySets) < 1) ?? null;
+  const runs = streakRuns(statuses);
   const canEstimate = profile.weight_kg && profile.height_cm && profile.age && profile.goal;
 
   return {
@@ -134,7 +139,9 @@ export async function loadJourney(db: SupabaseClient, profile: Profile): Promise
     nextDay,
     nextTask: open ?? nextDay?.tasks[0] ?? null,
     week,
-    streak: streak(statuses),
+    streak: runs.current,
+    bestStreak: runs.best,
+    days: statuses,
     pausedNow,
     formPct: stats.form === null ? null : Math.round(stats.form * 100),
     stageProgress: stageProgress(ms),

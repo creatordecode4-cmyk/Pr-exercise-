@@ -5,7 +5,7 @@ import {
   PACES, MAX_RAISE, RETEST_EVERY, MAX_MISSED_CUTS, LOAD_FROM_PR, PR_CEILING, STAGES,
   type PlanState, type WeekResult, type Pace,
 } from './plan.ts';
-import { streak, dayStatuses, weekResult, personalRecords, rollover, journeyStats, type PlannedDay, type SetLog } from './journey.ts';
+import { streak, streakRuns, weekStrip, dayStatuses, weekResult, personalRecords, rollover, journeyStats, type PlannedDay, type SetLog } from './journey.ts';
 import { dailyTargets, mifflin } from './nutrition.ts';
 import { addDays, weekStart, weekday } from './dates.ts';
 import { LEVELS } from './profile.ts';
@@ -244,4 +244,26 @@ test('journeyStats: paused weeks left out of consistency; PRs over all time', ()
   assert.deepEqual(st.weekDays, [2, 1]);
   assert.equal(st.prs.squat, 25);
   assert.equal(st.form, 0.9);
+});
+
+test('streakRuns: best keeps the longest run after a reset', () => {
+  const st = (date: string, status: 'done' | 'missed' | 'rest') => ({ date, status });
+  // Week of Mon 2026-12-07: 3 done, then 2 misses (2nd resets), then 1 done.
+  const days = [st('2026-12-07', 'done'), st('2026-12-08', 'done'), st('2026-12-09', 'done'),
+    st('2026-12-10', 'missed'), st('2026-12-11', 'missed'), st('2026-12-12', 'done')];
+  assert.deepEqual(streakRuns(days), { current: 1, best: 3 });
+  assert.deepEqual(streakRuns([]), { current: 0, best: 0 });
+});
+
+test('weekStrip: past days keep status, future days show planned or rest', () => {
+  const task = { exerciseId: 'pushup', sets: 1, target: 10, unit: 'reps' } as const;
+  const planned: PlannedDay[] = [{ date: '2026-12-08', kind: 'train', tasks: [task] }, { date: '2026-12-12', kind: 'train', tasks: [task] }];
+  const sets: SetLog[] = [{ date: '2026-12-08', exerciseId: 'pushup', validReps: 5, form: 0.9 }];
+  const statuses = dayStatuses('2026-12-08', '2026-12-10', planned, sets, []);
+  const w = weekStrip('2026-12-10', statuses, planned, sets);
+  assert.equal(w.length, 7);
+  assert.equal(w[0].date, '2026-12-07');
+  assert.deepEqual(w.map((d) => d.status), ['none', 'missed', 'rest', 'rest', 'rest', 'planned', 'rest']);
+  assert.equal(w[1].share, 0.5);
+  assert.equal(w[5].plan?.date, '2026-12-12');
 });
