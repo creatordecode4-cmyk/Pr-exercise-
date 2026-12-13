@@ -38,6 +38,14 @@ export type PoseView = {
   get(j: Joint): Vec | null;
   /** The given part on whichever side the camera sees best this frame (side-view exercises). */
   side(part: SidePart): Vec | null;
+  /** Detector confidence of a joint, 0 when missing. */
+  vis(j: Joint): number;
+};
+
+/** A measure that keeps state between frames (one per set), e.g. to bridge a hidden joint. */
+export type TrackedMeasure = Measure & {
+  /** true when the last value was worked out from other joints rather than seen directly. */
+  inferred: boolean;
 };
 
 export type Measure = (p: PoseView) => number | null;
@@ -56,6 +64,11 @@ export type Fault = {
   fail: number;
   /** Plain words, shown to the user: "What's wrong: how to fix it". */
   message: string;
+  /**
+   * Judge this fault on the counter's own smoothed primary angle (which bridges short dropouts) instead of
+   * `measure`. Used for depth checks on the primary angle.
+   */
+  fromPrimary?: boolean;
   /** Body parts drawn red on the skeleton while this fault is active. */
   parts: readonly SidePart[];
   /**
@@ -87,6 +100,8 @@ export type RepExercise = {
     /** Degrees the angle must move back before the phase flips. Stops jitter counting as reps. */
     hysteresis: number;
     lockoutMessage: string;
+    /** Optional stateful version of `measure`, made once per set (bridges joints hidden for a moment). */
+    track?: () => TrackedMeasure;
   };
   faults: readonly Fault[];
 };

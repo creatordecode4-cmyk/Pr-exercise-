@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  addManual, addPending, createVoiceGate, listManual, listPending, loadAudioPrefs, MANUAL_KEEP, removePending, repCue,
+  addManual, addPending, countdownLeft, repLine, createVoiceGate, listManual, listPending, loadAudioPrefs, MANUAL_KEEP, removePending, repCue,
   saveAudioPrefs, shortCue, type KV,
 } from './feedback.ts';
 
@@ -80,4 +80,18 @@ test('rep headline and subline', async () => {
   assert.equal(repSubline(12, 14, false), 'clean reps · 2 not counted');
   assert.equal(repSubline(1, 1, false), 'clean rep');
   assert.equal(repSubline(3, 3, true), 'held with good form');
+});
+
+test('rep line: a rejected rep always says why, in plain words', () => {
+  const r = (valid: boolean, reason: string | null) => ({ rep_no: 3, valid, reason, form_score: 0.5, angles: {} });
+  assert.equal(repLine(r(false, 'Not deep enough: lower your chest until your elbows reach 90°'), false),
+    'Rep 3 not counted: Not deep enough. Lower your chest until your elbows reach 90°');
+  assert.equal(repLine(r(false, null), false), 'Rep 3 not counted: Not counted');
+  assert.equal(repLine(r(true, null), false), 'Rep 3 counted');
+  assert.equal(repLine(r(true, 'Hips sagging: squeeze'), false), 'Rep 3 counted. Tip: Hips sagging');
+  assert.equal(repLine(r(false, 'Body out of frame: keep your whole body in view'), true), 'Part 3 not counted: Body out of frame. Keep your whole body in view');
+});
+
+test('countdown: 3, 2, 1, then 0', () => {
+  assert.deepEqual([0, 999, 1000, 2500, 2999, 3000, 9000].map((t) => countdownLeft(0, t)), [3, 3, 2, 1, 1, 0, 0]);
 });

@@ -120,14 +120,20 @@ test('starting mid-rep (already at the bottom) does not count a rep', () => {
   assert.equal(reps.length, 9);
 });
 
-test('frames with missing joints are skipped, count is unaffected', () => {
-  const frames = load('pushup_clean').map((f, i) =>
+test('frames with missing joints: hidden wrists are bridged, a hidden shoulder is skipped, count is unaffected', () => {
+  const noWrists = load('pushup_clean').map((f, i) =>
     i % 7 === 0 ? { ...f, j: { ...f.j, left_wrist: undefined, right_wrist: undefined } } : f,
   );
-  const counter = createRepCounter(pushup);
-  const reps = frames.map((f) => counter.push(f)).filter(Boolean);
-  assert.equal(reps.length, 10);
-  assert.ok(counter.skipped > 50);
+  const a = createRepCounter(pushup);
+  assert.equal(noWrists.map((f) => a.push(f)).filter(Boolean).length, 10);
+  assert.equal(a.skipped, 1, 'only the very first frame: arm lengths are not known yet');
+
+  const noShoulders = load('pushup_clean').map((f, i) =>
+    i % 7 === 0 ? { ...f, j: { ...f.j, left_shoulder: undefined, right_shoulder: undefined } } : f,
+  );
+  const b = createRepCounter(pushup);
+  assert.equal(noShoulders.map((f) => b.push(f)).filter(Boolean).length, 10);
+  assert.ok(b.skipped > 50);
 });
 
 // ---------- squat fixtures ----------

@@ -114,3 +114,22 @@ export function repSubline(valid: number, total: number, hold: boolean): string 
   const base = hold ? 'held with good form' : valid === 1 ? 'clean rep' : 'clean reps';
   return bad > 0 ? `${base} · ${bad} not counted` : base;
 }
+
+// ---------- per-rep result line and countdown ----------
+
+/** Seconds of countdown after every setup check passes. */
+export const COUNTDOWN_S = 3;
+
+/**
+ * The line that stays on screen after each rep until the next one, so a rejected rep always says why:
+ * "Rep 3 not counted: Not deep enough. Lower your chest until your elbows reach 90°".
+ */
+export function repLine(rep: referee.RepEvent, hold: boolean): string {
+  const what = hold ? `Part ${rep.rep_no}` : `Rep ${rep.rep_no}`;
+  if (rep.valid) return rep.reason ? `${what} counted. Tip: ${rep.reason.split(':')[0]}` : `${what} counted`;
+  const [problem, fix] = (rep.reason ?? 'Not counted').split(': ');
+  return `${what} not counted: ${problem}${fix ? `. ${fix.charAt(0).toUpperCase()}${fix.slice(1)}` : ''}`;
+}
+
+/** Whole seconds left in the countdown (3, 2, 1), 0 when it is over. */
+export const countdownLeft = (startedAt: number, now: number) => Math.max(0, COUNTDOWN_S - Math.floor((now - startedAt) / 1000));

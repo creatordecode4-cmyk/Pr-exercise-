@@ -24,6 +24,8 @@ export type Live = {
    * bad = a fault past its fail limit (a rep done like this will not count).
    */
   level: FormLevel;
+  /** Numbers for the hidden debug view: primary angle, whether it was inferred, live fault values. */
+  debug: Record<string, number | string | boolean | null>;
 };
 
 export type FormLevel = 'good' | 'warn' | 'bad';
@@ -51,7 +53,7 @@ export function createSession(ex: Exercise, aspect: number) {
    *  problem keeps the flag: the counter may have missed the real start while the body was hidden. */
   let cleanTop = 0;
   const CLEAN_TOP_FRAMES = 5;
-  let state: Live = { count: 0, valid: 0, formPct: null, phase: 'waiting', banner: null, badParts: [], facingCamera: false, lastRep: null, level: 'good' };
+  let state: Live = { count: 0, valid: 0, formPct: null, phase: 'waiting', banner: null, badParts: [], facingCamera: false, lastRep: null, level: 'good', debug: {} };
 
   let t0: number | null = null; // first frame of the set: rep times are measured from here
   const record = (rep: RepEvent, t: number): RepEvent => {
@@ -93,10 +95,18 @@ export function createSession(ex: Exercise, aspect: number) {
       const ratio = facingRatio(p);
       const facing = ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
       let failing = false;
+      const debug: Live['debug'] = {
+        phase: after,
+        [ex.kind === 'reps' ? ex.primary.name : 'hold']: 'angle' in counter && typeof counter.angle === 'number' ? Math.round(counter.angle) : null,
+        inferred: 'inferred' in counter ? Boolean(counter.inferred) : false,
+        facing: ratio === null ? null : Math.round(ratio * 100) / 100,
+      };
       const active = live.filter((f, i) => {
         const v = f.measure(p);
-        if (v === null || Number.isNaN(v)) return false;
-        const j = judge(f, smoothLive[i](v));
+        if (v === null || Number.isNaN(v)) { debug[f.id] = null; return false; }
+        const sm = smoothLive[i](v);
+        debug[f.id] = Math.round(sm * 1000) / 1000;
+        const j = judge(f, sm);
         if (j.failed) failing = true;
         return j.penalty > 0;
       });
@@ -114,6 +124,7 @@ export function createSession(ex: Exercise, aspect: number) {
         facingCamera: facing,
         lastRep: done ?? state.lastRep,
         level: failing && !facing && !camera ? 'bad' : facing || camera || active.length ? 'warn' : 'good',
+        debug,
       };
       return state;
     },
