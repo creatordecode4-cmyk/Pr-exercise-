@@ -5,8 +5,10 @@ import { pullup } from './pullup.ts';
 import { squat } from './squat.ts';
 import { plank } from './plank.ts';
 import { reverseLunge } from './reverse_lunge.ts';
+import { dip } from './dip.ts';
+import { declinePushup, inclinePushup, knucklePushup, pikePushup, wallPushup, widePushup } from './pushup_family.ts';
 
-/** Keyed by the exercises.id values seeded in supabase/migrations. */
+/** Keyed by the exercises.id values seeded in supabase/migrations. Battles and saved sets use ONLY these. */
 export const EXERCISES: Record<string, Exercise> = {
   pushup,
   diamond_pushup: diamondPushup,
@@ -16,4 +18,20 @@ export const EXERCISES: Record<string, Exercise> = {
   reverse_lunge: reverseLunge,
 };
 
-export { pushup, diamondPushup, pullup, squat, plank, reverseLunge };
+/**
+ * Every exercise the camera can judge: EXERCISES plus variants that are NOT in the database yet.
+ * A set of a variant can be counted on screen but not saved (finish_session needs an exercises row).
+ */
+export const REFEREES: Record<string, Exercise> = {
+  ...EXERCISES,
+  wide_pushup: widePushup,
+  knuckle_pushup: knucklePushup,
+  incline_pushup: inclinePushup,
+  decline_pushup: declinePushup,
+  wall_pushup: wallPushup,
+  pike_pushup: pikePushup,
+  dip,
+};
+
+export { pushup, diamondPushup, pullup, squat, plank, reverseLunge, dip };
+export { widePushup, knucklePushup, inclinePushup, declinePushup, wallPushup, pikePushup, bodyLine } from './pushup_family.ts';

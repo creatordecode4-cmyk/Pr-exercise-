@@ -18,7 +18,15 @@ export type Live = {
   badParts: SidePart[];
   facingCamera: boolean;
   lastRep: RepEvent | null;
+  /**
+   * Form light for the screen, from the live (posture) checks right now:
+   * good = nothing wrong, warn = a fault in its warning zone, or the camera can't judge (facing it, body cut off),
+   * bad = a fault past its fail limit (a rep done like this will not count).
+   */
+  level: FormLevel;
 };
+
+export type FormLevel = 'good' | 'warn' | 'bad';
 
 export type SetResult = {
   reps: RepEvent[];
@@ -43,7 +51,7 @@ export function createSession(ex: Exercise, aspect: number) {
    *  problem keeps the flag: the counter may have missed the real start while the body was hidden. */
   let cleanTop = 0;
   const CLEAN_TOP_FRAMES = 5;
-  let state: Live = { count: 0, valid: 0, formPct: null, phase: 'waiting', banner: null, badParts: [], facingCamera: false, lastRep: null };
+  let state: Live = { count: 0, valid: 0, formPct: null, phase: 'waiting', banner: null, badParts: [], facingCamera: false, lastRep: null, level: 'good' };
 
   let t0: number | null = null; // first frame of the set: rep times are measured from here
   const record = (rep: RepEvent, t: number): RepEvent => {
@@ -84,9 +92,13 @@ export function createSession(ex: Exercise, aspect: number) {
       const p = poseView(frame);
       const ratio = facingRatio(p);
       const facing = ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
+      let failing = false;
       const active = live.filter((f, i) => {
         const v = f.measure(p);
-        return v !== null && !Number.isNaN(v) && judge(f, smoothLive[i](v)).penalty > 0;
+        if (v === null || Number.isNaN(v)) return false;
+        const j = judge(f, smoothLive[i](v));
+        if (j.failed) failing = true;
+        return j.penalty > 0;
       });
       const trouble = integrity.troubled;
       const camera = trouble ? INTEGRITY_REASONS[trouble] : null;
@@ -101,6 +113,7 @@ export function createSession(ex: Exercise, aspect: number) {
         badParts: [...new Set(active.flatMap((f) => f.parts))],
         facingCamera: facing,
         lastRep: done ?? state.lastRep,
+        level: failing && !facing && !camera ? 'bad' : facing || camera || active.length ? 'warn' : 'good',
       };
       return state;
     },

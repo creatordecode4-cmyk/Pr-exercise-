@@ -6,7 +6,6 @@ import { localToday, mealMacros, overallRank, rankFromXp, sumMeals, taskShare, w
 import { exerciseName, loadMeals, loadSocial, midnight, name, taskText } from '@pr/data';
 import Link from 'next/link';
 import { useState } from 'react';
-import { ExplainButton, WORKOUT } from '../components/Explain';
 import { ChallengeIcon, FoodIcon, WorkoutIcon } from '../components/Icons';
 import { Ring } from '../components/Ring';
 import { Shell } from '../components/Shell';
@@ -188,7 +187,7 @@ function DayCard({ day, today, sets, loading }: { day: StripDay | null; today: s
             ))}
           </ul>
         )}
-        {isToday && day.plan && pct < 100 && <ExplainButton copy={WORKOUT}>Start workout</ExplainButton>}
+        {isToday && day.plan && pct < 100 && <Link href="/workout/" className="btn primary">Start workout</Link>}
         {isToday && day.plan && pct >= 100 && <p style={{ margin: 0, color: 'var(--mint)' }}>Done for today. Nice work.</p>}
         {day.status === 'missed' && <p className="muted small" style={{ margin: 0 }}>Missed. One missed day a week doesn’t break your streak.</p>}
         {day.status === 'planned' && <p className="muted small" style={{ margin: 0 }}>Coming up. You can train it on the day.</p>}

@@ -1,7 +1,8 @@
 # Web camera referee: plan (Phase 5)
 
-Status: **planning + prototype only.** The prototype at `/lab/referee/` (hidden, signed-in only, not linked) counts
-push-ups live but saves nothing. Everything below the prototype is a proposal for the next PRs.
+Status: **built (first version).** The `/lab/referee/` prototype was replaced by the real screen: Start workout →
+`/workout/` (exercise library, `packages/core/catalog.ts`) → `/workout/<id>/` (camera referee + manual log).
+Push-up family on camera; saved through finish_session only for exercises with an `exercises` row. The plan below is kept for history.
 
 ## Rules this plan keeps
 
