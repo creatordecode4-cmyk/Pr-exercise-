@@ -6,7 +6,8 @@ import { trustedView } from './support/body.ts';
 import { createSupportJudge, NOT_STANDING } from './support/judge.ts';
 import { genuineFrame, lowerBodySeen } from './support/visible.ts';
 import { createPositionGate, inPushupPosition } from './support/position.ts';
-import { CLOSE_TIP, closeSizes, createCloseCounter, HOLD_TOP, looksClose, TOO_CLOSE, UPPER_TIP, type ScaleView } from './support/close.ts';
+import { CLOSE_TIP, closeSizes, createCloseCounter, HOLD_TOP, LEGS_UNVERIFIED_TIP, looksClose, TOO_CLOSE, UNVERIFIED_VIEW, UPPER_TIP, type ScaleView } from './support/close.ts';
+import { createCueLog, type KneeCues } from './support/cues.ts';
 import { SUPPORT } from './support/config.ts';
 import type { BodyView, Exercise, Frame, Joint, Phase, RepEvent, SidePart } from './types.ts';
 
@@ -52,6 +53,13 @@ export type SetResult = {
   flags: IntegrityFlags;
   /** Set-level warning (machine-like timing). Not tied to one rep. */
   warning: string | null;
+  /**
+   * Full push-ups counted in the close / upper-body view: the legs were not seen, so knee push-ups could not be
+   * detected. A label (UNVERIFIED_VIEW), not a rejection. null = every rep was judged with the legs in view or not applicable.
+   */
+  unverified?: string | null;
+  /** Weak knee cues per rep counted in the close / upper-body view. Logged for tuning, never judged. */
+  cues?: KneeCues[];
 };
 
 export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions = {}) {
@@ -68,6 +76,10 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   // Phone close under the face: its own counter and its own frame check (only head and shoulders are in view).
   const repCounter = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
   const closeOk = sup?.close === true && ex.kind === 'reps';
+  // Full push-ups: a seen knee on the floor voids the rep; in the close / upper view the set is labelled unverified.
+  const strictKnees = sup?.strictKnees === true && sup.cheats.includes('knees_down') && ex.kind === 'reps';
+  let unverified = false;
+  const cueLog = createCueLog();
   // Close / upper-body view: camera problems void a rep only when sustained (a blurred frame, wrists at the edge:
   // never). Close watches the eyes (shoulders often out of the picture); upper the shoulders. The nose is always
   // watched too (keyJoints adds it).
@@ -81,6 +93,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   const endScale = () => {
     if (closeIntegrity) { const f = closeIntegrity.flags; scaleFlags.out_of_frame += f.out_of_frame; scaleFlags.low_confidence += f.low_confidence; scaleFlags.pose_jump += f.pose_jump; }
     close = null; closeIntegrity = null;
+    cueLog.reset();
   };
   const position = sup?.position ? createPositionGate() : null;
   const live = ex.faults.filter((f) => f.live);
@@ -111,17 +124,21 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
 
   return {
     get live() { return state; },
+    /** Weak knee cues so far (close / upper-body view only), for the "Save landmarks" file. Never judged. */
+    get cues(): KneeCues[] { return cueLog.all; },
 
     push(input: Frame): Live {
       t0 ??= input.t;
       // Support checks: only genuinely seen points (inside the picture, legs confident). Invented ones are missing.
       const frame = sup ? genuineFrame(input, aspect) : input;
+      // The lower body genuinely in the picture (not invented): the strict knee check runs only then.
+      const legsSeen = sup ? lowerBodySeen(input, aspect) : false;
 
       // Close / upper-body view: entered and left with hysteresis, so it doesn't flicker.
       if (closeOk) {
         const near = looksClose(frame);
         const sz = closeSizes(frame);
-        const upper = !lowerBodySeen(input, aspect) && (sz.shoulders !== null || sz.eye !== null || sz.arm !== null);
+        const upper = !legsSeen && (sz.shoulders !== null || sz.eye !== null || sz.arm !== null);
         const want = near || upper;
         closeRun = near ? closeRun + 1 : 0;
         notCloseRun = near ? 0 : notCloseRun + 1;
@@ -156,7 +173,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       const after = phaseNow();
       const angleNow = 'angle' in counter && typeof counter.angle === 'number' ? counter.angle : null;
       // Before the rep is recorded, so this frame's evidence belongs to the rep that just ended.
-      const supLive = inPos === false ? null : supJudge?.push(p, frame.t, after, angleNow) ?? null;
+      const supLive = inPos === false ? null : supJudge?.push(p, frame.t, after, angleNow, legsSeen) ?? null;
 
       if (event || integrity.troubled) cleanTop = 0;
       else if (after === 'up') cleanTop++;
@@ -229,7 +246,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       const flags = integrity.flags;
       if (close) endScale();
       flags.out_of_frame += scaleFlags.out_of_frame; flags.low_confidence += scaleFlags.low_confidence; flags.pose_jump += scaleFlags.pose_jump;
-      return { reps: [...reps], flags, warning: identical ? INTEGRITY_REASONS.identical_timing : null };
+      return { reps: [...reps], flags, warning: identical ? INTEGRITY_REASONS.identical_timing : null, unverified: unverified ? UNVERIFIED_VIEW : null, cues: cueLog.all };
     },
   };
 
@@ -242,10 +259,13 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     // Upper-body view: hands clearly above the shoulders = not on the floor (standing near the phone): paused.
     const handsUp = scaleView === 'upper' && handsAboveShoulders(frame);
     const rep = handsUp ? null : c.push(frame);
+    if (!handsUp) cueLog.push(frame);
     if (before === 'up' && c.phase === 'down') repStart = frame.t;
     let done: RepEvent | null = null;
     if (rep) {
       done = record(rep, frame.t, false);
+      cueLog.take(done.rep_no, scaleView);
+      if (strictKnees) unverified = true;
       if (repStart !== null) repMs.push(frame.t - repStart);
       repStart = null;
     }
@@ -264,7 +284,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       lastRep: done ?? state.lastRep,
       level: banner ? 'warn' : 'good',
       view: 'front',
-      tip: scaleView === 'close' ? CLOSE_TIP : UPPER_TIP,
+      tip: strictKnees ? LEGS_UNVERIFIED_TIP : scaleView === 'close' ? CLOSE_TIP : UPPER_TIP,
       mode: scaleView,
       inPosition: null,
       debug: {
@@ -299,5 +319,7 @@ export function summarize(result: SetResult) {
     /** Valid reps with something to improve. */
     tips: valid.filter((r) => r.reason).map((r) => ({ rep: r.rep_no, tip: r.reason! })),
     warning: result.warning,
+    /** "Unverified view: legs not visible" when full push-ups were counted without the legs in the picture. */
+    unverified: result.unverified ?? null,
   };
 }

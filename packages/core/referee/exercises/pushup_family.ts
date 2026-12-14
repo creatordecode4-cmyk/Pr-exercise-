@@ -4,8 +4,8 @@
 //
 // What a side camera can NOT see, for any push-up: hand width or shape (wide, diamond, knuckle, archer),
 // and elbows flaring out. Those are in the plane facing the camera. The UI says so instead of pretending.
-import { angle } from '../geometry.ts';
-import type { Fault, Measure, RepExercise } from '../types.ts';
+import { angle, FACING_LIMIT, facingRatio, hipLineOffset } from '../geometry.ts';
+import type { Fault, Joint, Measure, RepExercise } from '../types.ts';
 import { pushup, pushupSupport } from './pushup.ts';
 
 const CAMERA_FLOOR = 'Side view, phone on the floor about 2 m away, whole body in frame.';
@@ -72,4 +72,46 @@ export const pikePushup: RepExercise = {
       live: true, parts: ['shoulder', 'hip', 'ankle'],
     },
   ],
+};
+
+// ---------- Knee push-up (PRACTICE ONLY: not in the database, no XP) ----------
+// Dec 2026 feedback: knee push-ups were counted as full ones. A full push-up now voids a rep when a knee is
+// genuinely seen on the floor; this is the exercise to choose instead. Same counting (elbow angle, any angle, the
+// close / upper-body view), no knee check, and the body line runs shoulder-hip-KNEE (the knees are the pivot).
+
+/** Hip off the shoulder-knee line: 3D world points from any side, else 2D side-on only. null = knee not seen. */
+const kneeLine: Measure = (p) => {
+  const vis = (s: 'left' | 'right') => p.vis(`${s}_shoulder`) + p.vis(`${s}_hip`) + p.vis(`${s}_knee`);
+  const order = vis('left') >= vis('right') ? (['left', 'right'] as const) : (['right', 'left'] as const);
+  for (const side of order) {
+    const [s, h, k] = (['shoulder', 'hip', 'knee'] as const).map((part) => p.world(`${side}_${part}` as Joint));
+    if (s && h && k) return hipLineOffset(s, h, k);
+  }
+  const r = facingRatio(p);
+  if (r !== null && r >= FACING_LIMIT) return null;
+  const s = p.side('shoulder'), h = p.side('hip'), k = p.side('knee');
+  return s && h && k ? hipLineOffset(s, h, k) : null;
+};
+const kneeLinePike: Measure = (p) => { const v = kneeLine(p); return v === null ? null : -v; };
+
+const KNEE_PARTS = ['shoulder', 'hip', 'knee'] as const;
+export const kneePushup: RepExercise = {
+  ...pushup, id: 'knee_pushup', name: 'Knee push-up', tuning: 'untuned',
+  camera: 'Phone on the floor about 2 m away, side-on or facing it, head to knees in frame.',
+  joints: ['left_shoulder', 'left_elbow', 'left_wrist', 'left_hip', 'left_knee',
+    'right_shoulder', 'right_elbow', 'right_wrist', 'right_hip', 'right_knee'],
+  faults: [
+    pushup.faults[0],
+    { ...pushup.faults[1], measure: kneeLine, message: 'Hips sagging: keep one straight line from shoulders to knees', parts: [...KNEE_PARTS] },
+    { ...pushup.faults[2], measure: kneeLinePike, message: 'Hips too high: lower them into one line from shoulders to knees', parts: [...KNEE_PARTS] },
+  ],
+  anyAngle: { ...pushup.anyAngle!, faults: { hip_sag: kneeLine, hip_pike: kneeLinePike } },
+  // No knee check (knees on the floor ARE the exercise); the legs below the knee don't matter.
+  support: {
+    ...pushupSupport,
+    cheats: ['hands_raised', 'hand_on_thigh', 'body_shift', 'bounce'],
+    strictKnees: false,
+    hiddenTip: 'Knees hidden: keep your knees in the picture to check the line from shoulders to knees.',
+    measures: () => ({ faults: { hip_sag: kneeLine, hip_pike: kneeLinePike } }),
+  },
 };

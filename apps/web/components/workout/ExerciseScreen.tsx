@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { CameraTag } from './CameraTag';
 import { addManual, listManual, type ManualSet } from '../../lib/referee/feedback';
+import { exerciseForPage, saveVariant, VARIANT_EXERCISE, variantOf, type PushupVariant } from '../../lib/referee/variant';
 import { useMe } from '../../lib/session';
 import { Shell } from '../Shell';
 import { CameraReferee } from './CameraReferee';
@@ -53,7 +54,11 @@ function ManualLog({ ex }: { ex: CatalogExercise }) {
 
 function Detail({ id }: { id: string }) {
   const { profile } = useMe();
-  const ex = findExercise(id);
+  // Push-up page: full or knee push-up (remembered on this device). Shell renders on the client, so localStorage is there.
+  const [shownId, setShownId] = useState(() => exerciseForPage(id, localStorage));
+  const ex = findExercise(shownId);
+  const variant = variantOf(shownId);
+  const choose = (v: PushupVariant) => { saveVariant(localStorage, v); setShownId(VARIANT_EXERCISE[v]); };
   if (!ex) return <p role="alert">Exercise not found. <Link href="/workout/">Back to the library</Link></p>;
   const rule = ex.referee ? referee.REFEREES[ex.referee] : undefined;
   const minor = profile.age !== null && profile.age < 18;
@@ -75,8 +80,8 @@ function Detail({ id }: { id: string }) {
         {minor && <p className="banner" style={{ margin: 0 }}>{UNDER_18_NOTE}</p>}
       </section>
 
-      {rule && <CameraReferee ex={ex} rule={rule} minor={minor} />}
-      <ManualLog ex={ex} />
+      {rule && <CameraReferee key={`cam-${ex.id}`} ex={ex} rule={rule} minor={minor} variant={variant ? { value: variant, onChange: choose } : undefined} />}
+      <ManualLog key={`log-${ex.id}`} ex={ex} />
     </div>
   );
 }

@@ -105,6 +105,12 @@ export type SupportSpec = {
   kneeTorsoDeg?: { weak: number; strong: number };
   /** Posture gate: count rep attempts only in this position (push-ups: 'prone'; pike push-up: 'pike'). */
   position?: 'prone' | 'pike';
+  /**
+   * Full push-ups: a knee seen on the floor (legs genuinely in the picture) voids the rep even while the other cheat
+   * checks are tips only (config: PUSHUP.KNEE_STRICT). In the close / upper-body view the legs are not seen, so
+   * the set is labelled unverified instead.
+   */
+  strictKnees?: boolean;
   /** Close mode (phone on the floor under the face) may count this exercise from the face and shoulder size. */
   close?: boolean;
   /** Replacement measures that work with hidden joints, made once per set. */

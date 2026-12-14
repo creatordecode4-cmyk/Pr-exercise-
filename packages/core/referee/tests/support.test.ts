@@ -4,7 +4,7 @@
 // confidence (0.55) that wobble a lot; "hidden" = leg points below the detector's 0.5 limit.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createSession, NOT_STANDING, CHEAT_MESSAGES, KNEES_HIDDEN_MESSAGES, LEGS_HIDDEN_TIP, plank, pushup, squat, inclinePushup, wallPushup, pikePushup, diamondPushup, REFEREES, grade, createLatch } from '../index.ts';
+import { createSession, NOT_STANDING, CHEAT_MESSAGES, KNEE_PUSHUP_STRICT, KNEES_HIDDEN_MESSAGES, LEGS_HIDDEN_TIP, plank, pushup, squat, inclinePushup, wallPushup, pikePushup, diamondPushup, REFEREES, grade, createLatch } from '../index.ts';
 import type { Exercise, Frame, Joint, RepEvent } from '../types.ts';
 import { SUPPORT } from '../support/config.ts';
 import type { TestContext } from 'node:test';
@@ -154,8 +154,9 @@ for (const legs of ['seen', 'hidden'] as const) {
     assert.equal(reps.length, 2);
     for (const r of reps) {
       assert.equal(r.valid, false);
-      // Knees hidden: shoulders and hips alone can't tell a knee push-up from badly sagging hips, and it says so.
-      assert.equal(r.reason, legs === 'seen' ? CHEAT_MESSAGES.knees_down.strong : KNEES_HIDDEN_MESSAGES.reps);
+      // Knees seen: the strict check wins (with or without ENFORCE). Knees hidden: shoulders and hips alone can't
+      // tell a knee push-up from badly sagging hips, and it says so.
+      assert.equal(r.reason, legs === 'seen' ? KNEE_PUSHUP_STRICT : KNEES_HIDDEN_MESSAGES.reps);
       assert.match(r.reason!, /^Knee push-up detected/);
     }
   });
@@ -446,7 +447,8 @@ test('support: standing up (not in position) never shows a hip-line fault from t
 test('support, tips only (default): every cheat keeps the rep counted, with its tip, and never shows a red banner', () => {
   assert.equal(SUPPORT.ENFORCE, false);
   const cases: [Exercise, Frame[], string][] = [
-    [pushup, pushSet([80, 80], { knees: true }), CHEAT_MESSAGES.knees_down.weak],
+    // A knee push-up with the legs seen is NOT a tip any more: the strict knee check voids it (knee-pushup.test.ts).
+    [pushup, pushSet([80, 80], { knees: true, legs: 'hidden' }), CHEAT_MESSAGES.knees_down.weak],
     [pushup, pushSet([80, 80], { hands: 0.45 }), CHEAT_MESSAGES.hands_raised.weak],
     [pushup, pushSet([80, 80], { thigh: true }), CHEAT_MESSAGES.hand_on_thigh.weak],
     [squat, squatSet([40, 40], { anchor: true, legs: 'hidden' }), CHEAT_MESSAGES.hand_anchor.weak],
@@ -459,8 +461,9 @@ test('support, tips only (default): every cheat keeps the rep counted, with its 
     assert.ok(reps.every((r) => r.valid), `${tip}: ${reasons(reps)}`);
     assert.ok(reps.some((r) => r.reason === tip), `${tip}: ${reasons(reps)}`);
     assert.ok(lives.every((l) => l.level !== 'bad'), `${tip}: never red`);
-    // Per-frame cheats also show live as the calm tip (the hand-on-a-support check is judged per rep).
-    if (tip !== CHEAT_MESSAGES.hand_anchor.weak) assert.ok(lives.some((l) => l.tip === tip), `${tip}: shown live as the calm tip`);
+    // Per-frame cheats also show live as the calm tip (the hand-on-a-support check and the hidden-knee torso angle
+    // are judged per rep).
+    if (tip !== CHEAT_MESSAGES.hand_anchor.weak && tip !== CHEAT_MESSAGES.knees_down.weak) assert.ok(lives.some((l) => l.tip === tip), `${tip}: shown live as the calm tip`);
   }
   const plankKnees = run(plank, plankSet(7, { knees: true })).reps;
   assert.ok(plankKnees.every((r) => r.valid), reasons(plankKnees));

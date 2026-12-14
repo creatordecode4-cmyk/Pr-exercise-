@@ -20,6 +20,7 @@ import { cameraError } from '../../lib/pose/names';
 import { createAudio, type Audio } from '../../lib/referee/audio';
 import { createCountGate, gateParts, setupTips } from '../../lib/referee/gate';
 import { calmBanners, pickMessage } from '../../lib/referee/message';
+import { VARIANTS, type PushupVariant } from '../../lib/referee/variant';
 import { createLandmarkRecorder, downloadText, landmarkFile, landmarkFileName } from '../../lib/pose/landmarkFile';
 import {
   addPending, countdownLeft, loadAudioPrefs, loadBarSide, removePending, repCue, repHeadline, repLine, repSubline, saveAudioPrefs, saveBarSide, shortCue,
@@ -46,7 +47,10 @@ export function practiceReason(ex: CatalogExercise): string | null {
   return 'Practice set: this exercise can’t be saved yet (it isn’t in the database). Reps are counted and checked on this device only.';
 }
 
-export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: referee.Exercise; minor: boolean }) {
+/** Push-up variant chooser: the current choice and how to switch (the page swaps the exercise). */
+export type VariantChoice = { value: PushupVariant; onChange: (v: PushupVariant) => void };
+
+export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercise; rule: referee.Exercise; minor: boolean; variant?: VariantChoice }) {
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -85,6 +89,8 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
   const repTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // "Save landmarks": this set's pose points (no video), kept on this device until the user saves them.
   const landmarks = useRef(createLandmarkRecorder());
+  /** The current set's weak knee cues (close / upper-body view), for the landmarks file. */
+  const cues = useRef<() => readonly referee.KneeCues[]>(() => []);
   const [landmarkCount, setLandmarkCount] = useState(0);
   const [avatar, setAvatar] = useState(false);
   const avatarRef = useRef(avatar);
@@ -182,7 +188,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     setTarget(targetCheck?.ok ? targetCheck.value : null);
     setNote(null); setSummary(null); setLive(null); setHint(null); setSave(null); setConfirmEnd(false); setRepResult(null); setChecks(null); setCountdown(null); setReason(null); setView(null); setQuality(null); setTrackMsg(null); setShotNote(null); pending.current = null;
     shots.current = { left: 0, nextAt: 0, saved: 0, failed: 0 };
-    landmarks.current.clear(); setLandmarkCount(0);
+    landmarks.current.clear(); setLandmarkCount(0); cues.current = () => [];
     finishRef.current = cancel; // hidden tab / leaving the page before the set is live stops the camera, saves nothing
     audio.current = createAudio(() => prefsRef.current);
     audio.current.unlock(); // must happen inside the tap
@@ -253,6 +259,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     const goLive = (sessionId: string | null) => {
       mode = 'live';
       session = referee.createSession(rule, aspect(), JUDGE);
+      { const s = session; cues.current = () => s.cues; }
       bar = referee.createRepBar(rule);
       setChecks(null); setCountdown(null); setReason(null); setStage('live');
       audio.current?.say('Go');
@@ -438,7 +445,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     const v = video.current;
     const aspect = v && v.videoWidth ? v.videoWidth / v.videoHeight : 0;
     try {
-      downloadText(landmarkFile(rec.frames(), { exercise: rule.id, aspect, savedAt: when }, rec.dropped), landmarkFileName(rule.id, when));
+      downloadText(landmarkFile(rec.frames(), { exercise: rule.id, aspect, savedAt: when, cues: cues.current() }, rec.dropped), landmarkFileName(rule.id, when));
       setShotNote(`Saved ${rec.size} frames of landmarks to this phone’s downloads`);
     } catch { setShotNote('Could not save the landmarks on this browser'); }
     setTimeout(() => setShotNote(null), 4000);
@@ -590,6 +597,24 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
         </div>
       )}
 
+      {variant && (
+        // Before a set: switching swaps the whole exercise, so it is locked while a set runs or waits to be saved.
+        <fieldset className="variant" disabled={fullScreen || save?.state === 'saving' || save?.state === 'failed'} aria-describedby="variant-note">
+          <legend className="small">Which push-up?</legend>
+          <div className="row" style={{ gap: 8 }}>
+            {VARIANTS.map((v) => (
+              <label key={v.id} className={variant.value === v.id ? 'variant-opt on' : 'variant-opt'}>
+                <input type="radio" name="pushup-variant" value={v.id} checked={variant.value === v.id} onChange={() => variant.onChange(v.id)} />
+                {v.label}
+              </label>
+            ))}
+          </div>
+          <p id="variant-note" className="small muted" style={{ margin: 0 }}>
+            {save?.state === 'saving' || save?.state === 'failed' ? 'Finish saving this set before you switch.' : VARIANTS.find((v) => v.id === variant.value)!.note}
+          </p>
+        </fieldset>
+      )}
+
       <label className="stack" style={{ gap: 4 }}>
         <span className="small">{hold ? 'Target seconds (optional)' : 'Target reps (optional)'}</span>
         <input inputMode="numeric" value={targetRaw} onChange={(e) => setTargetRaw(e.target.value)} placeholder={hold ? 'e.g. 60' : 'e.g. 20'}
@@ -609,6 +634,11 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
           {summary.formPct !== null && <p className="muted" style={{ margin: 0 }}>Form {summary.formPct}%</p>}
           {summary.flagged.map((f) => <p key={f.rep} style={{ margin: 0 }}>{hold ? `Part ${f.rep}` : `Rep ${f.rep}`} not counted: {f.what}{f.fix ? `: ${f.fix}` : ''}</p>)}
           {summary.tips.slice(0, 3).map((t) => <p key={t.rep} className="muted small" style={{ margin: 0 }}>Rep {t.rep} counted. Tip: {t.tip}</p>)}
+          {summary.unverified && (
+            <p className="banner" style={{ margin: 0 }}>
+              <strong>{summary.unverified}.</strong> Knee push-ups can’t be detected without the legs in view. For an exact check put the phone about 2 m away.
+            </p>
+          )}
           {summary.warning && <p className="banner err" style={{ margin: 0 }}>{summary.warning}</p>}
           {save?.state === 'saving' && <p className="muted" role="status" style={{ margin: 0 }}>Saving…</p>}
           {save?.state === 'saved' && (

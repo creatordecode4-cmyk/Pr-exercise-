@@ -15,6 +15,13 @@ test('landmark file: frames with picture and world points, rounded, times from t
   assert.ok(!/image|video":|data:/.test(JSON.stringify(out.frames)));
 });
 
+test('landmark file: weak knee cues per rep go in a "cues" array (empty when none)', () => {
+  const at = new Date('2026-12-14T10:00:00Z');
+  assert.deepEqual(JSON.parse(landmarkFile([], { exercise: 'pushup', aspect: 1, savedAt: at })).cues, []);
+  const cue = { rep: 1, view: 'upper' as const, noseShoulderTop: 0.4, noseShoulderBottom: 0.3, shoulderGrowth: 0.08, headWristTop: 1.2, headWristBottom: 0.5 };
+  assert.deepEqual(JSON.parse(landmarkFile([], { exercise: 'pushup', aspect: 1, savedAt: at, cues: [cue] })).cues, [cue]);
+});
+
 test('landmark recorder: capped, oldest frames dropped first', () => {
   const r = createLandmarkRecorder(3);
   for (let t = 0; t < 5; t++) r.push({ t, j: {} });
