@@ -48,12 +48,19 @@ export function timingSpread(ms: readonly number[]): number {
 export const identicalTiming = (repMs: readonly number[]) =>
   repMs.length >= INTEGRITY.TIMING_MIN_REPS && timingSpread(repMs) < INTEGRITY.TIMING_MIN_SPREAD;
 
-export function createIntegrity(ex: Exercise, aspect: number) {
+/**
+ * `opts` (upper-body view only; defaults = the normal rules): a problem must last `episodeMs`, and a jump must hold
+ * for `jumpFrames` frames (one blurred frame that snaps back is not "tracking jumped").
+ */
+export function createIntegrity(ex: Exercise, aspect: number, opts: { episodeMs?: number; jumpFrames?: number } = {}) {
+  const episodeMs = opts.episodeMs ?? INTEGRITY.MIN_EPISODE_MS;
+  const jumpFrames = Math.max(1, opts.jumpFrames ?? 1);
+  let pending: { from: [number, number]; n: number } | null = null; // a jump waiting to be confirmed
   const flags: IntegrityFlags = { out_of_frame: 0, low_confidence: 0, pose_jump: 0, identical_timing: false };
   // When each kind of problem started (null = not happening), and whether it was already counted.
   const since: Record<'out_of_frame' | 'low_confidence', number | null> = { out_of_frame: null, low_confidence: null };
   const counted = { out_of_frame: false, low_confidence: false };
-  let prev: { t: number; hip: [number, number] } | null = null;
+  let prev: { t: number; hip: [number, number]; key: Joint } | null = null;
 
   const episode = (kind: 'out_of_frame' | 'low_confidence', on: boolean, t: number): IntegrityEvent | null => {
     if (!on) {
@@ -62,7 +69,7 @@ export function createIntegrity(ex: Exercise, aspect: number) {
       return null;
     }
     since[kind] ??= t;
-    if (!counted[kind] && t - since[kind]! >= INTEGRITY.MIN_EPISODE_MS) {
+    if (!counted[kind] && t - since[kind]! >= episodeMs) {
       counted[kind] = true;
       flags[kind]++;
       return kind;
@@ -87,14 +94,21 @@ export function createIntegrity(ex: Exercise, aspect: number) {
       // The hip anchors the jump check; any-angle push-ups watch only the arms, so the shoulder stands in there.
       const hipKey = r.keys.find((k): k is Joint => k.endsWith('_hip')) ?? r.keys.find((k): k is Joint => k.endsWith('_shoulder'));
       const hip = hipKey ? frame.j[hipKey] : undefined;
-      if (hip && r.outside.length === 0) {
-        if (prev && frame.t - prev.t <= INTEGRITY.JUMP_MAX_GAP_MS &&
+      // The anchor side can switch between frames (whichever side is more visible): comparing the left shoulder
+      // with the right one is a "jump" of a whole shoulder width. Only the same joint is compared.
+      if (prev && hipKey !== prev.key) { prev = null; pending = null; }
+      if (hip && hipKey && r.outside.length === 0) {
+        if (pending) {
+          // Still far from where it was before the jump: one more frame of evidence. Back near: it was a glitch.
+          if (Math.hypot(hip[0] - pending.from[0], hip[1] - pending.from[1]) > INTEGRITY.JUMP) {
+            if (++pending.n >= jumpFrames) { flags.pose_jump++; jump = 'pose_jump'; pending = null; }
+          } else pending = null;
+        } else if (prev && frame.t - prev.t <= INTEGRITY.JUMP_MAX_GAP_MS &&
           Math.hypot(hip[0] - prev.hip[0], hip[1] - prev.hip[1]) > INTEGRITY.JUMP) {
-          flags.pose_jump++;
-          jump = 'pose_jump';
+          if (jumpFrames === 1) { flags.pose_jump++; jump = 'pose_jump'; } else pending = { from: prev.hip, n: 1 };
         }
-        prev = { t: frame.t, hip: [hip[0], hip[1]] };
-      } else prev = null;
+        prev = { t: frame.t, hip: [hip[0], hip[1]], key: hipKey };
+      } else { prev = null; pending = null; }
 
       return out ?? low ?? jump;
     },

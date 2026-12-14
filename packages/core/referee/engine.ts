@@ -124,6 +124,7 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
   let angleNow: number | null = null;
   let lastEndT: number | null = null; // when the previous rep ended
   let topA = -Infinity; // highest angle at the top before this attempt (support: an attempt needs MIN_RANGE_DEG)
+  let attemptT = 0; // when the current attempt left the top
   /** Support checks: a dip of less than MIN_RANGE_DEG from the top is not an attempt (no "not counted" for it). */
   const shallow = () => sup !== null && topA - low < SUPPORT.POSITION.MIN_RANGE_DEG;
 
@@ -209,6 +210,7 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
           topA = Math.max(topA, a);
           if (a < start) {
             begin(a);
+            attemptT = frame.t;
             phase = 'goingDown';
           }
           return null;
@@ -222,12 +224,16 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
         case 'goingUp':
           if (a >= top) {
             phase = 'up';
-            if (shallow()) { topA = a; return null; }
+            // Support checks: a dip too small or too short (a tracking spike) is not an attempt.
+            if (shallow() || (sup !== null && frame.t - attemptT < SUPPORT.MIN_ATTEMPT_MS)) { topA = a; return null; }
             topA = a;
             return finish(true, frame.t);
           }
           if (a < high - H) {
             if (shallow()) { begin(a); phase = 'goingDown'; return null; }
+            // Support checks: one physical push-up = one attempt. Going down again before reaching the top is the
+            // same attempt (judged once, when back at the top), never a second "not counted".
+            if (sup !== null) { high = -Infinity; phase = 'goingDown'; return null; }
             const rep = finish(false, frame.t);
             begin(a);
             phase = 'goingDown';

@@ -12,7 +12,7 @@ import { saveCameraSet, startCameraSet } from '@pr/data';
 import { useEffect, useRef, useState } from 'react';
 import { db, friendly } from '../../lib/db';
 import { loadPose, type Pose, type PoseStats } from '../../lib/pose/landmarker';
-import { partQuality, qualityMessage, type PartId, type PartQuality } from '../../lib/pose/quality';
+import { partQuality, qualityMessage, withoutLowerBody, type PartId, type PartQuality } from '../../lib/pose/quality';
 import { saveTestFrame, TEST_FRAMES, TEST_FRAME_GAP_MS } from '../../lib/pose/testFrames';
 import { bodyLength, createStick, fitProject, stickAlphas, updateStick, type Pt } from '../../lib/pose/stick';
 import { drawLabels, drawStick } from '../../lib/pose/stickDraw';
@@ -306,12 +306,15 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
           recent.push(frame);
           while (recent.length && now - recent[0].t > SETUP_BUFFER_MS) recent.shift();
           const cs = referee.checkSetup(rule, recent, { aspect: aspect(), phoneMotion: null });
-          const near = closeOk && referee.looksClose(referee.genuineFrame(frame, aspect()));
+          // Close (phone under the face) or upper-body view (legs out of the picture): head and shoulders are
+          // enough to start; the session counts from their size and drop.
+          const g0 = referee.genuineFrame(frame, aspect());
+          const near = closeOk && (referee.looksClose(g0) || (!referee.lowerBodySeen(frame, aspect()) && !!g0.j.left_shoulder && !!g0.j.right_shoulder));
           const g = gate.push(tracked.conf, now, near);
           if (mode === 'setup' && g.ready) { mode = 'countdown'; cdStart = now; lastTick = -1; startServer(); }
           else if (mode === 'countdown' && !g.ready) { mode = 'setup'; } // arms lost during 3-2-1: wait again
           const vw = viewOf ? viewOf(referee.poseView(frame)) : null;
-          draw(frame, now, g.ready ? 'good' : 'warn', [], tracked.conf);
+          draw(referee.drawableFrame(frame, aspect()), now, g.ready ? 'good' : 'warn', [], tracked.conf);
           let left: number | null = null;
           if (mode === 'countdown') {
             left = countdownLeft(cdStart, now);
@@ -330,7 +333,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
         } else {
           const s = session!;
           const state = s.push(frame);
-          draw(frame, now, state.level, state.badParts, tracked.conf);
+          draw(referee.drawableFrame(frame, aspect(), state.mode !== 'normal'), now, state.level, state.mode === 'normal' ? state.badParts : [], tracked.conf);
           // Progress bar: two style writes per frame, no React render, no canvas work.
           const reading = bar!.push(frame);
           const fill = barFill.current, bb = barBox.current;
@@ -441,9 +444,10 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     setTimeout(() => setShotNote(null), 4000);
   };
   const closeMode = stage === 'live' && live?.mode === 'close';
+  const upperMode = stage === 'live' && live?.mode === 'upper';
   // The ONE message over the video while counting: most important first (lib/referee/message.ts).
   const message = pickMessage({
-    note, rep: repResult, banner: hint, track: closeMode ? null : trackMsg, tip: shotNote ?? live?.tip ?? null,
+    note, rep: repResult, banner: hint, track: closeMode || upperMode ? null : trackMsg, tip: shotNote ?? live?.tip ?? null,
     idle: live?.phase === 'waiting' ? (hold ? 'Get into position' : 'Get in the start position, arms straight') : 'Good form',
     calm: calmBanners(referee),
   });
@@ -474,6 +478,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
                   </span>
                 )}
                 {closeMode ? <span className="cam-view close" aria-label="Close mode: counting from your face and shoulders">Close mode</span>
+                  : upperMode ? <span className="cam-view close" aria-label="Upper-body view: counting from your head and shoulders, depth is estimated">Upper-body view</span>
                   : view && <span className="cam-view" aria-label={`Judging from the ${view}`}>{VIEW_TEXT[view]}</span>}
               </div>
               <div className="cam-count" aria-live="polite" aria-atomic="true" onClick={(e) => { if (e.detail === 3) setDebug((d) => !d); }}>
@@ -489,7 +494,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
             </div>
             {quality && (
               <ul className="cam-quality" aria-label="Tracking quality">
-                {quality.map((q) => (
+                {(closeMode || upperMode ? withoutLowerBody(quality) : quality).map((q) => (
                   <li key={q.id} className={q.level} aria-label={`${q.label}: ${q.level === 'good' ? 'clearly seen' : q.level === 'warn' ? 'partly seen' : 'not seen'}`}>
                     <span className="dot" aria-hidden="true" />
                     <span aria-hidden="true">{q.label}</span>

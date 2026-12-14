@@ -42,6 +42,14 @@ export function partQuality(conf: readonly number[]): PartQuality[] {
   });
 }
 
+/**
+ * In the close / upper-body views the referee has decided the hips, knees and ankles are NOT genuinely seen
+ * (the model invents them on the belly with high confidence). Show them red so the dots never claim otherwise.
+ */
+export function withoutLowerBody(parts: readonly PartQuality[]): PartQuality[] {
+  return parts.map((p) => (p.id === 'hips' || p.id === 'knees' || p.id === 'ankles' ? { ...p, level: 'bad', value: 0 } : p));
+}
+
 /** Order the message checks parts in: the arms first (they count push-ups), then the rest. */
 const MESSAGE_ORDER: PartId[] = ['elbows', 'wrists', 'shoulders', 'hips', 'knees', 'ankles', 'head'];
 

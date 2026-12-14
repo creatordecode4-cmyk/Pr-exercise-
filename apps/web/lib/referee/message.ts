@@ -32,4 +32,4 @@ export function pickMessage(m: MessageInput): Message {
 }
 
 /** Instructions from the referee that are shown calm (not red). */
-export const calmBanners = (r: typeof referee) => [r.NOT_STANDING, r.TOO_CLOSE] as const;
+export const calmBanners = (r: typeof referee) => [r.NOT_STANDING, r.TOO_CLOSE, r.HOLD_TOP] as const;

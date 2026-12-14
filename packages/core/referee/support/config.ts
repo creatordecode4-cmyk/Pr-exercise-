@@ -163,6 +163,50 @@ export const SUPPORT = {
     DRIFT: 0.02,
   },
 
+  /**
+   * Upper-body view (real video 3, Dec 2026): phone about 1 m in front, low, facing the user. Shoulders, arms and
+   * head are seen; hips, knees and ankles are not (the model invents them). Counted by the same scale counter as
+   * close mode (support/close.ts), from the face / shoulder size AND the shoulders and nose dropping in the picture,
+   * against a top baseline. No elbow angle, body line or hip check here. Geometry (arm 0.62 m, phone 1.2 m ahead on the
+   * floor, tilted up): shoulders 0.62 m above the floor at the top, 0.40 m at elbows 90°. In the picture they drop
+   * about HALF a shoulder width (0.55) and look ~8% bigger; elbows 115° = 0.24, 145° = 0.08. Best effort, synthetic.
+   */
+  UPPER: {
+    /** Frames in a row with the lower body unseen to enter the upper-body view (and CLOSE.LEAVE_FRAMES to leave). */
+    ENTER_FRAMES: 10,
+    /** Down: shoulders / nose dropped at least this many body scales (shoulder width, or upper arm side-on). */
+    DROP_DOWN: 0.2,
+    /** Up (back at the top): within this many scales of the baseline. Between UP and DOWN nothing changes. */
+    DROP_UP: 0.08,
+    /** A one-frame drop jump bigger than this (scales) is a blurred / mis-tracked frame: skipped. */
+    DROP_GLITCH: 2.5,
+    /** Coarse depth: deep enough if the size grew this much (0.08 = +8%)… */
+    DEEP_SCALE: 0.06,
+    /** …or the drop reached this many scales. Neither: the rep counts, with a "maybe not deep enough" tip. */
+    DEEP_DROP: 0.4,
+    /** An attempt shorter than this (left the top -> back at the top) is a glitch, not a push-up: ignored. ms. */
+    MIN_ATTEMPT_MS: 350,
+    /** In this view the camera problems must last this long to void a rep (strong, sustained evidence only). ms. */
+    EPISODE_MS: 1000,
+    /** Clearly above the top baseline for this many frames in a row: the baseline was taken low; move it up. */
+    REBASE_FRAMES: 5,
+    /** "Tracking jumped" only when the jump holds for this many frames (one blurred frame snaps back). */
+    JUMP_FRAMES: 3,
+    /** Hands seen clearly ABOVE the shoulders by this many scales = not a push-up position (standing near the phone). */
+    WRIST_ABOVE: 0.3,
+  },
+
+  /**
+   * Lower body "in the picture" needs a knee or an ankle at least this many torso lengths (shoulder to hip, in the
+   * picture) from the hip. Invented legs are crumpled onto the torso (browser check: knee ~0.2, ankle ~0.55 torsos).
+   * Real legs, synthetic front view at 2 m (the most foreshortened): knee 0.54-0.61, ankle 0.94-1.06 torsos;
+   * side-on 0.9 and 1.8. The limits sit in between. Margins are thin: check with real recordings.
+   */
+  LEG_MIN: { knee: 0.4, ankle: 0.75 },
+
+  /** Normal (whole-body) view: an attempt shorter than this is a tracking spike, not a push-up. ms. */
+  MIN_ATTEMPT_MS: 300,
+
   /** Plank on the forearms. */
   PLANK: {
     /**
