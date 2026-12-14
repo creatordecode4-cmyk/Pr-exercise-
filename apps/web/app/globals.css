@@ -400,3 +400,34 @@ div.cam canvas.cam-avatar[hidden] { display: none; }
 .variant-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .variant-opt input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; }
 .variant:disabled .variant-opt { opacity: .6; cursor: not-allowed; }
+
+/* "How to place the phone" (components/workout/PlacementGuide.tsx): two phone pictures side by side, side and front. */
+.pg { display: grid; gap: var(--s-sm); }
+.pg-distance { margin: 0; font-weight: 700; }
+.pg-reason { margin: 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--tint); font-weight: 700; }
+.pg-panels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-sm); }
+.pg-panel { margin: 0; display: grid; gap: 4px; justify-items: center; align-content: start; color: var(--text); }
+.pg-cap { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: center; text-align: center; }
+.pg-best { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); }
+.pg-screen { width: 100%; height: auto; max-height: 220px; }
+.pg-screen.pg-squat { max-width: 130px; }
+.pg-screen.pg-pushup { max-width: 220px; }
+.pg-plan { width: 100%; max-width: 140px; height: auto; color: var(--text); }
+.pg-note { margin: 0; text-align: center; }
+.pg-tips { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.pg-tips li { padding: 4px 10px; border-radius: var(--r-pill); border: 1px solid var(--border); font-size: 13px; font-weight: 700; }
+.pg-tips li::before { content: '✓ '; color: var(--accent); }
+.pg-dialog { background: var(--glass-solid); box-shadow: var(--shadow-float); width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; border: 1px solid var(--border); color: var(--text); padding: var(--s-md); }
+.pg-dialog[open] { display: grid; gap: var(--s-sm); }
+.pg-dialog::backdrop { background: rgba(10, 8, 30, .55); }
+/* Over the camera when counting is stuck: a solid card so it reads on any picture; the camera keeps running behind. */
+.pg-help { position: absolute; z-index: 3; left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right));
+  top: calc(84px + env(safe-area-inset-top)); max-height: calc(100% - 84px - 150px - env(safe-area-inset-top)); overflow: auto;
+  display: grid; gap: var(--s-sm); padding: var(--s-md); background: var(--glass-solid); color: var(--text); margin: 0 auto; max-width: 560px; }
+.pg-help-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pg-help-head h3 { font-size: 16px; }
+.cam-place { justify-self: center; min-height: 44px; font-size: 14px; background: var(--cam-scrim); color: var(--cam-text); border-color: rgba(255,255,255,.35); }
+@media (orientation: landscape) and (max-height: 500px) {
+  .pg-help { top: calc(60px + env(safe-area-inset-top)); max-height: calc(100% - 60px - 70px); }
+  .pg-screen { max-height: 120px; }
+}

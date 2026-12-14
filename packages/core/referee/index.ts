@@ -1,6 +1,6 @@
 export * from './types.ts';
 export { angle, bestChain, hipLineOffset, movingAverage, oneEuro, poseView, facingRatio, FACING_LIMIT, MIN_VISIBILITY } from './geometry.ts';
-export { createRepCounter, createHoldCounter, judgeSet, judge, anyAngleActive, supportOf, SMOOTHING_WINDOW, MIN_REP_MS, TOO_FAST, type JudgeOptions } from './engine.ts';
+export { createRepCounter, createHoldCounter, judgeSet, judge, anyAngleActive, supportOf, faultsOf, SMOOTHING_WINDOW, MIN_REP_MS, TOO_FAST, type JudgeOptions } from './engine.ts';
 export * from './exercises/index.ts';
 export * from './setup.ts';
 export * from './integrity.ts';
@@ -16,3 +16,4 @@ export { genuine, genuineFrame, lowerBodySeen, drawableFrame } from './support/v
 export { inPushupPosition, createPositionGate } from './support/position.ts';
 export { createCueLog, type KneeCues } from './support/cues.ts';
 export { CLOSE_TIP, TOO_CLOSE, CLOSE_REP_TIP, UPPER_TIP, UPPER_REP_TIP, UPPER_SHALLOW_TIP, HOLD_TOP, LEGS_UNVERIFIED_TIP, UNVERIFIED_VIEW, closeSizes, looksClose, createCloseCounter, type ClosePhase, type ScaleView } from './support/close.ts';
+export { createSquatModel, createStandingCheck, type SquatModel } from './support/squat.ts';

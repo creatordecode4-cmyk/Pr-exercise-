@@ -18,7 +18,8 @@ import { bodyLength, createStick, fitProject, stickAlphas, updateStick, type Pt 
 import { drawLabels, drawStick } from '../../lib/pose/stickDraw';
 import { cameraError } from '../../lib/pose/names';
 import { createAudio, type Audio } from '../../lib/referee/audio';
-import { createCountGate, gateParts, setupTips } from '../../lib/referee/gate';
+import { createCountGate, gateParts, HOLD_REASON, setupTips } from '../../lib/referee/gate';
+import { AUTO_GUIDE_MS, cantCount, guideKind } from '../../lib/referee/placement';
 import { calmBanners, pickMessage } from '../../lib/referee/message';
 import { VARIANTS, type PushupVariant } from '../../lib/referee/variant';
 import { createLandmarkRecorder, downloadText, landmarkFile, landmarkFileName } from '../../lib/pose/landmarkFile';
@@ -27,6 +28,7 @@ import {
   type AudioPrefs, type BarSide, type PendingSet,
 } from '../../lib/referee/feedback';
 import { enterFullscreen, exitFullscreen } from '../../lib/referee/fullscreen';
+import { PlacementDialog, PlacementHelp } from './PlacementGuide';
 import { SetupGuide, usePortrait } from './SetupGuide';
 
 /** idle -> starting (camera + model) -> setup (waiting for the arms/legs to be seen, then 3-2-1) -> live (counting) -> done. */
@@ -108,6 +110,12 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const [shotNote, setShotNote] = useState<string | null>(null);
   const portrait = usePortrait();
   const guide = referee.setupGuide(rule);
+  // "How to place the phone": the animated guide (squats and push-ups so far), from a button or on its own when
+  // counting is stuck for a few seconds (instead of a red error).
+  const placement = guideKind(rule.id);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [autoGuide, setAutoGuide] = useState(false);
+  const [helpHidden, setHelpHidden] = useState(false);
   const [summary, setSummary] = useState<ReturnType<typeof referee.summarize> | null>(null);
   const [save, setSave] = useState<Save | null>(null);
   const pending = useRef<PendingSet | null>(null);
@@ -260,7 +268,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
       mode = 'live';
       session = referee.createSession(rule, aspect(), JUDGE);
       { const s = session; cues.current = () => s.cues; }
-      bar = referee.createRepBar(rule);
+      bar = referee.createRepBar(rule, referee.faultsOf(rule, JUDGE));
       setChecks(null); setCountdown(null); setReason(null); setStage('live');
       audio.current?.say('Go');
       finishRef.current = () => stop(true, session!, sessionId);
@@ -342,7 +350,9 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
           const state = s.push(frame);
           draw(referee.drawableFrame(frame, aspect(), state.mode !== 'normal'), now, state.level, state.mode === 'normal' ? state.badParts : [], tracked.conf);
           // Progress bar: two style writes per frame, no React render, no canvas work.
-          const reading = bar!.push(frame);
+          // The bar follows the counter's own angle (a squat from the front is not the 2D side angle).
+          const counted = state.mode === 'normal' && rule.kind === 'reps' ? state.debug[rule.primary.name] : null;
+          const reading = typeof counted === 'number' ? bar!.fromAngle(counted) : bar!.push(frame);
           const fill = barFill.current, bb = barBox.current;
           if (fill && bb) {
             if (reading) fill.style.transform = `scaleY(${reading.value / 100})`;
@@ -424,7 +434,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const level = live?.level ?? 'good';
   const valid = live?.valid ?? 0;
   const secs = rule.kind === 'hold' ? rule.secondsPerRep : null;
-  const scale = rule.kind === 'reps' ? referee.barScale(rule) : null;
+  const scale = rule.kind === 'reps' ? referee.barScale(rule, referee.faultsOf(rule, JUDGE)) : null;
 
   const debugRows = {
     ...(live?.debug ?? {}), fps,
@@ -453,12 +463,27 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const closeMode = stage === 'live' && live?.mode === 'close';
   const upperMode = stage === 'live' && live?.mode === 'upper';
   // The ONE message over the video while counting: most important first (lib/referee/message.ts).
-  const message = pickMessage({
+  const picked = pickMessage({
     note, rep: repResult, banner: hint, track: closeMode || upperMode ? null : trackMsg, tip: shotNote ?? live?.tip ?? null,
-    idle: live?.phase === 'waiting' ? (hold ? 'Get into position' : 'Get in the start position, arms straight') : 'Good form',
+    idle: live?.phase === 'waiting' ? (hold ? 'Get into position' : guide.posture === 'standing' ? 'Stand tall, your whole body in view' : 'Get in the start position, arms straight') : 'Good form',
     calm: calmBanners(referee),
   });
+  // Counting stuck (body not in the picture, not in the start position): after a few seconds the guide shows itself.
+  const stuck = placement !== null && cantCount({
+    stage, countdown, reason, holdReason: HOLD_REASON, message: stage === 'live' ? picked : null, track: trackMsg,
+    outOfFrame: referee.INTEGRITY_REASONS.out_of_frame, inPosition: live?.inPosition ?? null,
+  });
+  const helpShown = stuck && autoGuide && !helpHidden && placement !== null && fullScreen;
+  // With the guide up, the same words are a calm "here is how", not a red error.
+  const message = helpShown && picked.tone === 'bad' ? { ...picked, tone: 'calm' as const } : picked;
   // Amber advice while counting has not started (hidden once live): never a gate.
+  // Stuck for AUTO_GUIDE_MS: show the guide. Fixed: hide it, and a later problem may show it again.
+  useEffect(() => {
+    const t = stuck
+      ? setTimeout(() => setAutoGuide(true), AUTO_GUIDE_MS)
+      : setTimeout(() => { setAutoGuide(false); setHelpHidden(false); }, 0);
+    return () => clearTimeout(t);
+  }, [stuck]);
   const tips = stage === 'setup' ? setupTips(checks, { portrait, landscapeBest: guide.orientation === 'landscape', frontOk: referee.anyAngleActive(rule, JUDGE) }) : [];
 
   return (
@@ -521,6 +546,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
                 <div className="tick" style={{ bottom: `${scale.tick}%` }} />
               </div>
             )}
+            {helpShown && <PlacementHelp kind={placement!} reason={stage === 'setup' ? reason : message.text} onClose={() => setHelpHidden(true)} />}
             <div className="cam-bottom">
               {stage === 'starting' && <p role="status" className="cam-hint">{note ?? 'Starting the camera…'}</p>}
               {shotNote && stage !== 'live' && <p role="status" className="cam-hint">{shotNote}</p>}
@@ -536,8 +562,11 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
                   </ul>
                 </div>
               )}
-              {stage === 'setup' && countdown === null && (
+              {stage === 'setup' && countdown === null && !helpShown && (
                 <p role="status" className="cam-hint bad">{reason ?? 'Looking for you…'}</p>
+              )}
+              {placement && (stage === 'setup' || stage === 'starting') && !helpShown && (
+                <button type="button" className="cam-place" onClick={() => setGuideOpen(true)}>How to place the phone</button>
               )}
               {stage === 'live' && (
                 // ONE short message at a time (never stacked banners): the most important one.
@@ -558,6 +587,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
                   <button type="button" aria-expanded={more} aria-controls="cam-more" onClick={() => setMore((m) => !m)}>More</button>
                   {more && (
                     <div id="cam-more" className="cam-more" role="group" aria-label="More options">
+                      {placement && <button type="button" onClick={() => setGuideOpen(true)}>How to place the phone</button>}
                       <button type="button" aria-pressed={avatar} onClick={toggleAvatar}>Avatar</button>
                       <button type="button" aria-pressed={labels} onClick={toggleLabels} aria-label="Show body part names">Names</button>
                       <button type="button" onClick={saveShots} disabled={stage === 'starting' || savingShots}
@@ -574,6 +604,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
             </div>
           </>
         )}
+        {placement && <PlacementDialog kind={placement} open={guideOpen} onClose={() => setGuideOpen(false)} />}
         {!fullScreen && (
           <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 24, textAlign: 'center' }}>
             <p className="muted" style={{ margin: 0 }}>Camera is off. It turns on only when you tap Start, and fills the screen.</p>
@@ -587,6 +618,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
         <button type="button" onClick={switchCamera} aria-label={`Camera: ${facing === 'user' ? 'front' : 'back'}. Tap to switch.`}>
           {facing === 'user' ? 'Front camera' : 'Back camera'}
         </button>
+        {placement && <button type="button" onClick={() => setGuideOpen(true)}>How to place the phone</button>}
       </div>
 
       {!hold && (

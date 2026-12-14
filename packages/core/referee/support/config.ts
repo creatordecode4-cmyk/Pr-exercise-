@@ -53,6 +53,8 @@ export const SUPPORT = {
     FRAMES: 10,
     /** At the top (standing between reps), a torso tilted more than this looks like leaning on something. */
     LEAN_DEG: { weak: 25, strong: 35 },
+    /** The lean check waits this many frames at the top (coming up, the torso still leans for a moment). */
+    SETTLE_FRAMES: 8,
   },
 
   /** Legs worked out from the hip when knees/ankles are hidden. */
@@ -248,6 +250,55 @@ export const SUPPORT = {
     DWELL_DEG: 5,
     /** deg/s on BOTH sides of the bottom. */
     SPEED: { weak: 220, strong: 400 },
+  },
+
+  /**
+   * Squat COUNTING from the side and the front (support/squat.ts). Dec 2026 feedback: side squats were miscounted
+   * (double counts, counts while standing still or when the phone shook) and front squats counted nothing.
+   * Synthetic geometry (thigh 0.45 m, shin 0.45 m, torso 0.5 m): knee 145° = thigh about 25° from vertical,
+   * 120° = about 42°, 90° = about 63°; hips at knee level ("parallel") is about knee 55-70° on real people.
+   */
+  SQUAT_COUNT: {
+    /**
+     * A squat counts when the knee angle gets to this or lower: about a half squat (thighs halfway to parallel).
+     * Shallower attempts are "not counted: not deep enough". Below parallel is FULL depth; between the two the rep
+     * counts with a tip (fault hip_below_knee is a tip only). deg.
+     */
+    MIN_KNEE_DEG: 120,
+    /** Down and back up in less than this is a tracking spike or a shaking phone, not a squat. ms. */
+    MIN_ATTEMPT_MS: 600,
+    /** Frames looked back for the highest hip position (standing). About 4 s. */
+    TOP_FRAMES: 120,
+    /** Standing tall = hips within this many torso lengths of their highest point (and an upright torso). */
+    STAND_BAND: 0.08,
+    /** Standing frames needed before the baseline exists (about half a second), and the most kept (newest win). */
+    BASE_FRAMES: 10,
+    BASE_FRAMES_MAX: 60,
+    /** Frames in a row before the view badge changes between front and side (no flicker when turning). */
+    VIEW_FRAMES: 8,
+    /** A thigh or shin shorter than this (torso lengths, standing) is too foreshortened to measure from. */
+    MIN_SEGMENT: 0.3,
+    /** Shin hidden: it leans this share of the thigh's angle (real squats: shin ~30-40°, thigh ~90° at parallel). */
+    SHIN_SHARE: 0.43,
+    /** 2D side angle and 3D world angle within this many degrees: averaged; further apart: the picture wins. */
+    CROSS_DEG: 20,
+    /** Knees hidden: the hip drop is the median of this many frames (a shaking phone flips faster than a squat). */
+    SHAKE_MEDIAN: 7,
+    /**
+     * Knees hidden: hip drops smaller than this share of the standing hip height are ignored (a shaking phone moves
+     * the picture about 0.1 torso; a squat to knee 120° drops the hips about 0.1 of their height, to 90° about 0.3).
+     */
+    DEADBAND: 0.07,
+    /** Knees hidden: "hips vs knees" is a guess, so it is moved this much toward "deep enough" (a tip only when clear). */
+    HIDDEN_DEPTH_DOUBT: 0.2,
+    /** When the signal changes (knees disappear, view turns) the jump fades by this factor per frame. */
+    SWITCH_DECAY: 0.85,
+    /**
+     * Walking (posture gate lost): hips sliding sideways faster than SPEED torso lengths per second, or the shoulders
+     * growing / shrinking faster than GROW per second (walking toward / away from the phone), over MS.
+     * A side squat moves the hips back about 0.6 torso/s; walking is 2-3.
+     */
+    WALK: { MS: 300, SPEED: 1.5, GROW: 0.6 },
   },
 
   /** Squats (and later lunges). */

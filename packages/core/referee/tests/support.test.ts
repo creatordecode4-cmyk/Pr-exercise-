@@ -4,7 +4,7 @@
 // confidence (0.55) that wobble a lot; "hidden" = leg points below the detector's 0.5 limit.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createSession, NOT_STANDING, CHEAT_MESSAGES, KNEE_PUSHUP_STRICT, KNEES_HIDDEN_MESSAGES, LEGS_HIDDEN_TIP, plank, pushup, squat, inclinePushup, wallPushup, pikePushup, diamondPushup, REFEREES, grade, createLatch } from '../index.ts';
+import { createSession, NOT_STANDING, SQUAT_PARTIAL_TIP, SQUAT_TOO_SHALLOW, CHEAT_MESSAGES, KNEE_PUSHUP_STRICT, KNEES_HIDDEN_MESSAGES, LEGS_HIDDEN_TIP, plank, pushup, squat, inclinePushup, wallPushup, pikePushup, diamondPushup, REFEREES, grade, createLatch } from '../index.ts';
 import type { Exercise, Frame, Joint, RepEvent } from '../types.ts';
 import { SUPPORT } from '../support/config.ts';
 import type { TestContext } from 'node:test';
@@ -261,7 +261,7 @@ function squatBody(kneeDeg: number, o: SquatOpts & { front?: boolean } = {}): Bo
   const S: P = [H[0] + TORSO * Math.sin(beta), H[1] + TORSO * Math.cos(beta)];
   const W: P = o.anchor ? [0.75, 0.95] : o.onKnees && bend > 50 ? add(K, [0.04, 0.03]) : add(S, [0.6, -0.05]);
   const E = along(S, W, 0.5);
-  if (!o.front) return bothSides({ shoulder: S, elbow: E, wrist: W, hip: H, knee: K, ankle: A, heel: add(A, [-0.05, -0.04]), foot_index: add(A, [0.15, -0.06]), nose: add(S, [0.08, 0.2]) } as Record<string, P>);
+  if (!o.front) return bothSides({ shoulder: S, elbow: E, wrist: W, hip: H, knee: K, ankle: A, heel: add(A, [-0.05, -0.06]), foot_index: add(A, [0.15, -0.06]), nose: add(S, [0.08, 0.2]) } as Record<string, P>);
   // Front view: x = the person's left-right. Feet 0.42 m apart; knees track the feet unless `cave` pulls them in.
   const cave = 1 - (o.cave ?? 0) * Math.min(1, bend / 120);
   const out: Body = { nose: [0, S[1] + 0.2] };
@@ -304,11 +304,23 @@ for (const legs of ['seen', 'loose', 'hidden'] as const) {
     if (legs !== 'seen') assert.ok(lives.some((l) => l.tip === LEGS_HIDDEN_TIP));
   });
 
-  test(`support, squat, legs ${legs}: half reps do not count`, () => {
-    const { reps } = run(squat, squatSet([40, 120, 40], { legs }));
-    assert.ok(reps.some((r) => r.valid));
-    const half = reps.filter((r) => !r.valid);
-    assert.equal(half.length, 1, reasons(reps));
+  test(`support, squat, legs ${legs}: a too-shallow squat is not counted (knees hidden: ignored, never rejected)`, () => {
+    const { reps } = run(squat, squatSet([40, 140, 40], { legs }));
+    if (legs === 'seen') {
+      assert.equal(reps.length, 3, reasons(reps));
+      assert.deepEqual(reps.map((r) => r.valid), [true, false, true], reasons(reps));
+      assert.equal(reps[1].reason, SQUAT_TOO_SHALLOW);
+    } else {
+      assert.equal(reps.length, 2, reasons(reps));
+      assert.ok(reps.every((r) => r.valid), reasons(reps));
+    }
+  });
+
+  test(`support, squat, legs ${legs}: a partial squat (knee 110°) counts, with a tip`, () => {
+    const { reps } = run(squat, squatSet([40, 110, 40], { legs }));
+    assert.equal(reps.length, 3, reasons(reps));
+    assert.ok(reps.every((r) => r.valid), reasons(reps));
+    assert.equal(reps[1].reason, SQUAT_PARTIAL_TIP);
   });
 }
 
@@ -351,9 +363,11 @@ test('support, squat: leaning on a wall from the start: reps wait for standing u
 test('support, squat: leaning on something between reps is caught [ENFORCE on]', (t) => {
     enforceIn(t);
   const { reps } = run(squat, squatSet([40, 40, 40], { per: (i) => ({ lean: i === 1 ? 42 : 5 }) }));
-  assert.equal(reps.length, 3);
   assert.equal(reps[0].valid, true, reasons(reps));
   assert.equal(reps[1].reason, CHEAT_MESSAGES.lean.strong, reasons(reps));
+  // Leaning at the top closes the standing gate (support/squat.ts): the next squat, started less than a second after
+  // standing straight again, is not attempted at all.
+  assert.equal(reps.length, 2, reasons(reps));
 });
 
 test('support, squat: noisy hidden joints never reject clean reps (5 seeds)', () => {

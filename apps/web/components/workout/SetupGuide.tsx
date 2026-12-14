@@ -3,6 +3,8 @@
 // picture is drawn here. Asks to rotate the phone when the exercise needs landscape and the screen is upright.
 import { referee } from '@pr/core';
 import { useSyncExternalStore } from 'react';
+import { guideKind } from '../../lib/referee/placement';
+import { PlacementGuide } from './PlacementGuide';
 
 const portraitQuery = () => window.matchMedia('(orientation: portrait)');
 const subscribe = (cb: () => void) => { const q = portraitQuery(); q.addEventListener('change', cb); return () => q.removeEventListener('change', cb); };
@@ -74,12 +76,15 @@ function Diagram({ posture }: { posture: referee.SetupGuide['posture'] }) {
 export function SetupGuide({ rule }: { rule: referee.Exercise }) {
   const g = referee.setupGuide(rule);
   const portrait = usePortrait();
+  const kind = guideKind(rule.id);
   return (
     <section className="card setup-guide" aria-labelledby="setup-title">
       <h3 id="setup-title" style={{ margin: 0 }}>Set up your phone</h3>
       {g.orientation === 'landscape' && portrait && <RotateHint />}
+      {/* Squats and push-ups: the animated side / front guide. Other exercises: the plan from above (PART 2). */}
+      {kind && <PlacementGuide kind={kind} />}
       <div className="setup-body">
-        <Diagram posture={g.posture} />
+        {!kind && <Diagram posture={g.posture} />}
         <ol className="setup-steps">{g.steps.map((s) => <li key={s}>{s}</li>)}</ol>
       </div>
       {g.note && <p className="muted small" style={{ margin: 0 }}>{g.note}</p>}
