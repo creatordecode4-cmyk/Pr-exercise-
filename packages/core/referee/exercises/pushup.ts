@@ -187,6 +187,7 @@ export const pushupSupport: SupportSpec = {
   cheats: ['knees_down', 'hands_raised', 'hand_on_thigh', 'body_shift', 'bounce'],
   position: 'prone',
   close: true,
+  strictKnees: true,
   measures: () => ({
     faults: {
       hip_sag: hipLine,

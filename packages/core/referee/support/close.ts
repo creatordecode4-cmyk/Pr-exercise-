@@ -18,6 +18,12 @@ export const CLOSE_REP_TIP = 'Close mode, depth not checked: counted from your f
 export const UPPER_TIP = 'Depth is estimated in this view';
 export const UPPER_REP_TIP = 'Upper-body view, depth estimated: counted from your head and shoulders';
 export const UPPER_SHALLOW_TIP = 'Maybe not deep enough: depth is estimated in this view, try going a little lower';
+/**
+ * Full push-ups in the close / upper-body view: the legs are out of the picture, so a knee push-up can't be told from
+ * a full one. Said honestly, live and on the result (the set is labelled, not rejected: nothing is invented).
+ */
+export const LEGS_UNVERIFIED_TIP = 'Legs not visible: knee push-ups cannot be detected in this view. For an exact check put the phone about 2 m away.';
+export const UNVERIFIED_VIEW = 'Unverified view: legs not visible';
 /** Upper-body view with no steady top yet: a calm instruction, not an error. */
 export const HOLD_TOP = 'Hold the top position still for a second so counting can start';
 

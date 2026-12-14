@@ -90,6 +90,25 @@ export const SUPPORT = {
      * the shoulders' height above it. Straight legs: about 0.35-0.45. Knee on the floor: about 0.05.
      */
     KNEE_ON_FLOOR: 0.2,
+    /**
+     * STRICT knee check (Dec 2026 feedback: knee push-ups were counted as full ones). Unlike the other cheat checks
+     * (tips only, see ENFORCE) this one VOIDS the rep, but only when the legs are GENUINELY in the picture
+     * (lowerBodySeen: a confident hip with a knee or ankle in frame and reaching away from it) and the knee itself is
+     * seen at TRUST_CONF. Never from invented or inferred legs; in the close / upper-body view it does not run.
+     * Measured as above: knee height over the floor (the hands) / shoulder height over it, near lockout.
+     * Synthetic geometry: full push-up at the top ~0.4 (side and front at 2 m), knees on the floor ~0.05-0.1.
+     */
+    KNEE_STRICT: {
+      ENFORCE: true,
+      /** Below this share the knee is on the floor… */
+      DOWN: 0.2,
+      /** …and it must rise above this to count as off the floor again (hysteresis: no flicker on the edge). */
+      UP: 0.27,
+      /** Frames in a row (near lockout, legs genuinely seen) before "knee down" holds, and the same to clear. */
+      FRAMES: 6,
+      /** A rep is voided only if at least this many of its lockout frames had the knee seen down. */
+      MIN_REP_FRAMES: 6,
+    },
     /** Hands above the feet by this many torso lengths = hands on something raised (both must be seen). */
     HANDS_RAISED: { weak: 0.35, strong: 0.6 },
     /** A wrist this close to the hip (torso lengths) = a hand on the thigh instead of the floor. */

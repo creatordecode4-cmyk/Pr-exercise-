@@ -315,3 +315,82 @@ close-mode clips still pass all 23 checks.
 
 `portrait-390-upper-live.jpg`, `landscape-844-upper-live.jpg`: the Upper-body view badge, a shoulders-and-arms figure with
 no torso, red hip/knee/ankle dots, and one message. These come from a photo, not a person training.
+
+# Knee push-ups (Dec 2026, user feedback after the upper-body fix)
+
+## What the user saw
+
+Full push-ups counted well. Knee push-ups were also counted as full push-ups, with no message. In the upper-body view the
+legs are out of the picture. Elsewhere every cheat check was a tip only (`SUPPORT.ENFORCE = false`), so nothing flagged it.
+
+## What changed
+
+- **"Knee push-up" exercise** (`catalog.ts` → `knee_pushup`, referee `kneePushup` in `exercises/pushup_family.ts`). It is
+  PRACTICE ONLY: no `dbId`, so it is never saved and earns no XP, like wide, knuckle, incline and decline push-ups. It is
+  counted the same way as a push-up (elbow angle from any side, plus the close / upper-body view). There is no knee check,
+  and its body line runs shoulder-hip-**knee**.
+- **Variant chooser** (`lib/referee/variant.ts`, in the camera card above Start): **Full push-up / Knee push-up**.
+  - Full says "Knees must stay off the floor." Knee says "Practice only: not saved, no XP."
+  - The choice is remembered on this device (`pr.pushupVariant`). Choosing Knee switches the page to the practice exercise.
+  - The chooser is locked while a set runs, is saving, or failed to save, so switching can never drop an unsaved set.
+- **Strict knee check** (`support/judge.ts`, thresholds in `config.ts` → `PUSHUP.KNEE_STRICT`). It runs for full push-ups
+  only, and only when the legs are **genuinely** in the picture: `lowerBodySeen` on the raw frame, and the knee itself seen
+  at `TRUST_CONF` 0.7, not near the edge. That happens in side view or facing a phone on the floor about 2 m away.
+  - Signal: the knee's height above the hands divided by the shoulders' height above them, near lockout.
+    Full push-up about 0.4; knees on the floor about 0.05-0.1.
+  - Down below 0.2, back up only above 0.27 (hysteresis). It must hold 6 frames in a row, and a rep is voided only after 6
+    such frames.
+  - The rep is NOT counted, even though the other cheat checks are still tips only. The message, live in red and in the
+    summary: "Knee push-up detected: this does not count as a full push-up. Switch to Knee push-up for practice."
+  - When the legs are not genuinely visible (loose trousers, out of the picture, invented), this check does not run.
+- **Close / upper-body view, full push-up**: the knees can't be seen, so nothing is invented and no rep is rejected for it.
+  - The live tip says "Legs not visible: knee push-ups cannot be detected in this view. For an exact check put the phone
+    about 2 m away."
+  - The result summary carries the label **"Unverified view: legs not visible"**. It is a label, not a rejection; the set
+    still saves as before.
+- **Weak knee cues, logged only** (`support/cues.ts`). For every rep counted in the close / upper-body view, the "Save
+  landmarks" file gets one entry in a `cues` array. They are never used to judge:
+  - `noseShoulderTop/Bottom`: nose height above the shoulders, per shoulder width;
+  - `shoulderGrowth`: how much wider the shoulders look at the bottom than at the top;
+  - `headWristTop/Bottom`: nose height above the wrists, per shoulder width (null when the wrists are not seen).
+
+  The point is to find a real separating signal from recorded sets later.
+
+## Tests
+
+- `tests/knee-pushup.test.ts`, synthetic side view and front view at 2.2 m, legs in the picture:
+  - full push-ups count with no knee message;
+  - knee push-ups are not counted, with the switch message live in red and in the summary;
+  - the Knee push-up exercise counts the same knee push-ups with no knee tip.
+  - Legs below the trust confidence never void a rep. A 3-frame knee touch is not enough. A knee hovering between 0.2 and
+    0.27 after touching down stays "down".
+  - With confident knee points but `legsSeen` false, the judge ignores the knee.
+  - Catalog: `knee_pushup` has no dbId and can't be saved; the push-up still can.
+- `tests/upper-body.test.ts`: a full push-up set in the video-3 scene is labelled unverified, never flags knees, and logs one
+  cue per rep. The Knee push-up exercise there counts all 8, with no label.
+- `support.test.ts`: the old "knee push-up seen = tip only" case now expects the strict message.
+- Web: `variant.test.ts` (mapping, memory, broken storage, practice / never saved) and `landmarkFile.test.ts` (`cues`).
+- Each new rule was checked by switching it off: hysteresis (UP = DOWN), frames (1), ENFORCE off and the `legsSeen` guard
+  each made their test fail.
+
+Browser check (Chromium fake camera, 390 × 844 and 844 × 390, server answers mocked):
+- the chooser shows with Full first and the knees line; Knee switches the page and is remembered after a reload;
+- a Knee set sends nothing to the server and says "Practice set: not saved, earns no XP.";
+- a full push-up set from the upper-body clip shows the legs tip live, the "Unverified view" label in the summary, and
+  writes `cues` into the landmarks file; no page errors.
+
+The browser check also found a bug, now fixed: the camera card and the manual log shared one React `key`, so after switching
+the old camera card stayed on the page.
+
+## Not proven yet
+
+- Thresholds are synthetic geometry, not real recordings. A real knee push-up filmed from 2 m with the phone higher than
+  the floor may give a different share. Next step: record both kinds with **Save landmarks** and tune `KNEE_STRICT`.
+- Full push-up variants built on the push-up support (wide, knuckle, decline, diamond) get the same strict knee check.
+- In the close / upper-body view knee push-ups are still counted as full. The set is only labelled; the cues have not
+  been looked at on real data.
+
+## Screens (`knee-pushup/`, server answers mocked)
+
+`portrait-390-chooser-full`, `portrait-390-chooser-knee`, `portrait-390-summary-unverified` (the XP line is a mocked
+server answer), and the same three at `landscape-844-…`.

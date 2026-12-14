@@ -24,7 +24,11 @@ export function createLandmarkRecorder(max = MAX_LANDMARK_FRAMES) {
   };
 }
 
-export type LandmarkMeta = { exercise: string; aspect: number; savedAt: Date; note?: string };
+export type LandmarkMeta = {
+  exercise: string; aspect: number; savedAt: Date; note?: string;
+  /** Weak knee cues per rep counted in the close / upper-body view (logged for tuning, never judged). */
+  cues?: readonly referee.KneeCues[];
+};
 
 /**
  * The file's JSON text. Picture points: [x, y, z, confidence] with x in 0..aspect and y in 0..1 (1 = image height,
@@ -41,6 +45,8 @@ export function landmarkFile(frames: readonly referee.Frame[], meta: LandmarkMet
     savedAt: meta.savedAt.toISOString(),
     note: meta.note ?? 'Landmarks only: no video or pictures. Saved on this device, not uploaded.',
     droppedOldFrames: dropped,
+    // One entry per rep counted without the legs in view: candidate signals to tell knee push-ups apart later.
+    cues: meta.cues ?? [],
     frames: frames.map((f) => ({
       t: Math.round(f.t - t0),
       j: Object.fromEntries(Object.entries(f.j).map(([k, v]) => [k, round(v!)])),

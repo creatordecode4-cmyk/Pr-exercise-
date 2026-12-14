@@ -67,6 +67,9 @@ export const KNEES_HIDDEN_MESSAGES = {
 
 export const NOT_STANDING = 'Stand up straight on your own feet before you start';
 
+/** Strict knee check (legs genuinely seen): the rep is NOT counted. There is a practice exercise for knee push-ups. */
+export const KNEE_PUSHUP_STRICT = 'Knee push-up detected: this does not count as a full push-up. Switch to Knee push-up for practice.';
+
 /**
  * Level of a value against weak/strong limits. `dir` = which side is bad. Hysteresis: to drop back from a level,
  * the value must come back past the limit by `margin` (no flicker on the edge).
@@ -131,6 +134,11 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
   let kneesInferred = false, kneesSeen = false;
   let samples: Sample[] = [];
   let hiddenRun = 0, uprightRun = 0, standingOk = !spec.standing;
+  // Strict knee check: its own latch (more frames, hysteresis) and a count of this rep's frames with the knee down.
+  const strict = spec.strictKnees === true && !hold && spec.cheats.includes('knees_down');
+  const KS = SUPPORT.PUSHUP.KNEE_STRICT;
+  const strictLatch = createLatch(KS.FRAMES);
+  let strictFrames = 0;
   let live: SupportLive = { tip: null, banner: null, standingOk, debug: {} };
 
   const T = (p: PoseView) => {
@@ -140,6 +148,15 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
 
   /** Knee on the floor, seen: per frame. 2 = the knee is down at the hands' level. */
   const kneeOnFloor = (p: PoseView, nearTop: boolean): Level | null => {
+    const share = kneeShare(p, nearTop);
+    return share === null ? null : share < SUPPORT.PUSHUP.KNEE_ON_FLOOR ? 2 : 0;
+  };
+
+  /**
+   * A seen knee's height above the floor (the hands) as a share of the shoulders' height above it, near lockout.
+   * null = can't tell (knee not trusted, not near the top, floor unknown, or the knee far below the hands).
+   */
+  const kneeShare = (p: PoseView, nearTop: boolean): number | null => {
     const sp = sidePoints(p, ['shoulder', 'knee']);
     if (!sp || !nearTop) return null;
     const [s, k] = sp.pts;
@@ -151,7 +168,7 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
     }
     if (floor === null || floor - s[1] <= 0) return null;
     // Far below the hands (hands on a raised surface) is not "on the floor": that is the hands_raised check.
-    return Math.abs((floor - k[1]) / (floor - s[1])) < SUPPORT.PUSHUP.KNEE_ON_FLOOR ? 2 : 0;
+    return Math.abs((floor - k[1]) / (floor - s[1]));
   };
 
   /** Torso thresholds for the knee check: a bent-arm (forearm) plank sits lower than a straight-arm position. */
@@ -221,11 +238,25 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
   return {
     get live() { return live; },
 
-    /** Feed every frame (the trusted view) with the counter's phase and main angle. */
-    push(p: PoseView, t: number, phase: Phase | 'hold', a: number | null): SupportLive {
+    /**
+     * Feed every frame (the trusted view) with the counter's phase and main angle. `legsSeen` = the lower body is
+     * genuinely in the picture (lowerBodySeen on the raw frame): only then does the strict knee check run.
+     */
+    push(p: PoseView, t: number, phase: Phase | 'hold', a: number | null, legsSeen = false): SupportLive {
       const debug: SupportLive['debug'] = {};
       const levels = frameLevels(p, phase, a);
       let banner: string | null = null;
+      if (strict) {
+        const share = legsSeen ? kneeShare(p, a !== null && a >= top - SUPPORT.PUSHUP.LOCKOUT_ZONE) : null;
+        // Hysteresis: once down, the knee must rise past UP (not just DOWN) to clear.
+        const lvl = share === null ? null : share < (strictLatch.level === 2 ? KS.UP : KS.DOWN) ? 2 : 0;
+        if (strictLatch.push(lvl) === 2 && share !== null) {
+          strictFrames++;
+          if (KS.ENFORCE) banner = KNEE_PUSHUP_STRICT;
+        }
+        debug.knee_share = share === null ? null : Math.round(share * 100) / 100;
+        debug.knee_strict = strictLatch.level;
+      }
       let tipNow: string | null = null; // tips-only mode: a cheat seen right now is a calm tip, never a red banner
       for (const [c, v] of Object.entries(levels) as [CheatId, Level | null][]) {
         const l = latches[c].push(v);
@@ -271,6 +302,8 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
 
     /** A rep (or a hold unit) was judged: apply the support verdict and start a new rep. */
     endRep(rep: RepEvent): RepEvent {
+      const strictDown = strict && KS.ENFORCE && strictFrames >= KS.MIN_REP_FRAMES;
+      strictFrames = 0;
       const lv: Partial<Record<CheatId, Level>> = { ...repMax };
       const inRep = samples.filter((s) => IN_REP.has(s.phase));
       if (!hold) {
@@ -299,6 +332,8 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
       kneesInferred = kneesSeen = false;
       samples = hold ? [] : samples.filter((s) => s.phase === 'up').slice(-5);
 
+      // A knee genuinely seen on the floor: never a full push-up, whatever else the rep did.
+      if (strictDown) return { ...rep, valid: false, reason: KNEE_PUSHUP_STRICT };
       let strong = (Object.keys(lv) as CheatId[]).filter((c) => lv[c] === 2);
       let weak = (Object.keys(lv) as CheatId[]).filter((c) => lv[c] === 1);
       if (!SUPPORT.ENFORCE) {

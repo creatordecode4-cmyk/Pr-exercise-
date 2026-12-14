@@ -6,7 +6,7 @@ import { squat } from './squat.ts';
 import { plank } from './plank.ts';
 import { reverseLunge } from './reverse_lunge.ts';
 import { dip } from './dip.ts';
-import { declinePushup, inclinePushup, knucklePushup, pikePushup, wallPushup, widePushup } from './pushup_family.ts';
+import { declinePushup, inclinePushup, kneePushup, knucklePushup, pikePushup, wallPushup, widePushup } from './pushup_family.ts';
 
 /** Keyed by the exercises.id values seeded in supabase/migrations. Battles and saved sets use ONLY these. */
 export const EXERCISES: Record<string, Exercise> = {
@@ -26,6 +26,7 @@ export const REFEREES: Record<string, Exercise> = {
   ...EXERCISES,
   wide_pushup: widePushup,
   knuckle_pushup: knucklePushup,
+  knee_pushup: kneePushup,
   incline_pushup: inclinePushup,
   decline_pushup: declinePushup,
   wall_pushup: wallPushup,
@@ -34,5 +35,5 @@ export const REFEREES: Record<string, Exercise> = {
 };
 
 export { pushup, diamondPushup, pullup, squat, plank, reverseLunge, dip };
-export { widePushup, knucklePushup, inclinePushup, declinePushup, wallPushup, pikePushup, bodyLine } from './pushup_family.ts';
+export { widePushup, knucklePushup, kneePushup, inclinePushup, declinePushup, wallPushup, pikePushup, bodyLine } from './pushup_family.ts';
 export { trackPushupAnyAngle, createViewTracker, ANY_ANGLE, pushupSupport, LEG_PARTS, LEGS_HIDDEN_TIP } from './pushup.ts';

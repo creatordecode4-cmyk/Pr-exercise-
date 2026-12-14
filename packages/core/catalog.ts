@@ -62,6 +62,13 @@ export const CATALOG: readonly CatalogExercise[] = [
     howTo: 'Hands under shoulders, body straight, lower your chest to just above the floor and press back up.',
     cues: ['One straight line from head to heels', 'Elbows about 45° from your body', 'Arms fully straight at the top'],
     camera: 'full', referee: 'pushup', cameraNote: SIDE_PUSH, dbId: 'pushup' }),
+  // Practice only (no dbId: not saved, no XP). Chosen in the push-up variant chooser; a full push-up voids a rep
+  // when a knee is genuinely seen on the floor.
+  manual({ id: 'knee_pushup', name: 'Knee push-up', category: 'push', equipment: 'none', difficulty: 'Easy', muscles: ['chest', 'triceps', 'shoulders'],
+    howTo: 'Knees on a mat, hands under your shoulders, one straight line from head to knees; lower your chest and press back up.',
+    cues: ['One straight line from head to knees', 'Pad your knees with a mat or folded towel', 'Arms fully straight at the top'],
+    camera: 'full', referee: 'knee_pushup',
+    cameraNote: 'Practice only: counts reps and checks depth, lockout and the line from shoulders to knees. Not saved, no XP.' }),
   manual({ id: 'wide_pushup', name: 'Wide push-up', category: 'push', equipment: 'none', difficulty: 'Medium', muscles: ['chest', 'shoulders', 'triceps'],
     howTo: 'Hands wider than shoulder width, lower your chest between your hands, press back up.',
     cues: ['Keep your hips in line', 'Lower under control', 'Don’t let your elbows go straight out to the sides'],

@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  CHEAT_MESSAGES, createCloseCounter, createIntegrity, createSession, drawableFrame, genuineFrame, INTEGRITY_REASONS, lowerBodySeen, pushup, UPPER_TIP,
+  CHEAT_MESSAGES, createCloseCounter, createIntegrity, createSession, drawableFrame, genuineFrame, INTEGRITY_REASONS, lowerBodySeen, LEGS_UNVERIFIED_TIP, pushup, kneePushup, KNEE_PUSHUP_STRICT, summarize, UNVERIFIED_VIEW, UPPER_TIP,
 } from '../index.ts';
 import type { Frame, Joint, Landmark } from '../types.ts';
 
@@ -106,11 +106,37 @@ test('upper-body view: 8 push-ups count 8, at most 1 not counted, badge and dept
   const { reps, lives } = run(pushups(8));
   assert.ok(lives.some((l) => l.mode === 'upper'), 'switched to the upper-body view');
   assert.ok(lives.every((l) => l.mode !== 'close'), 'not mistaken for close mode');
-  assert.ok(lives.filter((l) => l.mode === 'upper').every((l) => l.tip === UPPER_TIP));
+  // Full push-up: the tip says the legs (knee push-ups) can't be checked from here (rep tips still say depth is estimated).
+  assert.ok(lives.filter((l) => l.mode === 'upper').every((l) => l.tip === LEGS_UNVERIFIED_TIP));
   assert.equal(reps.filter((r) => r.valid).length, 8, show(reps));
   assert.ok(reps.filter((r) => !r.valid).length <= 1, show(reps));
   const banners = new Set(lives.map((l) => l.banner));
   for (const bad of [INTEGRITY_REASONS.out_of_frame, INTEGRITY_REASONS.pose_jump, ...FORM, ...CHEATS]) assert.ok(!banners.has(bad), `showed: ${bad}`);
+});
+
+test('upper-body view, full push-up: the set is labelled "Unverified view: legs not visible", knees are never flagged', () => {
+  const s = createSession(pushup, ASPECT, { anyAngle: true, support: true });
+  const lives = pushups(8).map((f) => s.push(f));
+  const result = s.finish();
+  assert.equal(result.unverified, UNVERIFIED_VIEW);
+  assert.equal(summarize(result).unverified, UNVERIFIED_VIEW);
+  // No knee verdict from here: invented legs never void a rep or show a knee message.
+  const knee = [KNEE_PUSHUP_STRICT, ...Object.values(CHEAT_MESSAGES.knees_down)];
+  assert.ok(result.reps.every((r) => !knee.includes(r.reason ?? '')), show(result.reps));
+  assert.ok(lives.every((l) => !knee.includes(l.banner ?? '') && !knee.includes(l.tip ?? '')));
+  // Weak knee cues are logged once per rep counted in this view (never judged).
+  const cues = result.cues ?? [];
+  assert.equal(cues.length, result.reps.length);
+  assert.ok(cues.every((c, i) => c.rep === i + 1 && c.view === 'upper' && c.shoulderGrowth !== null && c.noseShoulderTop !== null), JSON.stringify(cues[0]));
+});
+
+test('upper-body view, knee push-up exercise: counted as practice, no "unverified" label (knees down is the exercise)', () => {
+  const s = createSession(kneePushup, ASPECT, { anyAngle: true, support: true });
+  const lives = pushups(8).map((f) => s.push(f));
+  const result = s.finish();
+  assert.equal(result.reps.filter((r) => r.valid).length, 8, show(result.reps));
+  assert.equal(result.unverified, null);
+  assert.ok(lives.filter((l) => l.mode === 'upper').every((l) => l.tip === UPPER_TIP));
 });
 
 test('upper-body view: different speeds and seeds (1.1 s to 2.4 s per rep) count every rep once', () => {
