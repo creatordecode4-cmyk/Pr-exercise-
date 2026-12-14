@@ -394,3 +394,141 @@ the old camera card stayed on the page.
 
 `portrait-390-chooser-full`, `portrait-390-chooser-knee`, `portrait-390-summary-unverified` (the XP line is a mocked
 server answer), and the same three at `landscape-844-…`.
+
+# Squats from the side and the front, and the phone placement guide (Dec 2026, PART 1)
+
+## What the user saw
+
+Push-ups counted well after the last fixes. Squats did not:
+- **Side view:** some reps were counted twice, and some were counted while the user just stood there or the phone shook.
+- **Front view (facing the phone):** nothing was counted at all.
+
+## What changed (web app, plus additive code in `packages/core`; no database or server change)
+
+### Shared foundation
+- **Posture gate for standing exercises** (`support/squat.ts` → `createStandingCheck`). The user must stand upright for
+  about 1 s (the existing `createPositionGate`, 1000 ms) before anything counts. If the posture is lost, the attempt in
+  progress is dropped. Walking counts as lost: the hips slide sideways fast, or the shoulders grow or shrink fast.
+- **One movement = one attempt:**
+  - a dip and re-dip on the way up stays one attempt;
+  - down and up in under `MIN_ATTEMPT_MS` (0.6 s) is a tracking spike or a shaking phone, so it is not an attempt;
+  - the 0.8 s per rep server rule is unchanged.
+- **Standing baseline.** The model learns the standing pose from upright frames with the hips near their highest point:
+  hip height, torso length, and thigh, shin and hip-to-ankle lengths. Depth is measured against this baseline, not
+  against fixed numbers.
+- **Several signals, with a cross-check:**
+  - the 2D side angle and the 3D world angle are averaged when they agree within 20°; otherwise the picture wins;
+  - when the signal source changes, the jump fades out over a few frames, so it never shows up as a fake rep;
+  - hidden joints never reject a rep.
+- **Honest stick figure:** unchanged in this PR. Inferred joints are still drawn as inferred, and the new squat model
+  draws no extra joints.
+
+### Squat, side view (best accuracy)
+- The knee angle comes from the 2D side picture, cross-checked with the 3D world angle. A hidden ankle is inferred.
+- The torso lean is judged in 2D when side-on, and only after 8 calm standing frames, so it no longer causes a false
+  "Stand tall" tip.
+- Depth rules:
+  - shallower than a half squat: **not counted** ("Not deep enough…");
+  - between a half squat and parallel: **counted, with a tip** ("Partial squat (counted)…");
+  - hips at or below the knees: full depth, no tip.
+
+### Squat, front view (works too)
+Signals, best first:
+1. Thigh and shin fold toward the lens: how much shorter they look than in the standing baseline.
+2. The 3D world knee angle.
+3. Hip and shoulder drop against the baseline. This is used when the knees or ankles are hidden, for example by loose
+   trousers. It uses a 7-frame median and a dead band, so a shaking phone is ignored.
+
+The view badge says **Front view**, and the tip says "Depth is estimated from the front. For the most exact depth put the
+phone at your side." A rep is never rejected because the knees or ankles are hidden.
+
+### Animated placement guide (`components/workout/PlacementGuide.tsx`, `lib/referee/placement.ts`)
+- Two pictures side by side, SVG only, with no images or video:
+  - **Side view** ("Best accuracy"): the phone at your side;
+  - **Front view** ("Works too"): you face the phone.
+
+  Each has a moving stick figure and a top view showing the phone on the floor or a stand, "≈ 2 m" away.
+- Below the pictures: "Keep the phone still", "Keep your whole body in view", "Fitted clothes help".
+- With `prefers-reduced-motion`, nothing moves; a faint bottom pose shows the movement instead.
+- Where it shows:
+  - in the setup card before the set (squat and the push-up family);
+  - from a **How to place the phone** button (camera screen, More menu, and the page), as a native `<dialog>`;
+  - **automatically** over the camera when counting can't start for 4 s. In that case it replaces the red error and
+    shows the one reason line, for example "Hips not visible: move back a little". **Hide** closes it, and the button
+    stays.
+- Exercises without a guide yet (lunges and the others) keep the old diagram (PART 2).
+
+## Squat thresholds (`packages/core/referee/support/config.ts` → `SUPPORT.SQUAT_COUNT`, plus the squat rep counter)
+
+| Setting | Value | What it does |
+|---|---|---|
+| Counter top / start / bottom / hysteresis | 160° / 145° / 110° / 8° | Knee angle states of the rep counter (`exercises/squat.ts`) |
+| `MIN_RANGE_DEG` | 35° | A movement smaller than this is not an attempt |
+| `MIN_KNEE_DEG` | 120° | Deeper than this counts; shallower is "Not deep enough" (not counted) |
+| Hip vs knee (fault `hip_below_knee`) | tip only | Above parallel: "Partial squat (counted)" |
+| `MIN_ATTEMPT_MS` | 600 ms | A quicker dip is a spike or shake, not an attempt |
+| `MIN_REP_MS` (server rule) | 800 ms | Faster reps are "too fast" (unchanged) |
+| Posture gate hold / lost | 1000 / 500 ms | Stand still about 1 s before counting; reset when the posture is lost |
+| `TOP_FRAMES`, `STAND_BAND` | 120 frames, 0.08 torso | Standing = hips within 0.08 torso of their highest point in about 4 s |
+| `BASE_FRAMES` / `BASE_FRAMES_MAX` | 10 / 60 | Frames needed for the standing baseline, and the most kept |
+| `VIEW_FRAMES` | 8 | Frames in a row before the Front / Side badge changes |
+| `MIN_SEGMENT` | 0.3 torso | A thigh or shin shorter than this is too foreshortened to use |
+| `SHIN_SHARE` | 0.43 | Shin hidden: the shin is taken to lean 0.43 of the thigh's angle |
+| `CROSS_DEG` | 20° | 2D and 3D angles within this are averaged |
+| `SHAKE_MEDIAN` | 7 frames | Median filter on the hip drop (knees hidden) |
+| `DEADBAND` | 0.07 | Hip drops smaller than this share of hip height are ignored (knees hidden) |
+| `HIDDEN_DEPTH_DOUBT` | 0.2 | Knees hidden: the depth guess leans toward "deep enough", so a partial tip shows only when clear |
+| `SWITCH_DECAY` | 0.85 / frame | The jump fades out when the signal source changes |
+| `WALK` | 300 ms, 1.5 torso/s, 0.6 /s | Walking sideways, or toward / away from the phone, breaks the posture gate |
+| `STANDING.SETTLE_FRAMES` | 8 | Calm standing frames before the torso lean is judged |
+
+## Tests
+
+- `packages/core/referee/tests/squat.test.ts`: a synthetic 3D body seen from a chosen angle, with optional world points,
+  phone shake, and seen / loose / hidden legs.
+  - Side: 10 clean squats = 10, side view, no front tip; a wobble at the bottom = one rep; a slow pause still counts.
+  - Front: 10 = 10 with the Front view badge and tip, including hidden knees and loose trousers; a 45° view also works.
+  - Standing still for 15 s, and a shaking phone (2 strengths): 0 reps and 0 attempts, side and front, every leg case.
+  - Squats with a shaking phone: 5 = 5. Walking past makes no attempts. A 0.55 s bob is not an attempt.
+  - Depth rules: a 140° squat is "Not deep enough" when the legs are seen; a 105° squat counts with the partial tip; a
+    full squat has no tip. With hidden legs, the shallow 140° dip is not counted and no rep is rejected.
+  - The posture gate: 0.3 s of standing is not enough; leaving the picture resets the attempt in progress.
+- `support.test.ts` and `guide.test.ts` were updated for the new rules (too shallow / partial, gate between reps, the
+  front-view note).
+- `apps/web/lib/referee/placement.test.ts`: which exercises get a guide, the pose keyframes, and when "can't count" shows
+  the guide.
+- Every new guard was switched off once to make sure a test fails: dead band, median, posture gate, walk check, minimum
+  attempt time, and the front legs path.
+
+Browser check (Chromium fake camera playing a face-only clip, 390 × 844 and 844 × 390):
+- the guide shows two animated panels, "Best accuracy" and the 3 tips;
+- the dialog opens from the button and Esc closes it;
+- when counting can't start, the red line shows first, then the guide replaces it (about 10 s after Start, which
+  includes the countdown); Hide works and the button stays;
+- the push-up guide shows; lunges have no guide yet;
+- reduced motion shows still pictures;
+- no page errors.
+
+## Not proven yet (needs real phone videos)
+
+- All counting numbers are tuned on synthetic geometry. Real MediaPipe world z from the front is noisy, and how much it
+  helps is unknown. Next step: record side and front sets with **Save landmarks** and tune `SQUAT_COUNT`.
+- With hidden legs, front depth is an estimate from the hip drop. Very tall or very short users, or a phone placed low
+  and tilted, may need different values.
+- If the phone is moved for good mid-set while the legs are hidden, counting stalls until the standing baseline re-learns
+  (a few seconds of standing).
+- The push-up depth bar now reads the session angle (`fromAngle`) instead of its own copy; push-up counting is unchanged.
+
+## Left for PART 2
+
+Lunges, dips, pull-ups and rows, plank and other holds, and every other camera exercise in the catalog, on the same
+foundation (posture gate, baseline, several signals, view badge), each with its own animated placement guide.
+
+## Screens (`squat-guide/`)
+
+- `portrait-390-squat-guide`: the setup card.
+- `portrait-390-squat-dialog`: the "How to place the phone" dialog.
+- `portrait-390-squat-help`: shown automatically over the camera, with the reason line.
+- `portrait-390-squat-guide-reduced`: reduced motion.
+- `portrait-390-pushup-guide`: the push-up guide.
+- `landscape-844-squat-guide`, `landscape-844-squat-dialog`, `landscape-844-squat-help`: the same in landscape.

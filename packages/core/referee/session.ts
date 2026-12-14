@@ -1,11 +1,12 @@
 // One live set: rep counter + anti-cheat + what the screen shows right now.
-import { anyAngleActive, createHoldCounter, createRepCounter, judge, SMOOTHING_WINDOW, supportOf, type JudgeOptions } from './engine.ts';
+import { anyAngleActive, createHoldCounter, createRepCounter, faultsOf, judge, SMOOTHING_WINDOW, supportOf, type JudgeOptions } from './engine.ts';
 import { FACING_LIMIT, facingRatio, movingAverage, poseView } from './geometry.ts';
 import { createIntegrity, INTEGRITY_REASONS, type IntegrityEvent, type IntegrityFlags } from './integrity.ts';
 import { trustedView } from './support/body.ts';
 import { createSupportJudge, NOT_STANDING } from './support/judge.ts';
 import { genuineFrame, lowerBodySeen } from './support/visible.ts';
 import { createPositionGate, inPushupPosition } from './support/position.ts';
+import { createStandingCheck } from './support/squat.ts';
 import { CLOSE_TIP, closeSizes, createCloseCounter, HOLD_TOP, LEGS_UNVERIFIED_TIP, looksClose, TOO_CLOSE, UNVERIFIED_VIEW, UPPER_TIP, type ScaleView } from './support/close.ts';
 import { createCueLog, type KneeCues } from './support/cues.ts';
 import { SUPPORT } from './support/config.ts';
@@ -96,7 +97,9 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     cueLog.reset();
   };
   const position = sup?.position ? createPositionGate() : null;
-  const live = ex.faults.filter((f) => f.live);
+  // Standing exercises (squat): standing in view, not walking. Push-ups: in a push-up position.
+  const standing = sup?.position === 'standing' ? createStandingCheck() : null;
+  const live = faultsOf(ex, opts).filter((f) => f.live);
   const liveMeasure = live.map((f) => counter.measureOf(f.id) ?? f.measure);
   const smoothLive = live.map(() => movingAverage(SMOOTHING_WINDOW));
   const smoothFacing = movingAverage(SMOOTHING_WINDOW * 2);
@@ -163,11 +166,14 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
 
       const before = phaseNow();
       const p = sup ? trustedView(poseView(frame), sup.inferable) : poseView(frame);
-      // Posture gate: no rep attempts unless in a push-up position (held about a second). Lost = start over.
+      // Posture gate: no rep attempts unless in position (push-up position, or standing in view) held about a
+      // second. Lost = start over (a rep in progress is dropped, the squat's standing baseline is taken again).
       let inPos: boolean | null = null;
       if (position && repCounter) {
-        inPos = position.push(inPushupPosition(p, sup!.position!), frame.t);
-        if (!inPos && repCounter.phase !== 'waiting') repCounter.reset();
+        const inRep = repCounter.phase === 'goingDown' || repCounter.phase === 'bottom' || repCounter.phase === 'goingUp';
+        const was = position.active;
+        inPos = position.push(standing ? standing.push(p, frame.t, inRep) : inPushupPosition(p, sup!.position as 'prone' | 'pike'), frame.t);
+        if (!inPos && (repCounter.phase !== 'waiting' || (was && standing))) repCounter.reset();
       }
       const rep = inPos === false ? null : counter.push(frame);
       const after = phaseNow();
@@ -217,7 +223,9 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       // About to switch to the upper-body view (lower body not in the picture): parts at the edge are expected there.
       const switching = close === null && scaleRun > 0 && trouble === 'out_of_frame';
       const camera = trouble && !switching ? INTEGRITY_REASONS[trouble] : null;
-      const support = supLive?.banner ?? null;
+      // Standing gate closed (bent over, leaning, walking, out of view): say how to start, calmly unless ENFORCE.
+      const notStanding = standing !== null && inPos === false;
+      const support = supLive?.banner ?? (notStanding && SUPPORT.ENFORCE ? NOT_STANDING : null);
       const cheating = support !== null && support !== NOT_STANDING;
 
       const valid = reps.filter((r) => r.valid);
@@ -232,7 +240,8 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         lastRep: done ?? state.lastRep,
         level: (failing || cheating) && !facing && !camera ? 'bad' : facing || camera || support || active.length ? 'warn' : 'good',
         view,
-        tip: supLive?.tip ?? null,
+        // Front view (squat): depth is estimated, so say where the phone gives the exact one.
+        tip: supLive?.tip ?? (notStanding && !SUPPORT.ENFORCE ? NOT_STANDING : null) ?? (view === 'front' && sup?.frontTip ? sup.frontTip : null),
         mode: 'normal',
         inPosition: inPos,
         debug: { ...debug, ...(position ? { position: inPos } : {}) },

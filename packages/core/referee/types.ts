@@ -37,8 +37,11 @@ export type Frame = {
 
 /** Where the camera sees the body from. */
 export type BodyView = 'front' | 'side';
-/** Where a primary angle came from: 3D world points, 2D picture points, both agreeing, or (front view, no 3D) shoulder drop. */
-export type AngleSource = 'world' | '2d' | 'blend' | 'shoulders';
+/**
+ * Where a primary angle came from: 3D world points, 2D picture points, both agreeing, or (front view, no 3D) shoulder
+ * drop. Squats also: 'legs' = thigh / shin height against standing (front view), 'hips' = hip drop (knees hidden).
+ */
+export type AngleSource = 'world' | '2d' | 'blend' | 'shoulders' | 'legs' | 'hips';
 
 /** Whether the exercise is ready for real use. UNTUNED = thresholds not yet checked on real recordings. */
 export type Tuning = 'synthetic' | 'untuned';
@@ -103,8 +106,17 @@ export type SupportSpec = {
   cheats: readonly CheatId[];
   /** Thresholds for the knee check (push-up from the top, or a straight-arm / forearm plank). */
   kneeTorsoDeg?: { weak: number; strong: number };
-  /** Posture gate: count rep attempts only in this position (push-ups: 'prone'; pike push-up: 'pike'). */
-  position?: 'prone' | 'pike';
+  /** Posture gate: count rep attempts only in this position (push-ups: 'prone'; pike push-up: 'pike'; squat: 'standing'). */
+  position?: 'prone' | 'pike' | 'standing';
+  /**
+   * Faults judged INSTEAD of the exercise's own with support checks on (the web app). The phone app keeps the old
+   * ones. Squats: partial depth is a tip, not a rejection.
+   */
+  faults?: readonly Fault[];
+  /** Shortest rep attempt (left the top -> back) with support checks on. Default SUPPORT.MIN_ATTEMPT_MS. */
+  minAttemptMs?: number;
+  /** A calm tip shown while the camera sees the person from the front (e.g. "depth is estimated"). */
+  frontTip?: string;
   /**
    * Full push-ups: a knee seen on the floor (legs genuinely in the picture) voids the rep even while the other cheat
    * checks are tips only (config: PUSHUP.KNEE_STRICT). In the close / upper-body view the legs are not seen, so

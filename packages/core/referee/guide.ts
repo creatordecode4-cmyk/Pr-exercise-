@@ -37,12 +37,12 @@ export function setupGuide(ex: Exercise): SetupGuide {
     posture: 'standing',
     steps: [
       'Stand the phone at about hip height, about 2.5 m away, leaning on something so it can’t slide',
-      'Stand side-on to the phone: your side faces it',
+      ex.id === 'squat' ? 'Stand side-on to the phone (best), or face it' : 'Stand side-on to the phone: your side faces it',
       'Your whole body in the picture, head to feet',
       LIGHT,
     ],
     note: ex.id === 'squat'
-      ? 'Side-on only: facing the camera, a squat’s depth can’t be measured (your knees bend toward the lens), so reps would not count.'
+      ? 'Side-on gives the most exact depth. Facing the phone works too: depth is then estimated from how far your hips drop and your thighs fold toward the lens.'
       : null,
   };
 }

@@ -98,6 +98,14 @@ export function createLatch(frames: number = SUPPORT.LATCH_FRAMES) {
   };
 }
 
+/** Torso tilt from vertical in the picture (2D), degrees: exact side-on. */
+function torsoTilt2d(p: PoseView): number | null {
+  const ch = bestChain(p, ['shoulder', 'hip']);
+  if (!ch) return null;
+  const [s, h] = ch.pts;
+  return Math.atan2(Math.abs(s[0] - h[0]), Math.abs(h[1] - s[1])) * (180 / Math.PI);
+}
+
 /** Value at a share (0..1) of a sorted copy. */
 const pct = (xs: number[], q: number) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -133,7 +141,7 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
   // replaces a form reason the rep already failed on.
   let kneesInferred = false, kneesSeen = false;
   let samples: Sample[] = [];
-  let hiddenRun = 0, uprightRun = 0, standingOk = !spec.standing;
+  let hiddenRun = 0, uprightRun = 0, standingOk = !spec.standing, topRun = 0;
   // Strict knee check: its own latch (more frames, hysteresis) and a count of this rep's frames with the knee down.
   const strict = spec.strictKnees === true && !hold && spec.cheats.includes('knees_down');
   const KS = SUPPORT.PUSHUP.KNEE_STRICT;
@@ -229,8 +237,13 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
       out.knee_cave = ok ? grade(Math.abs(lk![0] - rk![0]) / feet, c.weak, c.strong, 'below', latches.knee_cave.level) : null;
     }
     if (has('lean')) {
-      const tilt = torsoTilt(p), l = SUPPORT.STANDING.LEAN_DEG;
-      out.lean = tilt !== null && (phase === 'up' || phase === 'waiting') ? grade(tilt, l.weak, l.strong, 'above', latches.lean.level) : null;
+      // Side-on the picture shows the lean exactly; 3D depth (z) is noisy enough to fake a lean, so it is only used
+      // when the picture can't show it (facing the camera, where a forward lean is along z).
+      const tilt = sideOn(p) ? torsoTilt2d(p) : torsoTilt(p), l = SUPPORT.STANDING.LEAN_DEG;
+      // Judged only once the person has been back at the top a moment: coming up out of a squat the torso still
+      // leans, and the counter calls "top" a little early.
+      const settled = (phase === 'up' || phase === 'waiting') && topRun >= SUPPORT.STANDING.SETTLE_FRAMES;
+      out.lean = tilt !== null && settled ? grade(tilt, l.weak, l.strong, 'above', latches.lean.level) : null;
     }
     return out;
   };
@@ -244,6 +257,7 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
      */
     push(p: PoseView, t: number, phase: Phase | 'hold', a: number | null, legsSeen = false): SupportLive {
       const debug: SupportLive['debug'] = {};
+      topRun = phase === 'up' || phase === 'waiting' ? topRun + 1 : 0;
       const levels = frameLevels(p, phase, a);
       let banner: string | null = null;
       if (strict) {

@@ -14,11 +14,12 @@ test('guide: push-ups and plank are landscape, on the floor, side-on', () => {
   }
 });
 
-test('guide: squat is standing, side-on, and says why front view is not used', () => {
+test('guide: squat is standing, side-on is best, and facing the phone works too (estimated depth)', () => {
   const g = setupGuide(REFEREES.squat);
   assert.equal(g.posture, 'standing');
   assert.ok(g.steps.some((s) => /side-on/i.test(s)));
-  assert.match(g.note!, /facing the camera/);
+  assert.match(g.note!, /Facing the phone works too/);
+  assert.match(g.note!, /estimated/);
 });
 
 test('guide: every exercise the camera judges has light and full-body steps', () => {

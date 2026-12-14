@@ -22,6 +22,11 @@ export function supportOf(ex: Exercise, opts: JudgeOptions = {}): SupportSpec | 
   return opts.support && ex.support ? ex.support : null;
 }
 
+/** The faults judged with these options: the support spec's own when support checks are on and it has them. */
+export function faultsOf(ex: Exercise, opts: JudgeOptions = {}): readonly Fault[] {
+  return supportOf(ex, opts)?.faults ?? ex.faults;
+}
+
 /** The frame as the rules read it: with support checks, legs only count when seen clearly (support/body.ts). */
 const viewFor = (frame: Frame, sup: SupportSpec | null): PoseView => (sup ? trustedView(poseView(frame), sup.inferable) : poseView(frame));
 
@@ -107,13 +112,15 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
   const { top, start, bottom, hysteresis: H } = ex.primary;
   const any = anyAngleActive(ex, opts) ? ex.anyAngle! : null;
   const sup = supportOf(ex, opts);
+  const faults = faultsOf(ex, opts);
+  const minAttempt = sup?.minAttemptMs ?? SUPPORT.MIN_ATTEMPT_MS;
   const made = sup?.measures?.() ?? {};
   const measure = made.primary ?? any?.track() ?? ex.primary.track?.() ?? ex.primary.measure;
-  const faultMeasures: Measure[] = ex.faults.map((f) => made.faults?.[f.id] ?? any?.faults[f.id] ?? f.measure);
-  const sustain = ex.faults.map((f) => (sup && !f.fromPrimary ? sustainer(f) : (v: number | null) => v));
+  const faultMeasures: Measure[] = faults.map((f) => made.faults?.[f.id] ?? any?.faults[f.id] ?? f.measure);
+  const sustain = faults.map((f) => (sup && !f.fromPrimary ? sustainer(f) : (v: number | null) => v));
   // One-euro instead of a moving average: steadier when still, less lag at the bottom of a fast rep.
   const smoothPrimary = oneEuro();
-  const smoothFaults = ex.faults.map(() => movingAverage(SMOOTHING_WINDOW));
+  const smoothFaults = faults.map(() => movingAverage(SMOOTHING_WINDOW));
 
   let phase: Phase = 'waiting';
   let repNo = 0;
@@ -131,7 +138,7 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
   const begin = (a: number) => {
     low = a;
     high = -Infinity;
-    stats = ex.faults.map(() => null);
+    stats = faults.map(() => null);
   };
 
   const finish = (lockedOut: boolean, t: number): RepEvent => {
@@ -140,14 +147,14 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
     // set's start, which is always earlier, so it is never too fast here.
     const fast = lastEndT !== null && t - lastEndT < MIN_REP_MS;
     lastEndT = t;
-    const judged = verdict(ex.faults, stats, lockedOut ? null : ex.primary.lockoutMessage);
+    const judged = verdict(faults, stats, lockedOut ? null : ex.primary.lockoutMessage);
     // A form failure is the more useful reason; "too fast" only when that is the one thing wrong.
     const v = fast && judged.valid ? { ...judged, valid: false, reason: TOO_FAST } : judged;
     const angles: Record<string, number> = {
       [`${ex.primary.name}_min`]: round(low),
       [`${ex.primary.name}_top`]: round(high),
     };
-    ex.faults.forEach((f, i) => {
+    faults.forEach((f, i) => {
       const s = stats[i];
       if (s !== null) angles[f.id] = round(s, Math.abs(s) < 5 ? 3 : 1); // ratios: 3 decimals, degrees: 1
     });
@@ -168,10 +175,13 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
     /** Any-angle judging only: where the last primary angle came from. */
     get source(): AngleSource | null { return 'source' in measure ? (measure as { source: AngleSource | null }).source : null; },
     /** The measure this counter uses for a fault (the hidden-joint version with support checks). */
-    measureOf(id: string): Measure | null { const i = ex.faults.findIndex((f) => f.id === id); return i < 0 ? null : faultMeasures[i]; },
+    measureOf(id: string): Measure | null { const i = faults.findIndex((f) => f.id === id); return i < 0 ? null : faultMeasures[i]; },
 
     /** Forget the attempt in progress (posture lost, camera mode changed): back to waiting for the top. */
-    reset() { phase = 'waiting'; low = Infinity; high = -Infinity; topA = -Infinity; },
+    reset() {
+      phase = 'waiting'; low = Infinity; high = -Infinity; topA = -Infinity;
+      (measure as { reset?: () => void }).reset?.(); // e.g. the squat's standing baseline starts over
+    },
 
     /** Feed one frame. Returns a judged rep when one completes, else null. */
     push(frame: Frame): RepEvent | null {
@@ -184,7 +194,7 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
       }
       const a = smoothPrimary(raw, frame.t);
       angleNow = a;
-      const values = ex.faults.map((f, i) => {
+      const values = faults.map((f, i) => {
         if (f.fromPrimary) return a;
         const v = faultMeasures[i](p);
         return sustain[i](v === null || Number.isNaN(v) ? null : smoothFaults[i](v));
@@ -197,7 +207,7 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
         values.forEach((v, i) => {
           if (v === null) return;
           const cur = stats[i];
-          const pick = ex.faults[i].stat === 'min' ? Math.min : Math.max;
+          const pick = faults[i].stat === 'min' ? Math.min : Math.max;
           stats[i] = cur === null ? v : pick(cur, v);
         });
       }
@@ -225,7 +235,7 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
           if (a >= top) {
             phase = 'up';
             // Support checks: a dip too small or too short (a tracking spike) is not an attempt.
-            if (shallow() || (sup !== null && frame.t - attemptT < SUPPORT.MIN_ATTEMPT_MS)) { topA = a; return null; }
+            if (shallow() || (sup !== null && frame.t - attemptT < minAttempt)) { topA = a; return null; }
             topA = a;
             return finish(true, frame.t);
           }
