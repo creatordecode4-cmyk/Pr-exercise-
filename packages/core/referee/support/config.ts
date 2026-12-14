@@ -15,6 +15,23 @@
 //   - A fault worked out from inferred (not seen) joints is scaled down by INFERRED_WEIGHT.
 
 export const SUPPORT = {
+  /**
+   * Real videos (Dec 2026): with the legs out of frame the detector INVENTS hips, knees and ankles, and the cheat
+   * checks fired on almost every rep. Until they are tuned on real recordings every support / cheat check is a TIP
+   * ONLY: a rep is never "not counted" because of one. Set true to let strong evidence void a rep again.
+   */
+  ENFORCE: false,
+  /**
+   * "Genuinely visible": a landmark this close to the picture edge (image heights) counts as missing. Points at the
+   * edge or outside are almost always guessed. Applied to every joint with support checks on.
+   */
+  EDGE: 0.04,
+  /**
+   * An inferred body line (legs out of view) is capped here, below every hip sag / pike fail limit (0.08 / 0.1):
+   * hidden or out-of-frame legs can lower the form score, never reject a rep.
+   */
+  INFERRED_LINE_CAP: 0.07,
+
   /** Inferable joints (legs) are used only at or above this detector confidence. Below it they count as hidden. */
   TRUST_CONF: 0.7,
   /** Inferable joints hidden for this many frames in a row bring up the calm clothing tip (about 1 s). */
@@ -79,6 +96,71 @@ export const SUPPORT = {
     HAND_ON_THIGH: 0.35,
     /** How far the shoulders slide over the hands during one rep (torso lengths): rocking / shifting the body. */
     SHIFT: { weak: 0.5, strong: 0.8 },
+  },
+
+  /**
+   * Posture gate (push-ups): rep attempts are counted only while the person is in a push-up position, so standing,
+   * walking in, bending and picking up the phone make no attempts and no "not counted".
+   */
+  POSITION: {
+    /** In position this long before counting starts. ms. */
+    HOLD_MS: 1000,
+    /** Out of position this long = lost: the rep counter resets (a rep in progress is dropped, not judged). ms. */
+    LOST_MS: 500,
+    /** Wrists at or below the shoulders: a wrist may be above the shoulder by this share of the arm (picture). */
+    WRIST_ABOVE: 0.1,
+    /**
+     * Head down: the nose may be above the shoulder by at most this share of the shoulder-to-wrist distance.
+     * Standing with the arms down it is about 0.4; in a push-up 0.0-0.2.
+     */
+    HEAD_ABOVE: 0.3,
+    /**
+     * When the hips are genuinely seen (3D world, or 2D side-on): torso within this many degrees of horizontal.
+     * Standing is 90°, a push-up about 20°, an incline push-up about 45°. This is also "head not above the hips".
+     */
+    TORSO_DEG: 60,
+    /** A rep attempt needs at least this much elbow travel from the top. Smaller dips are ignored silently. deg. */
+    MIN_RANGE_DEG: 35,
+  },
+
+  /**
+   * Close mode: the phone lies on the floor about 0.5 m in front of the face and looks up. Only the head and
+   * shoulders are in view, so there is no elbow angle; reps are counted from how much bigger the face and shoulders
+   * look (closer to the lens) against a baseline taken at the top. Geometry: face 0.6 m above the floor and 0.5 m
+   * ahead of the phone at the top (0.78 m away), about 0.15 m above it at the bottom (0.52 m): about 1.5x bigger.
+   * Best effort, untuned.
+   */
+  CLOSE: {
+    /** Close when the hips are not seen AND the eyes are at least this far apart (image heights)… */
+    EYE_DIST: 0.045,
+    /** …or the shoulders at least this wide (image heights). At 2 m they are about 0.15. */
+    SHOULDER_WIDTH: 0.3,
+    /** Frames in a row to enter close mode, and to leave it (hysteresis: no flicker). */
+    ENTER_FRAMES: 10,
+    LEAVE_FRAMES: 30,
+    /** Baseline: the size must hold within this spread (max-min over median) for BASELINE_FRAMES frames. */
+    STABLE: 0.06,
+    BASELINE_FRAMES: 20,
+    /** ...or, on a slow device (few frames a second), at least this many frames spanning BASELINE_MIN_MS, so the
+     *  baseline is ready well before BASELINE_TIMEOUT_MS and slow phones are not told they are too close. */
+    BASELINE_MIN_FRAMES: 6,
+    BASELINE_MIN_MS: 1000,
+    /** Once one size is steady, the other may be up to this noisy (eye distance is a few pixels and jitters) and
+     *  still get a baseline, so the count goes on when the shoulders leave the frame at the bottom of a rep. */
+    SECOND_STABLE: 0.15,
+    /** A size under this fraction of the baseline in one frame is a tracking glitch (a push-up never halves your
+     *  face): the frame is skipped instead of being smoothed in. */
+    GLITCH_LOW: 0.6,
+    /** No stable baseline this long after entering close mode = "move the phone back". ms. */
+    BASELINE_TIMEOUT_MS: 4000,
+    /** Down: size at least this much bigger than the baseline (0.3 = +30%). */
+    DOWN: 0.3,
+    /** Up: back within this of the baseline. */
+    UP: 0.1,
+    /** The nose must also move at least this many eye distances between the top and the bottom (any direction). */
+    NOSE_MOVE: 0.3,
+    /** At the top, the baseline follows slow drift: this share per frame. */
+    DRIFT: 0.02,
   },
 
   /** Plank on the forearms. */

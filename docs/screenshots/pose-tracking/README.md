@@ -182,3 +182,66 @@ honest rep can look like a bounce: mostly a tip), and the squat hip-drop model f
 `portrait-live.jpg`, `landscape-live.jpg` (upright photo), `portrait-live-lying.jpg`, `landscape-live-lying.jpg`
 (photo turned on its side). These are photos, not a person training: they only show the screen stays the same
 (one reason line, no new panels) and that standing up gives no hip-line fault from the inferred legs.
+
+# Close mode, tips-only cheats and one message (Dec 2026)
+
+## What two real user videos showed
+
+- Phone 2 m away, whole body seen: "Hands on a raised surface" / "Knee push-up detected" on almost every rep.
+- Phone on the floor 0.5 m under the face: only head and shoulders in view. The model **invented** hips, knees and
+  ankles at the picture edge, the cheat checks fired on them, and "not counted" climbed (14 → 25 in 10 real
+  push-ups, "Rep 15 not counted" while standing). Two red banners stacked. Nothing said "too close".
+
+## What changed
+
+- **Cheat checks are tips only** (`SUPPORT.ENFORCE = false`). A rep is never "not counted" because of one; the code
+  stays and comes back with one switch once tuned on real recordings.
+- **Genuinely visible only** (`support/visible.ts`). A point within 4% of the picture edge counts as missing.
+  Hips, knees and ankles also need confidence ≥ 0.7. Invented points never reach a rule. A body line worked out from
+  hidden legs is capped below every fail limit, so it can lower the form score but never reject a rep.
+- **Posture gate** (`support/position.ts`). Reps are counted only in a push-up position held about 1 s: leaning on
+  the hands, wrists at or below the shoulders, head not above the hips, torso within 60° of horizontal. It resets
+  when lost. While not in position there are no rep attempts and no form messages. A dip of less than 35° from the
+  top is silently ignored ("not counted" only for real attempts).
+- **Close mode** (`support/close.ts`). When the hips are not seen and the face or shoulders are big in the picture
+  (eyes ≥ 4.5% / shoulders ≥ 30% of the picture height, held 10 frames), the badge says **Close mode**. The count
+  then comes from size: eye distance and shoulder width against a baseline taken while you hold the top (20 steady
+  frames, or 6 over 1 s on a slow phone).
+  - Down: the size grows 30%.
+  - Up: the size is back within 10% of the baseline.
+  - The nose must also move, so a lean toward the phone is not a rep.
+  - Smoothed, with hysteresis; one-frame tracking glitches are skipped. The 0.8 s per rep rule still applies.
+  - Every close rep counts with the tip "Close mode, depth not checked". Depth and body line are not visible from there.
+  - All thresholds, with comments, are in `support/config.ts` → `CLOSE`.
+- **Too close.** In close mode with no steady top for 4 s, ONE instruction: "Move the phone back to about 2 m so your
+  whole body is in view (or lay it flat 1.5 m away)." The setup tips show a small distance diagram.
+- **One message at a time** over the video: small, near the bottom, at most two lines for the long instruction.
+  Priority: note > rep result (2 s) > camera problem > form fault > tip.
+- **Save landmarks** (More): the whole set's per-frame landmarks and world landmarks as a small JSON file in
+  downloads. No video, nothing uploaded. Meant for tuning on real sets.
+
+## Tests (`packages/core/referee/tests/close-mode.test.ts`, synthetic pinhole cameras)
+
+- Standing, moving the arms and bending into position: 0 attempts. Then 3 push-ups and standing up: exactly 3.
+- Small wobbles at the top: 0 attempts. Hips low but position not confirmed: no red form message.
+- 10 clean push-ups count 10 in side view, front view at 2 m and close mode (with invented legs at the edge).
+- Close mode at 5 frames a second: no "move back" message, all reps counted.
+- Noisy eye distance with the shoulders leaving the frame, and a one-frame glitch at the bottom: no lost or double reps.
+- Invented or edge legs never reject a rep or cause a cheat tip.
+- Each new rule was checked by switching it off and seeing its test fail.
+
+Browser check: a face close-up clip made from the test photo, zooming like a push-up toward a floor phone. It showed
+Close mode and counted 7 reps for 7 face peaks in the saved landmarks.
+
+## Not proven yet (needs the real videos)
+
+- Thresholds are synthetic: `CLOSE.DOWN` 30% assumes the face roughly doubles at the bottom (0.5 m → 0.25 m).
+- Close mode does not check depth or body line. It says so on every rep.
+- The posture gate has not been tried on kneeling or incline set-ups by real users.
+- The diagram is a sketch, not a tested illustration.
+- Next step: record both real set-ups with **Save landmarks**, then tune `CLOSE` and the cheat thresholds.
+
+## Screens (`close-mode/`, Chromium fake camera)
+
+`close-mode-live` (face close-up: badge, 2 reps, one line), `portrait-waiting-diagram`, `portrait-live-one-message`,
+`landscape-live-one-message`, `landscape-waiting`, `portrait-more-save-landmarks`.

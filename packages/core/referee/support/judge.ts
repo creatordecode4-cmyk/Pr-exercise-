@@ -226,11 +226,13 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
       const debug: SupportLive['debug'] = {};
       const levels = frameLevels(p, phase, a);
       let banner: string | null = null;
+      let tipNow: string | null = null; // tips-only mode: a cheat seen right now is a calm tip, never a red banner
       for (const [c, v] of Object.entries(levels) as [CheatId, Level | null][]) {
         const l = latches[c].push(v);
         repMax[c] = Math.max(repMax[c] ?? 0, l) as Level;
         debug[c] = l;
-        if (l === 2) banner ??= message(c).strong;
+        if (l >= 1) tipNow ??= message(c).weak;
+        if (l === 2 && SUPPORT.ENFORCE) banner ??= message(c).strong;
       }
 
       // Per-rep evidence.
@@ -256,12 +258,12 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
         const tilt = torsoTilt(p);
         uprightRun = tilt !== null && tilt < SUPPORT.STANDING.UPRIGHT_DEG && (phase === 'up' || phase === 'waiting') && latches.lean.level === 0 ? uprightRun + 1 : 0;
         if (uprightRun >= SUPPORT.STANDING.FRAMES) standingOk = true;
-        banner ??= standingOk ? null : NOT_STANDING;
+        if (!standingOk) { if (SUPPORT.ENFORCE) banner ??= NOT_STANDING; else tipNow ??= NOT_STANDING; }
       }
 
       // Calm clothing tip.
       hiddenRun = hiddenParts(p, spec.inferable).length ? hiddenRun + 1 : 0;
-      const tip = hiddenRun >= SUPPORT.HIDDEN_TIP_FRAMES ? spec.hiddenTip : null;
+      const tip = tipNow ?? (hiddenRun >= SUPPORT.HIDDEN_TIP_FRAMES ? spec.hiddenTip : null);
       debug.torso_deg = Math.round(samples[samples.length - 1].drop ?? NaN) || null;
       live = { tip, banner, standingOk, debug };
       return live;
@@ -297,8 +299,17 @@ export function createSupportJudge(ex: Exercise, spec: SupportSpec) {
       kneesInferred = kneesSeen = false;
       samples = hold ? [] : samples.filter((s) => s.phase === 'up').slice(-5);
 
-      const strong = (Object.keys(lv) as CheatId[]).filter((c) => lv[c] === 2);
-      const weak = (Object.keys(lv) as CheatId[]).filter((c) => lv[c] === 1);
+      let strong = (Object.keys(lv) as CheatId[]).filter((c) => lv[c] === 2);
+      let weak = (Object.keys(lv) as CheatId[]).filter((c) => lv[c] === 1);
+      if (!SUPPORT.ENFORCE) {
+        // Tips only (see config.ts): the rep counts, the cheat becomes its tip.
+        // Clear evidence of a cheat is the most useful tip, ahead of a form warning; the rep still counts.
+        if (strong.length && rep.valid) {
+          return { ...rep, reason: message(strong[0]).weak, form_score: Math.max(0, Math.round((rep.form_score - 0.1) * 100) / 100) };
+        }
+        weak = [...strong, ...weak]; strong = [];
+        if (spec.standing && !standingOk) return { ...rep, reason: rep.reason ?? NOT_STANDING };
+      }
       if (spec.standing && !standingOk) return { ...rep, valid: false, reason: NOT_STANDING };
       if (strong.length) {
         const why = strong[0] === 'knees_down' && kneesHidden ? KNEES_HIDDEN_MESSAGES[hold ? 'hold' : 'reps'] : message(strong[0]).strong;

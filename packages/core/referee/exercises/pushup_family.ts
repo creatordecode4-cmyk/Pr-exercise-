@@ -53,7 +53,7 @@ export const wallPushup: RepExercise = {
   faults: [pushup.faults[0], straightBody],
   anyAngle: undefined, // nearly upright body: the any-angle body line (built for a body along the floor) does not fit
   // Upright body: no floor, and the shoulder-over-hand shift has no stable direction. Body line needs seen ankles.
-  support: { ...pushupSupport, cheats: ['hand_on_thigh', 'bounce'], measures: undefined },
+  support: { ...pushupSupport, cheats: ['hand_on_thigh', 'bounce'], measures: undefined, position: undefined, close: false },
 };
 
 /** Pike push-up: hips stay high on purpose. Checks depth and that the pike holds (hips don't drop). */
@@ -63,7 +63,7 @@ export const pikePushup: RepExercise = {
   primary: { ...pushup.primary, top: 155, start: 140, bottom: 105 },
   anyAngle: undefined, // the pike check is a 2D side-view angle: side-on only
   // Hips high on purpose (not a knee push-up), and the shoulders travel forward over the hands by design.
-  support: { ...pushupSupport, needed: ['shoulder', 'elbow', 'wrist', 'hip'], cheats: ['hand_on_thigh', 'bounce'], measures: undefined },
+  support: { ...pushupSupport, needed: ['shoulder', 'elbow', 'wrist', 'hip'], cheats: ['hand_on_thigh', 'bounce'], measures: undefined, position: 'pike', close: false },
   faults: [
     { ...pushup.faults[0], warn: 95, fail: 110, message: 'Not deep enough: bring your head toward the floor' },
     {

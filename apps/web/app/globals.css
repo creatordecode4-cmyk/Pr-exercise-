@@ -355,9 +355,6 @@ html.lite .re-em { animation: none; opacity: .6; }
 .cam-tips ul[hidden] { display: none; }
 .cam-tips li { flex: none; padding: 5px 10px; border-radius: 999px; background: rgba(40,28,0,.6); border: 1px solid rgba(255,183,77,.55); color: #ffd99a; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .cam-more { flex-basis: 100%; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
-.cam-rep { justify-self: center; margin: 0; padding: 8px 14px; border-radius: 12px; font-weight: 700; color: #fff; max-width: 560px; text-align: center; }
-.cam-rep.ok { background: rgba(11,122,85,.92); }
-.cam-rep.bad { background: rgba(192,31,60,.94); }
 div.cam canvas.cam-avatar { position: absolute; inset: auto; width: 120px; height: 120px; top: calc(76px + env(safe-area-inset-top)); border-radius: 16px; background: var(--cam-scrim); pointer-events: none; }
 div.cam[data-bar='right'] canvas.cam-avatar { left: calc(12px + env(safe-area-inset-left)); right: auto; }
 div.cam[data-bar='left'] canvas.cam-avatar { right: calc(12px + env(safe-area-inset-right)); left: auto; }
@@ -380,3 +377,17 @@ div.cam canvas.cam-avatar[hidden] { display: none; }
   .cam-quality { --cam-top-h: 70px; }
   .cam-quality li { min-width: 0; padding: 0 2px; }
 }
+
+/* The ONE message over the video while counting: small, near the bottom, never stacked. Long instructions
+   (move the phone back) may take a second line instead of being cut off. */
+.cam-hint.one { font-size: 13px; line-height: 1.3; padding: 6px 12px; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cam-hint.one.calm { background: var(--cam-scrim); }
+.cam-hint.one.ok { background: rgba(11,122,85,.92); }
+.cam-hint.one.bad { background: rgba(192,31,60,.94); }
+.cam-view.close { background: rgba(124,92,255,.85); }
+.cam-tips ul { align-items: center; }
+/* Distance diagram chip: as short as the other chips so the tips row never grows into the middle of the screen. */
+.cam-tips li.cam-tip-diagram { padding: 2px 10px 2px 6px; border-radius: 12px; }
+.cam-diagram { margin: 0; display: flex; align-items: center; gap: 6px; color: #ffd99a; }
+.cam-diagram svg { flex: none; }
+.cam-diagram figcaption { font-size: 12px; }

@@ -6,6 +6,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createSession, NOT_STANDING, CHEAT_MESSAGES, KNEES_HIDDEN_MESSAGES, LEGS_HIDDEN_TIP, plank, pushup, squat, inclinePushup, wallPushup, pikePushup, diamondPushup, REFEREES, grade, createLatch } from '../index.ts';
 import type { Exercise, Frame, Joint, RepEvent } from '../types.ts';
+import { SUPPORT } from '../support/config.ts';
+import type { TestContext } from 'node:test';
+
+/** The cheat checks are tips only by default (config ENFORCE: false). These tests turn enforcement on for one test. */
+function enforceIn(t: TestContext) {
+  const s = SUPPORT as { ENFORCE: boolean };
+  s.ENFORCE = true;
+  t.after(() => { s.ENFORCE = false; });
+}
 
 const FPS = 30, DT = 1000 / FPS, RAD = Math.PI / 180;
 const UPPER = 0.33, FORE = 0.29, TORSO = 0.5, THIGH = 0.45, SHIN = 0.45;
@@ -139,7 +148,8 @@ test('support, push-up: loose trousers do NOT reject reps (the old path, without
 });
 
 for (const legs of ['seen', 'hidden'] as const) {
-  test(`support, push-up, legs ${legs}: a knee push-up is not counted as a full push-up`, () => {
+  test(`support, push-up, legs ${legs}: a knee push-up is not counted as a full push-up [ENFORCE on]`, (t) => {
+    enforceIn(t);
     const { reps } = run(pushup, pushSet([80, 80], { legs, knees: true }));
     assert.equal(reps.length, 2);
     for (const r of reps) {
@@ -151,7 +161,8 @@ for (const legs of ['seen', 'hidden'] as const) {
   });
 }
 
-test('support, push-up, legs hidden: sagging hips are still caught (hip vs the inferred leg line)', () => {
+test('support, push-up, legs hidden: sagging hips are still caught (hip vs the inferred leg line) [ENFORCE on]', (t) => {
+    enforceIn(t);
   const { reps } = run(pushup, pushSet([80, 80], { legs: 'hidden', sag: 0.14 }));
   assert.equal(reps.length, 2);
   assert.ok(reps.every((r) => !r.valid && /sagging/i.test(r.reason ?? '')), reasons(reps));
@@ -162,7 +173,8 @@ test('support, push-up, legs hidden: a mild sag is counted (inferred evidence co
   assert.ok(reps.every((r) => r.valid), reasons(reps));
 });
 
-test('support, push-up: hands on a raised surface are caught', () => {
+test('support, push-up: hands on a raised surface are caught [ENFORCE on]', (t) => {
+    enforceIn(t);
   const { reps } = run(pushup, pushSet([80, 80], { hands: 0.45 }));
   assert.ok(reps.length >= 1);
   assert.ok(reps.every((r) => !r.valid && r.reason === CHEAT_MESSAGES.hands_raised.strong), reasons(reps));
@@ -174,19 +186,21 @@ test('support, incline push-up: hands on the bench are the exercise, not a cheat
   assert.ok(reps.every((r) => r.reason !== CHEAT_MESSAGES.hands_raised.strong && r.reason !== CHEAT_MESSAGES.knees_down.strong), reasons(reps));
 });
 
-test('support, push-up: a hand on the thigh is caught', () => {
+test('support, push-up: a hand on the thigh is caught [ENFORCE on]', (t) => {
+    enforceIn(t);
   const { reps, lives } = run(pushup, pushSet([80, 80], { thigh: true }));
   assert.ok(reps.length >= 1);
   assert.ok(reps.every((r) => !r.valid && r.reason === CHEAT_MESSAGES.hand_on_thigh.strong), reasons(reps));
   assert.ok(lives.some((l) => l.banner === CHEAT_MESSAGES.hand_on_thigh.strong && l.level === 'bad'));
 });
 
-test('support, push-up: rocking the body over the hands is caught', () => {
+test('support, push-up: rocking the body over the hands is caught [ENFORCE on]', (t) => {
+    enforceIn(t);
   // Shift the shoulders forward and back by up to 0.45 m during each rep (rocking).
   const n = rng(4);
-  let t = 0;
+  let time = 0;
   const out: Frame[] = [];
-  const push = (a: number, shift: number) => { out.push(toFrame(t, pushBody(a, { shift }), {}, n)); t += DT; };
+  const push = (a: number, shift: number) => { out.push(toFrame(time, pushBody(a, { shift }), {}, n)); time += DT; };
   for (let k = 0; k < 45; k++) push(170, 0);
   for (let r = 0; r < 2; r++) {
     for (let k = 1; k <= 48; k++) {
@@ -303,19 +317,22 @@ test('support, squat: front view with hidden legs still counts (knee angle from 
   assert.ok(reps.every((r) => r.valid), reasons(reps));
 });
 
-test('support, squat: a hand held on a chair or wall is caught', () => {
+test('support, squat: a hand held on a chair or wall is caught [ENFORCE on]', (t) => {
+    enforceIn(t);
   const { reps } = run(squat, squatSet([40, 40], { anchor: true, legs: 'hidden' }));
   assert.equal(reps.length, 2);
   assert.ok(reps.every((r) => !r.valid && r.reason === CHEAT_MESSAGES.hand_anchor.strong), reasons(reps));
 });
 
-test('support, squat: hands pressing on the knees are caught', () => {
+test('support, squat: hands pressing on the knees are caught [ENFORCE on]', (t) => {
+    enforceIn(t);
   const { reps } = run(squat, squatSet([40, 40], { onKnees: true }));
   assert.equal(reps.length, 2);
   assert.ok(reps.every((r) => !r.valid && r.reason === CHEAT_MESSAGES.hands_on_knees.strong), reasons(reps));
 });
 
-test('support, squat: knees caving in (front view) are caught; knees over the toes are not', () => {
+test('support, squat: knees caving in (front view) are caught; knees over the toes are not [ENFORCE on]', (t) => {
+    enforceIn(t);
   const caved = run(squat, squatSet([40, 40], { front: true, cave: 0.6 })).reps;
   assert.equal(caved.length, 2);
   assert.ok(caved.every((r) => !r.valid && r.reason === CHEAT_MESSAGES.knee_cave.strong), reasons(caved));
@@ -323,13 +340,15 @@ test('support, squat: knees caving in (front view) are caught; knees over the to
   assert.ok(clean.every((r) => r.valid), reasons(clean));
 });
 
-test('support, squat: leaning on a wall from the start: reps wait for standing up straight', () => {
+test('support, squat: leaning on a wall from the start: reps wait for standing up straight [ENFORCE on]', (t) => {
+    enforceIn(t);
   const { reps, lives } = run(squat, squatSet([40, 40], { lean: 40 }));
   assert.ok(lives.some((l) => l.banner === NOT_STANDING));
   assert.ok(reps.every((r) => !r.valid), reasons(reps));
 });
 
-test('support, squat: leaning on something between reps is caught', () => {
+test('support, squat: leaning on something between reps is caught [ENFORCE on]', (t) => {
+    enforceIn(t);
   const { reps } = run(squat, squatSet([40, 40, 40], { per: (i) => ({ lean: i === 1 ? 42 : 5 }) }));
   assert.equal(reps.length, 3);
   assert.equal(reps[0].valid, true, reasons(reps));
@@ -371,7 +390,8 @@ for (const legs of ['seen', 'loose', 'hidden'] as const) {
   });
 }
 
-test('support, plank: resting on the knees (seen) is not counted', () => {
+test('support, plank: resting on the knees (seen) is not counted [ENFORCE on]', (t) => {
+    enforceIn(t);
   const { reps } = run(plank, plankSet(7, { knees: true }));
   assert.ok(reps.length >= 3);
   assert.ok(reps.every((r) => !r.valid && /knees/i.test(r.reason ?? '')), reasons(reps));
@@ -384,7 +404,8 @@ test('support, plank: knees hidden and maybe down: counted with a tip, never a w
   assert.ok(reps.some((r) => /knees/i.test(r.reason ?? '')), 'a knee tip is shown');
 });
 
-test('support, plank, legs hidden: hips sagging are still caught', () => {
+test('support, plank, legs hidden: hips sagging are still caught [ENFORCE on]', (t) => {
+    enforceIn(t);
   const { reps } = run(plank, plankSet(7, { legs: 'hidden', sag: 0.16 }));
   assert.ok(reps.length >= 3);
   assert.ok(reps.some((r) => !r.valid && /sagging/i.test(r.reason ?? '')), reasons(reps));
@@ -418,4 +439,31 @@ test('support: standing up (not in position) never shows a hip-line fault from t
   const frames = squatSet([178], { legs: 'hidden' }).slice(0, 40);
   const { lives } = run(pushup, frames);
   assert.ok(lives.every((l) => !/sagging|too high/i.test(l.banner ?? '')), JSON.stringify(lives.map((l) => l.banner)));
+});
+
+// ---------- default: tips only (real videos, Dec 2026) ----------
+
+test('support, tips only (default): every cheat keeps the rep counted, with its tip, and never shows a red banner', () => {
+  assert.equal(SUPPORT.ENFORCE, false);
+  const cases: [Exercise, Frame[], string][] = [
+    [pushup, pushSet([80, 80], { knees: true }), CHEAT_MESSAGES.knees_down.weak],
+    [pushup, pushSet([80, 80], { hands: 0.45 }), CHEAT_MESSAGES.hands_raised.weak],
+    [pushup, pushSet([80, 80], { thigh: true }), CHEAT_MESSAGES.hand_on_thigh.weak],
+    [squat, squatSet([40, 40], { anchor: true, legs: 'hidden' }), CHEAT_MESSAGES.hand_anchor.weak],
+    [squat, squatSet([40, 40], { onKnees: true }), CHEAT_MESSAGES.hands_on_knees.weak],
+    [squat, squatSet([40, 40], { front: true, cave: 0.6 }), CHEAT_MESSAGES.knee_cave.weak],
+  ];
+  for (const [ex, frames, tip] of cases) {
+    const { reps, lives } = run(ex, frames);
+    assert.ok(reps.length >= 1, tip);
+    assert.ok(reps.every((r) => r.valid), `${tip}: ${reasons(reps)}`);
+    assert.ok(reps.some((r) => r.reason === tip), `${tip}: ${reasons(reps)}`);
+    assert.ok(lives.every((l) => l.level !== 'bad'), `${tip}: never red`);
+    // Per-frame cheats also show live as the calm tip (the hand-on-a-support check is judged per rep).
+    if (tip !== CHEAT_MESSAGES.hand_anchor.weak) assert.ok(lives.some((l) => l.tip === tip), `${tip}: shown live as the calm tip`);
+  }
+  const plankKnees = run(plank, plankSet(7, { knees: true })).reps;
+  assert.ok(plankKnees.every((r) => r.valid), reasons(plankKnees));
+  const leaning = run(squat, squatSet([40, 40], { lean: 40 })).reps;
+  assert.ok(leaning.every((r) => r.valid), reasons(leaning));
 });

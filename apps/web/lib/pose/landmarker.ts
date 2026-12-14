@@ -81,7 +81,7 @@ const toWorld = (res: PoseLandmarkerResult, rot: Rot, t: number): referee.Frame[
   const m = res.worldLandmarks?.[0];
   if (!m) return undefined;
   const flat = flatten(m.map((p) => ({ ...unrotateWorld({ x: p.x, y: p.y, z: p.z }, rot), visibility: 1 })));
-  const j = referee.fromFlat(flat, BLAZEPOSE_NAMES, 1, t).j;
+  const j = referee.fromFlat(flat, BLAZEPOSE_NAMES, 1, t, referee.FACE_JOINTS).j;
   const w: NonNullable<referee.Frame['w']> = {};
   for (const [k, v] of Object.entries(j)) if (v) w[k as referee.Joint] = [v[0], v[1], v[2]];
   return w;
@@ -160,7 +160,7 @@ export async function loadPose(): Promise<Pose> {
       }
 
       const tracked = filter.push(marks, t);
-      const frame: referee.Frame = tracked.marks ? referee.fromFlat(flatten(tracked.marks), BLAZEPOSE_NAMES, aspect, t) : { t, j: {} };
+      const frame: referee.Frame = tracked.marks ? referee.fromFlat(flatten(tracked.marks), BLAZEPOSE_NAMES, aspect, t, referee.FACE_JOINTS) : { t, j: {} }; // eyes: close mode
       // World points only for a body the model really sees this frame (not one held over a pose jump).
       if (tracked.marks && marks && !tracked.holdingJump) {
         const w = toWorld(res, rot, t);

@@ -73,8 +73,9 @@ export type GateState = { ready: boolean; reason: string | null };
 export function createCountGate(parts: readonly GatePart[]) {
   let since: number | null = null, lastOk = -Infinity;
   return {
-    push(conf: readonly number[], t: number): GateState {
-      const g = gateCheck(conf, parts, since === null ? GATE.MIN_CONF : GATE.KEEP_CONF);
+    /** `close`: the phone is close under the face (core looksClose): head and shoulders are enough to start. */
+    push(conf: readonly number[], t: number, close = false): GateState {
+      const g = close ? { ok: true, missing: null, nobody: false } : gateCheck(conf, parts, since === null ? GATE.MIN_CONF : GATE.KEEP_CONF);
       if (g.ok) lastOk = t;
       else if (since === null || t - lastOk > GATE.GRACE_MS) {
         since = null;
