@@ -49,11 +49,12 @@ const MESSAGE_ORDER: PartId[] = ['elbows', 'wrists', 'shoulders', 'hips', 'knees
  * A short plain message for the first part the camera cannot see, or null when every part is at least amber.
  * Names the near side's joint ("Left elbow"), since that is the side that should face the camera.
  */
-export function qualityMessage(conf: readonly number[]): string | null {
+export function qualityMessage(conf: readonly number[], only?: readonly PartId[]): string | null {
   const parts = partQuality(conf);
   if (parts.every((p) => p.level === 'bad')) return 'Nobody found: step into the picture, head to feet';
   const side = nearSide(conf) === 'left' ? 'Left' : 'Right';
   for (const id of MESSAGE_ORDER) {
+    if (only && !only.includes(id)) continue; // e.g. facing the camera, hidden feet are fine for push-ups
     const q = parts.find((p) => p.id === id)!;
     if (q.level !== 'bad') continue;
     const name = PARTS.find((p) => p.id === id)!.name;

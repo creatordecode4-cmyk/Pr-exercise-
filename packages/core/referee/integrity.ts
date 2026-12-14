@@ -84,7 +84,8 @@ export function createIntegrity(ex: Exercise, aspect: number) {
       const low = episode('low_confidence', r.outside.length === 0 && r.mean < INTEGRITY.LOW_CONFIDENCE, frame.t);
 
       let jump: IntegrityEvent | null = null;
-      const hipKey = r.keys.find((k): k is Joint => k.endsWith('_hip'));
+      // The hip anchors the jump check; any-angle push-ups watch only the arms, so the shoulder stands in there.
+      const hipKey = r.keys.find((k): k is Joint => k.endsWith('_hip')) ?? r.keys.find((k): k is Joint => k.endsWith('_shoulder'));
       const hip = hipKey ? frame.j[hipKey] : undefined;
       if (hip && r.outside.length === 0) {
         if (prev && frame.t - prev.t <= INTEGRITY.JUMP_MAX_GAP_MS &&

@@ -36,3 +36,9 @@ test('quality: feet out of the picture says to move the phone back', () => {
 test('quality: nobody seen', () => {
   assert.equal(qualityMessage(conf(0)), 'Nobody found: step into the picture, head to feet');
 });
+
+test('quality: the message can be limited to the parts the rep needs (front view: hidden feet are fine)', () => {
+  const c = Array.from({ length: 33 }, (_, i) => (i >= 25 ? 0.1 : 0.9));
+  assert.match(qualityMessage(c) ?? '', /not visible/);
+  assert.equal(qualityMessage(c, ['shoulders', 'elbows', 'wrists']), null);
+});

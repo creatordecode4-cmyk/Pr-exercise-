@@ -11,7 +11,7 @@
 import type { PoseLandmarker, PoseLandmarkerResult } from '@mediapipe/tasks-vision';
 import { referee } from '@pr/core';
 import { BLAZEPOSE_NAMES, flatten } from './names';
-import { createRotationChooser, keyScore, looksHorizontal, ROTATIONS, rotatedSize, unrotate, type Mark, type Rot } from './rotate';
+import { createRotationChooser, keyScore, looksHorizontal, ROTATIONS, rotatedSize, unrotate, unrotateWorld, type Mark, type Rot } from './rotate';
 import { createLandmarkFilter, type Tracked } from './track';
 
 export type Tier = 'full' | 'lite';
@@ -73,6 +73,20 @@ const toMarks = (res: PoseLandmarkerResult, rot: Rot, aspect: number): Mark[] | 
   return m.map((p) => unrotate({ x: p.x, y: p.y, z: p.z, visibility: p.visibility ?? 0 }, rot, aspect));
 };
 
+/**
+ * The model's 3D world landmarks (metres, hips at 0), turned back to the original camera's axes, keyed by referee
+ * joint name. They let the referee judge a push-up from any camera angle (front view included). null = none.
+ */
+const toWorld = (res: PoseLandmarkerResult, rot: Rot, t: number): referee.Frame['w'] | undefined => {
+  const m = res.worldLandmarks?.[0];
+  if (!m) return undefined;
+  const flat = flatten(m.map((p) => ({ ...unrotateWorld({ x: p.x, y: p.y, z: p.z }, rot), visibility: 1 })));
+  const j = referee.fromFlat(flat, BLAZEPOSE_NAMES, 1, t).j;
+  const w: NonNullable<referee.Frame['w']> = {};
+  for (const [k, v] of Object.entries(j)) if (v) w[k as referee.Joint] = [v[0], v[1], v[2]];
+  return w;
+};
+
 /** Loads FULL (LITE if FULL will not load). The slow-phone switch to LITE happens later, while running. */
 export async function loadPose(): Promise<Pose> {
   let models: Models;
@@ -120,7 +134,8 @@ export async function loadPose(): Promise<Pose> {
       const rot = chooser.current;
       const start = performance.now();
       const input = picture(video, rot);
-      const marks = toMarks(models.main.detectForVideo(input, t), rot, aspect);
+      const res = models.main.detectForVideo(input, t);
+      const marks = toMarks(res, rot, aspect);
       const took = performance.now() - start;
 
       // Speed check, once: FULL too slow on this phone -> LITE.
@@ -145,7 +160,12 @@ export async function loadPose(): Promise<Pose> {
       }
 
       const tracked = filter.push(marks, t);
-      const frame = tracked.marks ? referee.fromFlat(flatten(tracked.marks), BLAZEPOSE_NAMES, aspect, t) : { t, j: {} };
+      const frame: referee.Frame = tracked.marks ? referee.fromFlat(flatten(tracked.marks), BLAZEPOSE_NAMES, aspect, t) : { t, j: {} };
+      // World points only for a body the model really sees this frame (not one held over a pose jump).
+      if (tracked.marks && marks && !tracked.holdingJump) {
+        const w = toWorld(res, rot, t);
+        if (w) frame.w = w;
+      }
       return { frame, tracked };
     },
     get stats() {

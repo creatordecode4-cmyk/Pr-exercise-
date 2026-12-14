@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createStick, DRAW_MIN_VISIBILITY, fitProject, STICK_FORGET_MS, STICK_SMOOTHING, updateStick } from './stick.ts';
+import { createStick, DRAW_FULL_VISIBILITY, DRAW_MIN_ALPHA, DRAW_MIN_VISIBILITY, fitProject, STICK_FORGET_MS, STICK_SMOOTHING, stickAlphas, updateStick } from './stick.ts';
 
 const frame = (t: number, x: number, vis = 0.9) => ({ t, j: { left_shoulder: [x, 0.3, 0, vis], left_hip: [x + 0.5, 0.35, 0, vis], left_ankle: [x + 1, 0.4, 0, vis] } as never });
 
@@ -38,4 +38,15 @@ test('avatar fit: the figure fills the panel inside the padding, centred; mirror
   const m = fitProject(pts, 120, 120, true)!;
   assert.ok(Math.abs(m.project(0.5, 0.3)[0] - (120 - f.project(0.5, 0.3)[0])) < 1e-9);
   assert.equal(fitProject(new Map(), 120, 120, false), null);
+});
+
+test('stick: a less sure joint is drawn fainter, and fades while unseen', () => {
+  const s = createStick();
+  updateStick(s, frame(0, 0.5, DRAW_FULL_VISIBILITY), 0);
+  assert.equal(stickAlphas(s, 0).get('left_shoulder'), 1);
+  const s2 = createStick();
+  updateStick(s2, frame(0, 0.5, DRAW_MIN_VISIBILITY), 0);
+  assert.equal(stickAlphas(s2, 0).get('left_shoulder'), DRAW_MIN_ALPHA);
+  const later = stickAlphas(s, STICK_FORGET_MS / 2).get('left_shoulder')!;
+  assert.ok(later < 1 && later > DRAW_MIN_ALPHA);
 });

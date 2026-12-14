@@ -1,8 +1,8 @@
 // One live set: rep counter + anti-cheat + what the screen shows right now.
-import { createHoldCounter, createRepCounter, judge, SMOOTHING_WINDOW } from './engine.ts';
+import { anyAngleActive, createHoldCounter, createRepCounter, judge, SMOOTHING_WINDOW, type JudgeOptions } from './engine.ts';
 import { FACING_LIMIT, facingRatio, movingAverage, poseView } from './geometry.ts';
 import { createIntegrity, INTEGRITY_REASONS, type IntegrityEvent, type IntegrityFlags } from './integrity.ts';
-import type { Exercise, Frame, Phase, RepEvent, SidePart } from './types.ts';
+import type { BodyView, Exercise, Frame, Phase, RepEvent, SidePart } from './types.ts';
 
 export const FACING_WARNING = 'Turn sideways: the referee needs to see your side';
 
@@ -24,6 +24,8 @@ export type Live = {
    * bad = a fault past its fail limit (a rep done like this will not count).
    */
   level: FormLevel;
+  /** Any-angle judging: front or side view right now (null otherwise, or until the body is seen). */
+  view: BodyView | null;
   /** Numbers for the hidden debug view: primary angle, whether it was inferred, live fault values. */
   debug: Record<string, number | string | boolean | null>;
 };
@@ -37,11 +39,15 @@ export type SetResult = {
   warning: string | null;
 };
 
-export function createSession(ex: Exercise, aspect: number) {
-  const counter = ex.kind === 'reps' ? createRepCounter(ex) : createHoldCounter(ex);
+export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions = {}) {
+  const counter = ex.kind === 'reps' ? createRepCounter(ex, opts) : createHoldCounter(ex);
   const phaseNow = (): Phase | 'hold' => ('phase' in counter ? counter.phase as Phase : 'hold');
-  const integrity = createIntegrity(ex, aspect);
+  // Any angle: the camera may face the person, so "turn sideways" is not a warning, the 3D fault measures are used,
+  // and the anti-cheat watches the joints that stay in view from the front (the feet hide behind the body).
+  const any = ex.kind === 'reps' && anyAngleActive(ex, opts) ? ex.anyAngle! : null;
+  const integrity = createIntegrity(any ? { ...ex, joints: any.joints } : ex, aspect);
   const live = ex.faults.filter((f) => f.live);
+  const liveMeasure = live.map((f) => any?.faults[f.id] ?? f.measure);
   const smoothLive = live.map(() => movingAverage(SMOOTHING_WINDOW));
   const smoothFacing = movingAverage(SMOOTHING_WINDOW * 2);
 
@@ -53,7 +59,7 @@ export function createSession(ex: Exercise, aspect: number) {
    *  problem keeps the flag: the counter may have missed the real start while the body was hidden. */
   let cleanTop = 0;
   const CLEAN_TOP_FRAMES = 5;
-  let state: Live = { count: 0, valid: 0, formPct: null, phase: 'waiting', banner: null, badParts: [], facingCamera: false, lastRep: null, level: 'good', debug: {} };
+  let state: Live = { count: 0, valid: 0, formPct: null, phase: 'waiting', banner: null, badParts: [], facingCamera: false, lastRep: null, level: 'good', view: null, debug: {} };
 
   let t0: number | null = null; // first frame of the set: rep times are measured from here
   const record = (rep: RepEvent, t: number): RepEvent => {
@@ -93,16 +99,19 @@ export function createSession(ex: Exercise, aspect: number) {
 
       const p = poseView(frame);
       const ratio = facingRatio(p);
-      const facing = ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
+      const facing = !any && ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
+      const reps_ = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
+      const view = reps_?.view ?? null;
       let failing = false;
       const debug: Live['debug'] = {
         phase: after,
         [ex.kind === 'reps' ? ex.primary.name : 'hold']: 'angle' in counter && typeof counter.angle === 'number' ? Math.round(counter.angle) : null,
         inferred: 'inferred' in counter ? Boolean(counter.inferred) : false,
         facing: ratio === null ? null : Math.round(ratio * 100) / 100,
+        ...(any ? { view, source: reps_?.source ?? null } : {}),
       };
       const active = live.filter((f, i) => {
-        const v = f.measure(p);
+        const v = liveMeasure[i](p);
         if (v === null || Number.isNaN(v)) { debug[f.id] = null; return false; }
         const sm = smoothLive[i](v);
         debug[f.id] = Math.round(sm * 1000) / 1000;
@@ -124,6 +133,7 @@ export function createSession(ex: Exercise, aspect: number) {
         facingCamera: facing,
         lastRep: done ?? state.lastRep,
         level: failing && !facing && !camera ? 'bad' : facing || camera || active.length ? 'warn' : 'good',
+        view,
         debug,
       };
       return state;

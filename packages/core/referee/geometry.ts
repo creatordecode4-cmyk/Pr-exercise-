@@ -69,7 +69,11 @@ export function poseView(frame: Frame): PoseView {
   // Pick the side the camera sees best (sum of visibility over the side's joints).
   const score = (s: 'left' | 'right') => SIDE_PARTS.reduce((sum, p) => sum + (frame.j[`${s}_${p}`]?.[3] ?? 0), 0);
   const best = score('left') >= score('right') ? 'left' : 'right';
-  return { get, side: (part: SidePart) => get(`${best}_${part}`), vis: (j: Joint) => frame.j[j]?.[3] ?? 0 };
+  const world = (j: Joint): Vec | null => {
+    const w = frame.w?.[j];
+    return w && (frame.j[j]?.[3] ?? 0) >= MIN_VISIBILITY ? w : null;
+  };
+  return { get, side: (part: SidePart) => get(`${best}_${part}`), vis: (j: Joint) => frame.j[j]?.[3] ?? 0, world };
 }
 
 /**
