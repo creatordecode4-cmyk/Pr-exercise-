@@ -19,6 +19,8 @@ import { drawLabels, drawStick } from '../../lib/pose/stickDraw';
 import { cameraError } from '../../lib/pose/names';
 import { createAudio, type Audio } from '../../lib/referee/audio';
 import { createCountGate, gateParts, setupTips } from '../../lib/referee/gate';
+import { calmBanners, pickMessage } from '../../lib/referee/message';
+import { createLandmarkRecorder, downloadText, landmarkFile, landmarkFileName } from '../../lib/pose/landmarkFile';
 import {
   addPending, countdownLeft, loadAudioPrefs, loadBarSide, removePending, repCue, repHeadline, repLine, repSubline, saveAudioPrefs, saveBarSide, shortCue,
   type AudioPrefs, type BarSide, type PendingSet,
@@ -80,6 +82,10 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
   const [view, setView] = useState<referee.BodyView | null>(null);
   const [more, setMore] = useState(false);
   const [repResult, setRepResult] = useState<{ text: string; valid: boolean } | null>(null);
+  const repTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // "Save landmarks": this set's pose points (no video), kept on this device until the user saves them.
+  const landmarks = useRef(createLandmarkRecorder());
+  const [landmarkCount, setLandmarkCount] = useState(0);
   const [avatar, setAvatar] = useState(false);
   const avatarRef = useRef(avatar);
   // Hidden debug view (live angles): add ?debug=1 to the address, or triple-tap the rep count.
@@ -101,6 +107,8 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
   const pending = useRef<PendingSet | null>(null);
   const practice = practiceReason(ex);
   const hold = rule.kind === 'hold';
+  // Close mode (phone on the floor under the face): head and shoulders are enough to start; the session counts.
+  const closeOk = referee.supportOf(rule, JUDGE)?.close === true;
   const mirrored = facing === 'user';
   const fullScreen = stage === 'live' || stage === 'starting' || stage === 'setup';
   const targetCheck = targetRaw.trim() === '' ? null : parseManualAmount(targetRaw, hold ? 'time' : 'reps');
@@ -137,6 +145,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     exitFullscreen();
     orientationApi()?.unlock?.();
     setConfirmEnd(false); setChecks(null); setCountdown(null); setReason(null); setView(null); setMore(false);
+    if (repTimer.current) clearTimeout(repTimer.current);
     if (historyEntry.current) { historyEntry.current = false; history.back(); } // drop our entry; popstate then finds no run
     for (const c of [canvas.current, avatarCanvas.current]) c?.getContext('2d')?.clearRect(0, 0, c.width, c.height); // no stale figure
     if (!finished || !session) return;
@@ -173,6 +182,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     setTarget(targetCheck?.ok ? targetCheck.value : null);
     setNote(null); setSummary(null); setLive(null); setHint(null); setSave(null); setConfirmEnd(false); setRepResult(null); setChecks(null); setCountdown(null); setReason(null); setView(null); setQuality(null); setTrackMsg(null); setShotNote(null); pending.current = null;
     shots.current = { left: 0, nextAt: 0, saved: 0, failed: 0 };
+    landmarks.current.clear(); setLandmarkCount(0);
     finishRef.current = cancel; // hidden tab / leaving the page before the set is live stops the camera, saves nothing
     audio.current = createAudio(() => prefsRef.current);
     audio.current.unlock(); // must happen inside the tap
@@ -290,12 +300,14 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
         frames++;
         fpsAt ||= now;
         const { frame, tracked } = r.pose!.detect(v, now);
+        landmarks.current.push(frame);
 
         if (mode !== 'live') {
           recent.push(frame);
           while (recent.length && now - recent[0].t > SETUP_BUFFER_MS) recent.shift();
           const cs = referee.checkSetup(rule, recent, { aspect: aspect(), phoneMotion: null });
-          const g = gate.push(tracked.conf, now);
+          const near = closeOk && referee.looksClose(referee.genuineFrame(frame, aspect()));
+          const g = gate.push(tracked.conf, now, near);
           if (mode === 'setup' && g.ready) { mode = 'countdown'; cdStart = now; lastTick = -1; startServer(); }
           else if (mode === 'countdown' && !g.ready) { mode = 'setup'; } // arms lost during 3-2-1: wait again
           const vw = viewOf ? viewOf(referee.poseView(frame)) : null;
@@ -333,6 +345,9 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
             audio.current?.beep(lastRep.valid ? 'ok' : 'bad');
             if (!hold || !lastRep.valid) audio.current?.say(repCue(lastRep)); // a plank says nothing every 2 s it's fine
             setRepResult({ text: repLine(lastRep, hold), valid: lastRep.valid });
+            // The rep's line is the one message for 2 s, then the live message comes back.
+            if (repTimer.current) clearTimeout(repTimer.current);
+            repTimer.current = setTimeout(() => setRepResult(null), 2000);
           } else if (state.banner && state.banner !== lastBanner) {
             audio.current?.say(shortCue(state.banner));
           }
@@ -350,6 +365,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
           setQuality(partQuality(tracked.conf));
           setTrackMsg(qualityMessage(tracked.conf, msgParts));
           setPoseStats(r.pose!.stats);
+          setLandmarkCount(landmarks.current.size);
         }
         if (now - fpsAt >= 1000) { fpsNow = Math.round((frames * 1000) / (now - fpsAt)); setFps(fpsNow); frames = 0; fpsAt = now; }
       }
@@ -412,6 +428,25 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     setShotNote('Saving test frames…');
   };
   const savingShots = shotNote?.startsWith('Saving') ?? false;
+  const saveLandmarks = () => {
+    const rec = landmarks.current;
+    if (!rec.size) return;
+    const when = new Date();
+    const v = video.current;
+    const aspect = v && v.videoWidth ? v.videoWidth / v.videoHeight : 0;
+    try {
+      downloadText(landmarkFile(rec.frames(), { exercise: rule.id, aspect, savedAt: when }, rec.dropped), landmarkFileName(rule.id, when));
+      setShotNote(`Saved ${rec.size} frames of landmarks to this phone’s downloads`);
+    } catch { setShotNote('Could not save the landmarks on this browser'); }
+    setTimeout(() => setShotNote(null), 4000);
+  };
+  const closeMode = stage === 'live' && live?.mode === 'close';
+  // The ONE message over the video while counting: most important first (lib/referee/message.ts).
+  const message = pickMessage({
+    note, rep: repResult, banner: hint, track: closeMode ? null : trackMsg, tip: shotNote ?? live?.tip ?? null,
+    idle: live?.phase === 'waiting' ? (hold ? 'Get into position' : 'Get in the start position, arms straight') : 'Good form',
+    calm: calmBanners(referee),
+  });
   // Amber advice while counting has not started (hidden once live): never a gate.
   const tips = stage === 'setup' ? setupTips(checks, { portrait, landscapeBest: guide.orientation === 'landscape', frontOk: referee.anyAngleActive(rule, JUDGE) }) : [];
 
@@ -438,7 +473,8 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
                     <span className="dot" aria-hidden="true" />{LEVEL_TEXT[level]}
                   </span>
                 )}
-                {view && <span className="cam-view" aria-label={`Judging from the ${view}`}>{VIEW_TEXT[view]}</span>}
+                {closeMode ? <span className="cam-view close" aria-label="Close mode: counting from your face and shoulders">Close mode</span>
+                  : view && <span className="cam-view" aria-label={`Judging from the ${view}`}>{VIEW_TEXT[view]}</span>}
               </div>
               <div className="cam-count" aria-live="polite" aria-atomic="true" onClick={(e) => { if (e.detail === 3) setDebug((d) => !d); }}>
                 {countdown !== null && stage === 'setup' ? (
@@ -475,7 +511,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
             )}
             <div className="cam-bottom">
               {stage === 'starting' && <p role="status" className="cam-hint">{note ?? 'Starting the camera…'}</p>}
-              {shotNote && <p role="status" className="cam-hint">{shotNote}</p>}
+              {shotNote && stage !== 'live' && <p role="status" className="cam-hint">{shotNote}</p>}
               {stage === 'setup' && tips.length > 0 && (
                 <div className="cam-tips">
                   <button type="button" className="cam-tips-toggle" aria-expanded={tipsOpen} aria-controls="cam-tip-list" onClick={() => setTipsOpen((o) => !o)}>
@@ -484,6 +520,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
                   {/* Advice only: counting starts without these. */}
                   <ul id="cam-tip-list" hidden={!tipsOpen} aria-label="Tips (optional, counting does not wait for these)">
                     {tips.map((t) => <li key={t.id}>{t.text}</li>)}
+                    {closeOk && <li className="cam-tip-diagram"><DistanceDiagram /></li>}
                   </ul>
                 </div>
               )}
@@ -491,13 +528,8 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
                 <p role="status" className="cam-hint bad">{reason ?? 'Looking for you…'}</p>
               )}
               {stage === 'live' && (
-                <>
-                  {repResult && <p className={repResult.valid ? 'cam-rep ok' : 'cam-rep bad'} role="status">{repResult.text}</p>}
-                  {/* One line. A clothing tip (legs hidden) and the "stand up straight" instruction are calm, never red. */}
-                  <p role="status" className={note || trackMsg || (hint && hint !== referee.NOT_STANDING) ? 'cam-hint bad' : 'cam-hint'}>
-                    {note ?? hint ?? trackMsg ?? live?.tip ?? (live?.phase === 'waiting' ? (hold ? 'Get into position' : 'Get in the start position, arms straight') : 'Good form')}
-                  </p>
-                </>
+                // ONE short message at a time (never stacked banners): the most important one.
+                <p role="status" className={`cam-hint one ${message.tone}`}>{message.text}</p>
               )}
               {confirmEnd ? (
                 <div className="cam-controls" role="group" aria-label="End this set?">
@@ -518,6 +550,8 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
                       <button type="button" aria-pressed={labels} onClick={toggleLabels} aria-label="Show body part names">Names</button>
                       <button type="button" onClick={saveShots} disabled={stage === 'starting' || savingShots}
                         aria-label={`Save test frames: ${TEST_FRAMES} pictures with the skeleton, to this phone's downloads. Nothing is uploaded.`}>Save test frames</button>
+                      <button type="button" onClick={saveLandmarks} disabled={landmarkCount === 0}
+                        aria-label="Save landmarks: this set's pose points, no video, as a small file in this phone's downloads. Nothing is uploaded.">Save landmarks</button>
                     </div>
                   )}
                   <button type="button" className="primary finish" onClick={() => (stage === 'live' ? setConfirmEnd(true) : cancel())}>
@@ -591,5 +625,24 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
         Privacy: the video stays on this device. The pose model runs inside your browser; only rep results are sent, and only for sets that are saved.
       </p>
     </section>
+  );
+}
+
+/** Setup tip: where the phone works best. Side view of the floor: phone upright 1.5–2 m away, the whole body in view. */
+function DistanceDiagram() {
+  return (
+    <figure className="cam-diagram" aria-label="Diagram: stand the phone up on the floor 1.5 to 2 metres away, so your whole body, head to feet, is in view">
+      <svg viewBox="0 0 200 64" width="84" height="27" aria-hidden="true">
+        <line x1="4" y1="56" x2="196" y2="56" stroke="currentColor" strokeOpacity=".5" strokeWidth="2" />
+        <rect x="10" y="30" width="8" height="26" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path d="M18 34 L120 22 M18 34 L190 52" stroke="currentColor" strokeOpacity=".35" strokeDasharray="3 3" />
+        <circle cx="178" cy="30" r="5" fill="currentColor" />
+        <path d="M173 34 L110 46 M170 35 L170 56 M110 46 L104 56" stroke="currentColor" strokeWidth="3" strokeLinecap="round" fill="none" />
+        <path d="M22 12 L110 12" stroke="currentColor" strokeWidth="1.5" markerEnd="url(#a)" markerStart="url(#a)" />
+        <defs><marker id="a" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L6 3 L0 6z" fill="currentColor" /></marker></defs>
+        <text x="66" y="9" textAnchor="middle" fontSize="9" fill="currentColor">1.5–2 m</text>
+      </svg>
+      <figcaption>Phone 1.5–2 m away, whole body in view</figcaption>
+    </figure>
   );
 }

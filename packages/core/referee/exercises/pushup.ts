@@ -185,6 +185,8 @@ export const pushupSupport: SupportSpec = {
   inferable: [...LEG_PARTS],
   hiddenTip: LEGS_HIDDEN_TIP,
   cheats: ['knees_down', 'hands_raised', 'hand_on_thigh', 'body_shift', 'bounce'],
+  position: 'prone',
+  close: true,
   measures: () => ({
     faults: {
       hip_sag: hipLine,

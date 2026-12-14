@@ -101,7 +101,10 @@ export const inferredHipOffset: Measure = (p) => {
 /** A body-line measure that uses the seen legs when it can, else the hip-only estimate above. */
 export const withInferredLine = (seen: Measure): Measure => (p) => {
   const v = seen(p);
-  return v !== null && !Number.isNaN(v) ? v : inferredHipOffset(p);
+  if (v !== null && !Number.isNaN(v)) return v;
+  const inf = inferredHipOffset(p);
+  // Legs not seen: a warning at most, never a rejected rep (config: INFERRED_LINE_CAP).
+  return inf === null ? null : Math.max(-SUPPORT.INFERRED_LINE_CAP, Math.min(SUPPORT.INFERRED_LINE_CAP, inf));
 };
 
 /**

@@ -123,6 +123,9 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
   let skipped = 0;
   let angleNow: number | null = null;
   let lastEndT: number | null = null; // when the previous rep ended
+  let topA = -Infinity; // highest angle at the top before this attempt (support: an attempt needs MIN_RANGE_DEG)
+  /** Support checks: a dip of less than MIN_RANGE_DEG from the top is not an attempt (no "not counted" for it). */
+  const shallow = () => sup !== null && topA - low < SUPPORT.POSITION.MIN_RANGE_DEG;
 
   const begin = (a: number) => {
     low = a;
@@ -166,6 +169,9 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
     /** The measure this counter uses for a fault (the hidden-joint version with support checks). */
     measureOf(id: string): Measure | null { const i = ex.faults.findIndex((f) => f.id === id); return i < 0 ? null : faultMeasures[i]; },
 
+    /** Forget the attempt in progress (posture lost, camera mode changed): back to waiting for the top. */
+    reset() { phase = 'waiting'; low = Infinity; high = -Infinity; topA = -Infinity; },
+
     /** Feed one frame. Returns a judged rep when one completes, else null. */
     push(frame: Frame): RepEvent | null {
       const p = viewFor(frame, sup);
@@ -197,9 +203,10 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
 
       switch (phase) {
         case 'waiting':
-          if (a >= top) phase = 'up';
+          if (a >= top) { phase = 'up'; topA = a; }
           return null;
         case 'up':
+          topA = Math.max(topA, a);
           if (a < start) {
             begin(a);
             phase = 'goingDown';
@@ -215,9 +222,12 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
         case 'goingUp':
           if (a >= top) {
             phase = 'up';
+            if (shallow()) { topA = a; return null; }
+            topA = a;
             return finish(true, frame.t);
           }
           if (a < high - H) {
+            if (shallow()) { begin(a); phase = 'goingDown'; return null; }
             const rep = finish(false, frame.t);
             begin(a);
             phase = 'goingDown';

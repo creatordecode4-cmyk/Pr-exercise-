@@ -10,7 +10,9 @@ export type Joint =
   | 'left_knee' | 'right_knee'
   | 'left_ankle' | 'right_ankle'
   | 'left_heel' | 'right_heel'
-  | 'left_foot_index' | 'right_foot_index';
+  | 'left_foot_index' | 'right_foot_index'
+  // Eyes: only the web's close mode reads them (face size). Recordings and the phone app don't carry them.
+  | 'left_eye' | 'right_eye';
 
 /**
  * Point + detector confidence (0..1).
@@ -101,6 +103,10 @@ export type SupportSpec = {
   cheats: readonly CheatId[];
   /** Thresholds for the knee check (push-up from the top, or a straight-arm / forearm plank). */
   kneeTorsoDeg?: { weak: number; strong: number };
+  /** Posture gate: count rep attempts only in this position (push-ups: 'prone'; pike push-up: 'pike'). */
+  position?: 'prone' | 'pike';
+  /** Close mode (phone on the floor under the face) may count this exercise from the face and shoulder size. */
+  close?: boolean;
   /** Replacement measures that work with hidden joints, made once per set. */
   measures?: () => { primary?: TrackedMeasure; faults?: Partial<Record<string, Measure>> };
 };
