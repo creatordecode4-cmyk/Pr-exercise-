@@ -35,7 +35,8 @@ const orientationApi = () => (typeof screen !== 'undefined' ? screen.orientation
 const LEVEL_TEXT: Record<referee.FormLevel, string> = { good: 'Good form', warn: 'Check form', bad: 'Fix form' };
 const VIEW_TEXT: Record<referee.BodyView, string> = { front: 'Front view', side: 'Side view' };
 /** Any-angle judging (3D world landmarks) for every exercise that supports it (push-ups and most variants). */
-const JUDGE: referee.JudgeOptions = { anyAngle: true };
+// support: loose clothes and support cheats (packages/core/referee/support). Opt-in: the phone app keeps the old rules.
+const JUDGE: referee.JudgeOptions = { anyAngle: true, support: true };
 
 export function practiceReason(ex: CatalogExercise): string | null {
   if (canSaveCameraSet(ex)) return null;
@@ -220,8 +221,9 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     const gate = createCountGate(gateParts(rule));
     const anyAngle = referee.anyAngleActive(rule, JUDGE);
     const viewOf = anyAngle ? referee.createViewTracker() : null; // the badge before the session judges the view itself
-    // Any angle: only nag about the parts the rep is measured on (facing the camera the feet hide behind the body).
-    const msgParts = anyAngle ? gateParts(rule).map((p) => `${p}s` as PartId) : undefined;
+    // Any angle or support checks: only nag about the parts the rep is measured on (facing the camera the feet hide
+    // behind the body; loose trousers hide the knees, which is a calm tip, not an error).
+    const msgParts = anyAngle || referee.supportOf(rule, JUDGE) ? gateParts(rule).map((p) => `${p}s` as PartId) : undefined;
     let mode: 'setup' | 'countdown' | 'live' = 'setup';
     let cdStart = 0, lastTick = -1;
     // The server set starts with the countdown (its clock caps reps at 0.8 s each); practice sets have none.
@@ -491,8 +493,9 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
               {stage === 'live' && (
                 <>
                   {repResult && <p className={repResult.valid ? 'cam-rep ok' : 'cam-rep bad'} role="status">{repResult.text}</p>}
-                  <p role="status" className={hint || note || trackMsg ? 'cam-hint bad' : 'cam-hint'}>
-                    {note ?? hint ?? trackMsg ?? (live?.phase === 'waiting' ? (hold ? 'Get into position' : 'Get in the start position, arms straight') : 'Good form')}
+                  {/* One line. A clothing tip (legs hidden) and the "stand up straight" instruction are calm, never red. */}
+                  <p role="status" className={note || trackMsg || (hint && hint !== referee.NOT_STANDING) ? 'cam-hint bad' : 'cam-hint'}>
+                    {note ?? hint ?? trackMsg ?? live?.tip ?? (live?.phase === 'waiting' ? (hold ? 'Get into position' : 'Get in the start position, arms straight') : 'Good form')}
                   </p>
                 </>
               )}

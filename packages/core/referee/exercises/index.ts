@@ -35,4 +35,4 @@ export const REFEREES: Record<string, Exercise> = {
 
 export { pushup, diamondPushup, pullup, squat, plank, reverseLunge, dip };
 export { widePushup, knucklePushup, inclinePushup, declinePushup, wallPushup, pikePushup, bodyLine } from './pushup_family.ts';
-export { trackPushupAnyAngle, createViewTracker, ANY_ANGLE } from './pushup.ts';
+export { trackPushupAnyAngle, createViewTracker, ANY_ANGLE, pushupSupport, LEG_PARTS, LEGS_HIDDEN_TIP } from './pushup.ts';

@@ -1,5 +1,7 @@
 import { movingAverage, oneEuro, poseView } from './geometry.ts';
-import type { AngleSource, BodyView, Fault, Frame, Exercise, HoldExercise, Phase, RepEvent, RepExercise } from './types.ts';
+import { trustedView } from './support/body.ts';
+import { SUPPORT } from './support/config.ts';
+import type { AngleSource, BodyView, Fault, Frame, Exercise, HoldExercise, Measure, Phase, PoseView, RepEvent, RepExercise, SupportSpec } from './types.ts';
 
 /** Options for a counter or session. */
 export type JudgeOptions = {
@@ -8,7 +10,34 @@ export type JudgeOptions = {
    * landmarks when frames carry them. Off by default, so callers that don't ask keep the side-view rules.
    */
   anyAngle?: boolean;
+  /**
+   * Fair judging with hidden joints (loose clothes) plus the support / cheat checks, where the exercise declares
+   * them (Exercise.support). Off by default: the phone app keeps the old rules.
+   */
+  support?: boolean;
 };
+
+/** The exercise's support spec when the caller asked for support checks and the exercise has one. */
+export function supportOf(ex: Exercise, opts: JudgeOptions = {}): SupportSpec | null {
+  return opts.support && ex.support ? ex.support : null;
+}
+
+/** The frame as the rules read it: with support checks, legs only count when seen clearly (support/body.ts). */
+const viewFor = (frame: Frame, sup: SupportSpec | null): PoseView => (sup ? trustedView(poseView(frame), sup.inferable) : poseView(frame));
+
+/**
+ * With support checks, a fault only counts from values that held SUSTAIN_FRAMES frames in a row: of the last few
+ * values, the least bad one is used. A single bad frame never fails a rep.
+ */
+function sustainer(f: Fault) {
+  const buf: number[] = [];
+  return (v: number | null): number | null => {
+    if (v === null) { buf.length = 0; return null; }
+    buf.push(v);
+    if (buf.length > SUPPORT.SUSTAIN_FRAMES) buf.shift();
+    return f.bad === 'above' ? Math.min(...buf) : Math.max(...buf);
+  };
+}
 
 /** The exercise as judged with these options: the any-angle measures swapped in when asked for and supported. */
 export function anyAngleActive(ex: Exercise, opts: JudgeOptions = {}): ex is RepExercise & { anyAngle: NonNullable<RepExercise['anyAngle']> } {
@@ -77,8 +106,11 @@ function verdict(faults: readonly Fault[], values: (number | null)[], extraFailu
 export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
   const { top, start, bottom, hysteresis: H } = ex.primary;
   const any = anyAngleActive(ex, opts) ? ex.anyAngle! : null;
-  const measure = any?.track() ?? ex.primary.track?.() ?? ex.primary.measure;
-  const faultMeasures = ex.faults.map((f) => any?.faults[f.id] ?? f.measure);
+  const sup = supportOf(ex, opts);
+  const made = sup?.measures?.() ?? {};
+  const measure = made.primary ?? any?.track() ?? ex.primary.track?.() ?? ex.primary.measure;
+  const faultMeasures: Measure[] = ex.faults.map((f) => made.faults?.[f.id] ?? any?.faults[f.id] ?? f.measure);
+  const sustain = ex.faults.map((f) => (sup && !f.fromPrimary ? sustainer(f) : (v: number | null) => v));
   // One-euro instead of a moving average: steadier when still, less lag at the bottom of a fast rep.
   const smoothPrimary = oneEuro();
   const smoothFaults = ex.faults.map(() => movingAverage(SMOOTHING_WINDOW));
@@ -131,10 +163,12 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
     get view(): BodyView | null { return 'view' in measure ? (measure as { view: BodyView | null }).view : null; },
     /** Any-angle judging only: where the last primary angle came from. */
     get source(): AngleSource | null { return 'source' in measure ? (measure as { source: AngleSource | null }).source : null; },
+    /** The measure this counter uses for a fault (the hidden-joint version with support checks). */
+    measureOf(id: string): Measure | null { const i = ex.faults.findIndex((f) => f.id === id); return i < 0 ? null : faultMeasures[i]; },
 
     /** Feed one frame. Returns a judged rep when one completes, else null. */
     push(frame: Frame): RepEvent | null {
-      const p = poseView(frame);
+      const p = viewFor(frame, sup);
       const raw = measure(p);
       if (raw === null || Number.isNaN(raw)) {
         // Short dropouts just pause the state machine: the phase and the rep's lowest angle so far are kept.
@@ -146,7 +180,7 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
       const values = ex.faults.map((f, i) => {
         if (f.fromPrimary) return a;
         const v = faultMeasures[i](p);
-        return v === null || Number.isNaN(v) ? null : smoothFaults[i](v);
+        return sustain[i](v === null || Number.isNaN(v) ? null : smoothFaults[i](v));
       });
 
       // Track fault stats only while inside a rep.
@@ -196,7 +230,10 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
 }
 
 /** Hold counter (plank). See exercises/plank.ts for what a "rep" is. */
-export function createHoldCounter(ex: HoldExercise) {
+export function createHoldCounter(ex: HoldExercise, opts: JudgeOptions = {}) {
+  const sup = supportOf(ex, opts);
+  const made = sup?.measures?.() ?? {};
+  const faultMeasures: Measure[] = ex.faults.map((f) => made.faults?.[f.id] ?? f.measure);
   const smooth = ex.faults.map(() => movingAverage(SMOOTHING_WINDOW));
   const unitMs = ex.secondsPerRep * 1000;
   /** Gaps longer than this (dropped frames, app in background) don't count as hold time. */
@@ -210,12 +247,13 @@ export function createHoldCounter(ex: HoldExercise) {
 
   return {
     get count() { return repNo; },
+    measureOf(id: string): Measure | null { const i = ex.faults.findIndex((f) => f.id === id); return i < 0 ? null : faultMeasures[i]; },
     push(frame: Frame): RepEvent | null {
       const dt = lastT === null ? 0 : Math.min(frame.t - lastT, MAX_STEP_MS);
       lastT = frame.t;
-      const p = poseView(frame);
-      const values = ex.faults.map((f, i) => {
-        const v = f.measure(p);
+      const p = viewFor(frame, sup);
+      const values = ex.faults.map((_f, i) => {
+        const v = faultMeasures[i](p);
         return v === null || Number.isNaN(v) ? null : smooth[i](v);
       });
       if (values.some((v) => v === null) || dt <= 0) return null; // body not visible: no time accrues

@@ -8,6 +8,9 @@ const ARMS = ['shoulder', 'elbow', 'wrist'] as const;
 test('gate: push-ups need the arms only (legs hidden facing the camera are fine)', () => {
   assert.deepEqual(gateParts({ kind: 'reps', primary: { name: 'elbow' } } as never), ['shoulder', 'elbow', 'wrist']);
   assert.deepEqual(gateParts({ kind: 'reps', primary: { name: 'knee' } } as never), ['hip', 'knee', 'ankle']);
+  // Support checks: the exercise's own needed parts (loose trousers: a squat never waits for the knees).
+  assert.deepEqual(gateParts({ kind: 'reps', primary: { name: 'knee' }, support: { needed: ['shoulder', 'hip'] } } as never), ['shoulder', 'hip']);
+  assert.deepEqual(gateParts({ kind: 'hold', support: { needed: ['shoulder', 'elbow', 'hip'] } } as never), ['shoulder', 'elbow', 'hip']);
   const legsHidden = conf(0.9, { 23: 0.1, 24: 0.1, 25: 0.1, 26: 0.1, 27: 0.1, 28: 0.1 });
   assert.equal(gateCheck(legsHidden, ARMS).ok, true);
 });
