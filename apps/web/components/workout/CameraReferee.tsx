@@ -3,33 +3,39 @@
 // the first time). This device's own camera only. Frames go to the pose model in this tab and nowhere else;
 // only rep results (count, valid, reason, form score, angles) are uploaded, and only for sets that can be saved.
 // Counting and form rules are the shared referee (packages/core/referee), the same code as the phone app.
-// Flow: setup guide (where to put the phone) -> Start -> live checklist until every check passes -> 3-2-1 -> counting.
-// Every rep that doesn't count says why on screen until the next rep.
+// Flow: setup guide (where to put the phone) -> Start -> counting starts by itself once the body parts the rep is
+// measured on are clearly seen for about a second (3-2-1) -> counting. The other setup checks (side-on, landscape,
+// distance, light, steadiness) are amber tips only: they never stop counting. Push-ups are judged from any camera
+// angle (3D world landmarks), facing the camera included. Every rep that doesn't count says why until the next rep.
 import { canSaveCameraSet, parseManualAmount, referee, UNDER_18_NOTE, type CatalogExercise } from '@pr/core';
 import { saveCameraSet, startCameraSet } from '@pr/data';
 import { useEffect, useRef, useState } from 'react';
 import { db, friendly } from '../../lib/db';
 import { loadPose, type Pose, type PoseStats } from '../../lib/pose/landmarker';
-import { partQuality, qualityMessage, type PartQuality } from '../../lib/pose/quality';
+import { partQuality, qualityMessage, type PartId, type PartQuality } from '../../lib/pose/quality';
 import { saveTestFrame, TEST_FRAMES, TEST_FRAME_GAP_MS } from '../../lib/pose/testFrames';
-import { bodyLength, createStick, fitProject, updateStick, type Pt } from '../../lib/pose/stick';
+import { bodyLength, createStick, fitProject, stickAlphas, updateStick, type Pt } from '../../lib/pose/stick';
 import { drawLabels, drawStick } from '../../lib/pose/stickDraw';
 import { cameraError } from '../../lib/pose/names';
 import { createAudio, type Audio } from '../../lib/referee/audio';
+import { createCountGate, gateParts, setupTips } from '../../lib/referee/gate';
 import {
   addPending, countdownLeft, loadAudioPrefs, loadBarSide, removePending, repCue, repHeadline, repLine, repSubline, saveAudioPrefs, saveBarSide, shortCue,
   type AudioPrefs, type BarSide, type PendingSet,
 } from '../../lib/referee/feedback';
 import { enterFullscreen, exitFullscreen } from '../../lib/referee/fullscreen';
-import { RotateHint, SetupGuide, usePortrait } from './SetupGuide';
+import { SetupGuide, usePortrait } from './SetupGuide';
 
-/** idle -> starting (camera + model) -> setup (live checklist, then 3-2-1) -> live (counting) -> done. */
+/** idle -> starting (camera + model) -> setup (waiting for the arms/legs to be seen, then 3-2-1) -> live (counting) -> done. */
 type Stage = 'idle' | 'starting' | 'setup' | 'live' | 'done' | 'error';
 type Save = { state: 'saving' } | { state: 'saved'; xp: number | null; capped: boolean } | { state: 'failed'; error: string } | { state: 'practice'; why: string };
 /** Setup checks look at this much recent camera time (plus a little slack for frame timing). */
 const SETUP_BUFFER_MS = referee.SETUP.WINDOW_MS * 1.2;
 const orientationApi = () => (typeof screen !== 'undefined' ? screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> } : undefined);
 const LEVEL_TEXT: Record<referee.FormLevel, string> = { good: 'Good form', warn: 'Check form', bad: 'Fix form' };
+const VIEW_TEXT: Record<referee.BodyView, string> = { front: 'Front view', side: 'Side view' };
+/** Any-angle judging (3D world landmarks) for every exercise that supports it (push-ups and most variants). */
+const JUDGE: referee.JudgeOptions = { anyAngle: true };
 
 export function practiceReason(ex: CatalogExercise): string | null {
   if (canSaveCameraSet(ex)) return null;
@@ -67,6 +73,11 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
   const [hint, setHint] = useState<string | null>(null);
   const [checks, setChecks] = useState<referee.SetupCheck[] | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null);
+  // Before counting: the ONE reason it has not started, and amber advice chips (never a gate).
+  const [reason, setReason] = useState<string | null>(null);
+  const [tipsOpen, setTipsOpen] = useState(true);
+  const [view, setView] = useState<referee.BodyView | null>(null);
+  const [more, setMore] = useState(false);
   const [repResult, setRepResult] = useState<{ text: string; valid: boolean } | null>(null);
   const [avatar, setAvatar] = useState(false);
   const avatarRef = useRef(avatar);
@@ -124,7 +135,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     if (video.current) video.current.srcObject = null;
     exitFullscreen();
     orientationApi()?.unlock?.();
-    setConfirmEnd(false); setChecks(null); setCountdown(null);
+    setConfirmEnd(false); setChecks(null); setCountdown(null); setReason(null); setView(null); setMore(false);
     if (historyEntry.current) { historyEntry.current = false; history.back(); } // drop our entry; popstate then finds no run
     for (const c of [canvas.current, avatarCanvas.current]) c?.getContext('2d')?.clearRect(0, 0, c.width, c.height); // no stale figure
     if (!finished || !session) return;
@@ -159,7 +170,7 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     if (targetError) return;
     const mine = ++attempt.current;
     setTarget(targetCheck?.ok ? targetCheck.value : null);
-    setNote(null); setSummary(null); setLive(null); setHint(null); setSave(null); setConfirmEnd(false); setRepResult(null); setChecks(null); setCountdown(null); setQuality(null); setTrackMsg(null); setShotNote(null); pending.current = null;
+    setNote(null); setSummary(null); setLive(null); setHint(null); setSave(null); setConfirmEnd(false); setRepResult(null); setChecks(null); setCountdown(null); setReason(null); setView(null); setQuality(null); setTrackMsg(null); setShotNote(null); pending.current = null;
     shots.current = { left: 0, nextAt: 0, saved: 0, failed: 0 };
     finishRef.current = cancel; // hidden tab / leaving the page before the set is live stops the camera, saves nothing
     audio.current = createAudio(() => prefsRef.current);
@@ -203,8 +214,14 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     const aspect = () => v.videoWidth / v.videoHeight;
     const ctx = canvas.current!.getContext('2d')!;
     const stick = createStick();
-    // Setup: recent frames for the checklist. Countdown starts when every check passes, and stops if one fails.
+    // Before counting: recent frames for the advice chips (setup checks, never a gate). The only gate: the parts the
+    // rep is measured on (push-ups: shoulder, elbow, wrist of one arm) clearly seen for about a second.
     const recent: referee.Frame[] = [];
+    const gate = createCountGate(gateParts(rule));
+    const anyAngle = referee.anyAngleActive(rule, JUDGE);
+    const viewOf = anyAngle ? referee.createViewTracker() : null; // the badge before the session judges the view itself
+    // Any angle: only nag about the parts the rep is measured on (facing the camera the feet hide behind the body).
+    const msgParts = anyAngle ? gateParts(rule).map((p) => `${p}s` as PartId) : undefined;
     let mode: 'setup' | 'countdown' | 'live' = 'setup';
     let cdStart = 0, lastTick = -1;
     // The server set starts with the countdown (its clock caps reps at 0.8 s each); practice sets have none.
@@ -223,9 +240,9 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
 
     const goLive = (sessionId: string | null) => {
       mode = 'live';
-      session = referee.createSession(rule, aspect());
+      session = referee.createSession(rule, aspect(), JUDGE);
       bar = referee.createRepBar(rule);
-      setChecks(null); setCountdown(null); setStage('live');
+      setChecks(null); setCountdown(null); setReason(null); setStage('live');
       audio.current?.say('Go');
       finishRef.current = () => stop(true, session!, sessionId);
     };
@@ -236,10 +253,11 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
       ctx.clearRect(0, 0, w, h);
       const pts = updateStick(stick, frame, now);
+      const alphas = stickAlphas(stick, now);
       const mirror = facingRef.current === 'user';
       const at = referee.coverProject(aspect(), w, h, mirror);
       const unit = at(0, 1)[1] - at(0, 0)[1]; // px per referee unit (1 = image height)
-      drawStick(ctx, pts, at, level, bad, (bodyLength(pts) ?? 0.6) * unit);
+      drawStick(ctx, pts, at, level, bad, (bodyLength(pts) ?? 0.6) * unit, alphas);
       if (labelsRef.current) drawLabels(ctx, pts, at, (bodyLength(pts) ?? 0.6) * unit);
       const sh = shots.current;
       if (sh.left > 0 && now >= sh.nextAt) {
@@ -275,10 +293,11 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
           recent.push(frame);
           while (recent.length && now - recent[0].t > SETUP_BUFFER_MS) recent.shift();
           const cs = referee.checkSetup(rule, recent, { aspect: aspect(), phoneMotion: null });
-          const ok = referee.setupPassed(cs);
-          if (mode === 'setup' && ok) { mode = 'countdown'; cdStart = now; lastTick = -1; startServer(); }
-          else if (mode === 'countdown' && !ok) { mode = 'setup'; }
-          draw(frame, now, ok ? 'good' : 'warn', [], tracked.conf);
+          const g = gate.push(tracked.conf, now);
+          if (mode === 'setup' && g.ready) { mode = 'countdown'; cdStart = now; lastTick = -1; startServer(); }
+          else if (mode === 'countdown' && !g.ready) { mode = 'setup'; } // arms lost during 3-2-1: wait again
+          const vw = viewOf ? viewOf(referee.poseView(frame)) : null;
+          draw(frame, now, g.ready ? 'good' : 'warn', [], tracked.conf);
           let left: number | null = null;
           if (mode === 'countdown') {
             left = countdownLeft(cdStart, now);
@@ -290,7 +309,10 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
               // still pending: keep the countdown at "Go" until the server answers
             }
           }
-          if (now - lastUi > 100) { lastUi = now; setChecks(cs); setCountdown(mode === 'countdown' ? left : null); }
+          if (now - lastUi > 100) {
+            lastUi = now;
+            setChecks(cs); setCountdown(mode === 'countdown' ? left : null); setReason(mode === 'countdown' ? null : g.reason); setView(vw);
+          }
         } else {
           const s = session!;
           const state = s.push(frame);
@@ -318,12 +340,13 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
             lastUi = now;
             setLive(state);
             setHint(state.banner);
+            setView(state.view);
           }
         }
         if (now - lastQ > 200) { // the quality dots and message: 5 times a second is plenty
           lastQ = now;
           setQuality(partQuality(tracked.conf));
-          setTrackMsg(qualityMessage(tracked.conf));
+          setTrackMsg(qualityMessage(tracked.conf, msgParts));
           setPoseStats(r.pose!.stats);
         }
         if (now - fpsAt >= 1000) { fpsNow = Math.round((frames * 1000) / (now - fpsAt)); setFps(fpsNow); frames = 0; fpsAt = now; }
@@ -387,7 +410,8 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
     setShotNote('Saving test frames…');
   };
   const savingShots = shotNote?.startsWith('Saving') ?? false;
-  const firstFail = checks?.find((c) => !c.ok)?.id ?? null;
+  // Amber advice while counting has not started (hidden once live): never a gate.
+  const tips = stage === 'setup' ? setupTips(checks, { portrait, landscapeBest: guide.orientation === 'landscape', frontOk: referee.anyAngleActive(rule, JUDGE) }) : [];
 
   return (
     <section className="stack" aria-labelledby="cam-title" style={{ gap: 'var(--s-md)' }}>
@@ -406,14 +430,23 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
           <>
             <canvas ref={avatarCanvas} className="cam-avatar" aria-hidden="true" hidden={!avatar} />
             <div className="cam-top">
-              {stage === 'live' ? (
-                <span className={`form-light ${level}`} role="status" aria-label={`Form: ${LEVEL_TEXT[level]}`}>
-                  <span className="dot" aria-hidden="true" />{LEVEL_TEXT[level]}
-                </span>
-              ) : <span />}
+              <div className="cam-badges">
+                {stage === 'live' && (
+                  <span className={`form-light ${level}`} role="status" aria-label={`Form: ${LEVEL_TEXT[level]}`}>
+                    <span className="dot" aria-hidden="true" />{LEVEL_TEXT[level]}
+                  </span>
+                )}
+                {view && <span className="cam-view" aria-label={`Judging from the ${view}`}>{VIEW_TEXT[view]}</span>}
+              </div>
               <div className="cam-count" aria-live="polite" aria-atomic="true" onClick={(e) => { if (e.detail === 3) setDebug((d) => !d); }}>
-                <strong>{repHeadline(valid, target, secs)}</strong>
-                <span>{stage === 'live' ? repSubline(valid, live?.count ?? 0, hold) : 'Counting starts after the checks'}</span>
+                {countdown !== null && stage === 'setup' ? (
+                  <><strong aria-label={countdown > 0 ? `Starting in ${countdown}` : 'Go'}>{countdown > 0 ? countdown : 'Go'}</strong><span>Get ready</span></>
+                ) : (
+                  <>
+                    <strong>{repHeadline(valid, target, secs)}</strong>
+                    <span>{stage === 'live' ? repSubline(valid, live?.count ?? 0, hold) : 'Counting starts by itself'}</span>
+                  </>
+                )}
               </div>
             </div>
             {quality && (
@@ -431,29 +464,6 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
                 {Object.entries(debugRows).map(([k, val]) => <div key={k}><dt>{k}</dt><dd>{String(val)}</dd></div>)}
               </dl>
             )}
-            {stage === 'setup' && (
-              <div className="cam-setup" role="group" aria-label="Position check">
-                {guide.orientation === 'landscape' && portrait && <RotateHint />}
-                {countdown !== null ? (
-                  <p className="cam-countdown" role="status" aria-live="assertive">{countdown > 0 ? countdown : 'Go'}</p>
-                ) : (
-                  <>
-                    <strong>Get into position</strong>
-                    {trackMsg && <p className="cam-track-msg" role="status">{trackMsg}</p>}
-                    <ul className="cam-checks" aria-live="polite">
-                      {(checks ?? []).map((c) => (
-                        <li key={c.id} className={c.ok ? 'ok' : undefined}>
-                          <span className="tick" aria-hidden="true">{c.ok ? '✓' : ''}</span>
-                          {/* One fix at a time: the first check that fails shows how to fix it. */}
-                          <span>{c.label}{c.ok ? '' : <><span className="sr-only">: not yet. </span>{c.id === firstFail && <small>{c.fix}</small>}</>}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    {!checks && <p style={{ margin: 0 }}>Looking for you…</p>}
-                  </>
-                )}
-              </div>
-            )}
             {scale && stage === 'live' && (
               <div ref={barBox} className="rep-bar idle" role="img"
                 aria-label={`Rep depth bar: rises as you push up. The line marks the depth needed for the rep to count.`}>
@@ -464,6 +474,20 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
             <div className="cam-bottom">
               {stage === 'starting' && <p role="status" className="cam-hint">{note ?? 'Starting the camera…'}</p>}
               {shotNote && <p role="status" className="cam-hint">{shotNote}</p>}
+              {stage === 'setup' && tips.length > 0 && (
+                <div className="cam-tips">
+                  <button type="button" className="cam-tips-toggle" aria-expanded={tipsOpen} aria-controls="cam-tip-list" onClick={() => setTipsOpen((o) => !o)}>
+                    Tips {tips.length}<span aria-hidden="true">{tipsOpen ? ' ▾' : ' ▸'}</span>
+                  </button>
+                  {/* Advice only: counting starts without these. */}
+                  <ul id="cam-tip-list" hidden={!tipsOpen} aria-label="Tips (optional, counting does not wait for these)">
+                    {tips.map((t) => <li key={t.id}>{t.text}</li>)}
+                  </ul>
+                </div>
+              )}
+              {stage === 'setup' && countdown === null && (
+                <p role="status" className="cam-hint bad">{reason ?? 'Looking for you…'}</p>
+              )}
               {stage === 'live' && (
                 <>
                   {repResult && <p className={repResult.valid ? 'cam-rep ok' : 'cam-rep bad'} role="status">{repResult.text}</p>}
@@ -482,12 +506,17 @@ export function CameraReferee({ ex, rule, minor }: { ex: CatalogExercise; rule: 
                 <div className="cam-controls">
                   <button type="button" aria-pressed={prefs.sound} onClick={() => setPref({ sound: !prefs.sound })}>{prefs.sound ? 'Sound on' : 'Sound off'}</button>
                   <button type="button" aria-pressed={prefs.voice} onClick={() => setPref({ voice: !prefs.voice })}>{prefs.voice ? 'Voice on' : 'Voice off'}</button>
-                  <button type="button" aria-pressed={avatar} onClick={toggleAvatar}>Avatar</button>
-                  <button type="button" aria-pressed={labels} onClick={toggleLabels} aria-label="Show body part names">Names</button>
-                  <button type="button" onClick={saveShots} disabled={stage === 'starting' || savingShots}
-                    aria-label={`Save test frames: ${TEST_FRAMES} pictures with the skeleton, to this phone's downloads. Nothing is uploaded.`}>Save test frames</button>
                   <button type="button" onClick={switchCamera} disabled={switching || stage === 'starting'}
                     aria-label={`Camera: ${facing === 'user' ? 'front' : 'back'}. Switch camera.`}>Flip</button>
+                  <button type="button" aria-expanded={more} aria-controls="cam-more" onClick={() => setMore((m) => !m)}>More</button>
+                  {more && (
+                    <div id="cam-more" className="cam-more" role="group" aria-label="More options">
+                      <button type="button" aria-pressed={avatar} onClick={toggleAvatar}>Avatar</button>
+                      <button type="button" aria-pressed={labels} onClick={toggleLabels} aria-label="Show body part names">Names</button>
+                      <button type="button" onClick={saveShots} disabled={stage === 'starting' || savingShots}
+                        aria-label={`Save test frames: ${TEST_FRAMES} pictures with the skeleton, to this phone's downloads. Nothing is uploaded.`}>Save test frames</button>
+                    </div>
+                  )}
                   <button type="button" className="primary finish" onClick={() => (stage === 'live' ? setConfirmEnd(true) : cancel())}>
                     {stage === 'live' ? 'Finish' : 'Cancel'}
                   </button>

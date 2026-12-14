@@ -271,10 +271,11 @@ html:has(.cam-full) { overflow: hidden; }
 .cam-bottom { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 8px;
   padding: 0 calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
 .cam-full .cam-hint { position: static; justify-self: center; max-width: 520px; }
-.cam-controls { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
-.cam-controls button:not(.primary) { background: var(--cam-scrim); color: var(--cam-text); border-color: rgba(255,255,255,.35); -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0 14px; }
+.cam-controls { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+.cam-controls button { min-height: 44px; font-size: 14px; }
+.cam-controls button:not(.primary) { background: var(--cam-scrim); color: var(--cam-text); border-color: rgba(255,255,255,.35); -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0 12px; }
 .cam-controls button[aria-pressed='true'] { color: var(--cam-warn); border-color: var(--cam-warn); }
-.cam-controls .finish { padding: 0 24px; }
+.cam-controls .finish { padding: 0 20px; }
 .cam-ask { color: #fff; font-weight: 700; text-shadow: 0 1px 3px #000; }
 /* Depth bar: 0 at the bottom of the rep, 100 at lockout; the line marks the depth the referee needs. */
 .rep-bar { position: absolute; top: 28%; bottom: 28%; width: 16px; border-radius: 999px; background: rgba(0,0,0,.55); border: 2px solid rgba(255,255,255,.85); overflow: hidden; pointer-events: none; }
@@ -344,17 +345,16 @@ html.lite .re-em { animation: none; opacity: .6; }
 .rotate-hint { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 14px; font-weight: 700;
   background: color-mix(in srgb, var(--warn) 14%, white); color: var(--warn); }
 
-/* Referee: live position check, countdown, per-rep line, avatar, debug */
-.cam-setup { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(360px, calc(100% - 32px));
-  display: grid; gap: 10px; padding: 16px; border-radius: 18px; background: var(--cam-scrim); color: var(--cam-text); }
-.cam-setup .rotate-hint { background: var(--cam-warn); color: #1a1200; }
-.cam-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.cam-checks li { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; }
-.cam-checks li small { display: block; font-weight: 500; opacity: .9; }
-.cam-checks .tick { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); font-size: 14px; }
-.cam-checks li.ok .tick { background: var(--cam-good); border-color: var(--cam-good); color: #002b1c; }
-.cam-countdown { margin: 0; text-align: center; font: 800 120px/1 var(--font-num); color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.8); }
-.cam-setup:has(.cam-countdown) { background: transparent; }
+/* Referee: before counting (badge, tips chips, one reason line), per-rep line, avatar, debug.
+   Nothing sits in the middle of the picture: the body stays clear. */
+.cam-badges { justify-self: start; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cam-view { display: inline-block; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.cam-tips { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.cam-tips-toggle { flex: none; min-height: 36px; padding: 0 10px; font-size: 12px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,183,77,.7); }
+.cam-tips ul { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.cam-tips ul[hidden] { display: none; }
+.cam-tips li { flex: none; padding: 5px 10px; border-radius: 999px; background: rgba(40,28,0,.6); border: 1px solid rgba(255,183,77,.55); color: #ffd99a; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.cam-more { flex-basis: 100%; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
 .cam-rep { justify-self: center; margin: 0; padding: 8px 14px; border-radius: 12px; font-weight: 700; color: #fff; max-width: 560px; text-align: center; }
 .cam-rep.ok { background: rgba(11,122,85,.92); }
 .cam-rep.bad { background: rgba(192,31,60,.94); }
@@ -362,21 +362,11 @@ div.cam canvas.cam-avatar { position: absolute; inset: auto; width: 120px; heigh
 div.cam[data-bar='right'] canvas.cam-avatar { left: calc(12px + env(safe-area-inset-left)); right: auto; }
 div.cam[data-bar='left'] canvas.cam-avatar { right: calc(12px + env(safe-area-inset-right)); left: auto; }
 div.cam canvas.cam-avatar[hidden] { display: none; }
-/* while the checklist is up (it sits on the left in landscape), the avatar goes top right */
-div.cam:has(.cam-setup) canvas.cam-avatar { right: calc(12px + env(safe-area-inset-right)); left: auto; }
 .cam-debug { position: absolute; right: calc(64px + env(safe-area-inset-right)); bottom: calc(84px + env(safe-area-inset-bottom)); margin: 0; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.78);
   color: #9fffd9; font: 12px/1.4 ui-monospace, monospace; display: grid; gap: 2px; pointer-events: none; }
 .cam-debug div { display: flex; gap: 8px; justify-content: space-between; }
 .cam-debug dd { margin: 0; color: #fff; }
 @media (orientation: landscape) and (max-height: 500px) {
-  .cam-setup { left: calc(12px + env(safe-area-inset-left)); top: 8px; bottom: 72px; transform: none; width: min(300px, 42%); gap: 6px; padding: 10px 12px; overflow: auto; align-content: start; }
-  .cam-setup > strong { font-size: 14px; }
-  .cam-checks { gap: 4px; }
-  .cam-checks li { font-size: 13px; gap: 8px; }
-  .cam-checks li small { font-size: 11px; }
-  .cam-checks .tick { width: 20px; height: 20px; font-size: 12px; }
-  .cam-setup:has(.cam-countdown) { left: 50%; transform: translate(-50%, -50%); }
-  .cam-countdown { font-size: 96px; }
   div.cam canvas.cam-avatar { width: 96px; height: 96px; top: calc(64px + env(safe-area-inset-top)); }
 }
 
@@ -386,9 +376,7 @@ div.cam:has(.cam-setup) canvas.cam-avatar { right: calc(12px + env(safe-area-ins
 .cam-quality .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(0,0,0,.6); background: var(--cam-bad); }
 .cam-quality .good .dot { background: var(--cam-good); }
 .cam-quality .warn .dot { background: var(--cam-warn); }
-/* Landscape: the checklist sits on the left, so the strip starts to its right. */
 @media (orientation: landscape) and (max-height: 500px) {
-  .cam-quality { --cam-top-h: 70px; left: calc(min(300px, 42%) + 20px); transform: none; }
+  .cam-quality { --cam-top-h: 70px; }
   .cam-quality li { min-width: 0; padding: 0 2px; }
 }
-.cam-track-msg { margin: 0; padding: 6px 10px; border-radius: 10px; background: rgba(192,31,60,.94); color: #fff; font-weight: 700; font-size: 14px; }

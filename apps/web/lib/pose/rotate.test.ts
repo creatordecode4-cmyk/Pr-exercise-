@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createRotationChooser, keyScore, looksHorizontal, rotatedSize, rotatePoint, unrotate, type Mark, type Rot } from './rotate.ts';
+import { createRotationChooser, keyScore, looksHorizontal, rotatedSize, rotatePoint, unrotate, unrotateWorld, type Mark, type Rot } from './rotate.ts';
 
 const near = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} ≈ ${b}`);
 const m = (x: number, y: number, z = 0, visibility = 0.9): Mark => ({ x, y, z, visibility });
@@ -94,4 +94,15 @@ test('rotation chooser: wins must be by the same turn', () => {
   c.decide({ 0: 0.4, 90: 0.8, [-90]: 0.3 });
   assert.equal(c.decide({ 0: 0.4, 90: 0.3, [-90]: 0.8 }), 0);
   assert.equal(c.decide({ 0: 0.4, 90: 0.3, [-90]: 0.8 }), -90);
+});
+
+test('rotate: world landmarks turn back the same way as picture points (directions match)', () => {
+  const a: Mark = { x: 0.3, y: 0.2, z: 0, visibility: 1 }, b: Mark = { x: 0.7, y: 0.6, z: 0, visibility: 1 };
+  for (const rot of [90, -90] as const) {
+    const ta = rotatePoint(a, rot, 1), tb = rotatePoint(b, rot, 1);
+    const back = unrotateWorld({ x: tb.x - ta.x, y: tb.y - ta.y, z: 0.5 }, rot);
+    assert.ok(Math.abs(back.x - (b.x - a.x)) < 1e-9 && Math.abs(back.y - (b.y - a.y)) < 1e-9, `rot ${rot}`);
+    assert.equal(back.z, 0.5);
+  }
+  assert.deepEqual(unrotateWorld({ x: 1, y: 2, z: 3 }, 0), { x: 1, y: 2, z: 3 });
 });

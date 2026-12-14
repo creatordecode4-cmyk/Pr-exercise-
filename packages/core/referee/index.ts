@@ -1,6 +1,6 @@
 export * from './types.ts';
 export { angle, bestChain, hipLineOffset, movingAverage, oneEuro, poseView, facingRatio, FACING_LIMIT, MIN_VISIBILITY } from './geometry.ts';
-export { createRepCounter, createHoldCounter, judgeSet, judge, SMOOTHING_WINDOW, MIN_REP_MS, TOO_FAST } from './engine.ts';
+export { createRepCounter, createHoldCounter, judgeSet, judge, anyAngleActive, SMOOTHING_WINDOW, MIN_REP_MS, TOO_FAST, type JudgeOptions } from './engine.ts';
 export * from './exercises/index.ts';
 export * from './setup.ts';
 export * from './integrity.ts';

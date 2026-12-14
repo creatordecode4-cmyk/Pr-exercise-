@@ -25,7 +25,18 @@ export type Frame = {
   /** Milliseconds since start. */
   t: number;
   j: Partial<Record<Joint, Landmark>>;
+  /**
+   * Optional 3D "world" landmarks (MediaPipe pose world landmarks): metres, origin between the hips, camera axes
+   * (x right, y down, z away from the camera). Angles from these do not depend on where the camera is.
+   * Only read by sessions that opt into any-angle judging (see RepExercise.anyAngle); the phone app does not send them.
+   */
+  w?: Partial<Record<Joint, Vec>>;
 };
+
+/** Where the camera sees the body from. */
+export type BodyView = 'front' | 'side';
+/** Where a primary angle came from: 3D world points, 2D picture points, both agreeing, or (front view, no 3D) shoulder drop. */
+export type AngleSource = 'world' | '2d' | 'blend' | 'shoulders';
 
 /** Whether the exercise is ready for real use. UNTUNED = thresholds not yet checked on real recordings. */
 export type Tuning = 'synthetic' | 'untuned';
@@ -40,6 +51,8 @@ export type PoseView = {
   side(part: SidePart): Vec | null;
   /** Detector confidence of a joint, 0 when missing. */
   vis(j: Joint): number;
+  /** 3D world point (metres, camera axes) of a joint the camera sees (2D confidence >= MIN_VISIBILITY), else null. */
+  world(j: Joint): Vec | null;
 };
 
 /** A measure that keeps state between frames (one per set), e.g. to bridge a hidden joint. */
@@ -49,6 +62,14 @@ export type TrackedMeasure = Measure & {
 };
 
 export type Measure = (p: PoseView) => number | null;
+
+/** The primary measure used when judging from any camera angle: also says what it saw. */
+export type AnyAngleMeasure = TrackedMeasure & {
+  /** Front or side view right now (null until the body is seen). */
+  view: BodyView | null;
+  /** Where the last value came from (null when there was none). */
+  source: AngleSource | null;
+};
 
 /** A form check. Judged on one value per rep (`stat`), from a smoothed per-frame measure. */
 export type Fault = {
@@ -104,6 +125,18 @@ export type RepExercise = {
     track?: () => TrackedMeasure;
   };
   faults: readonly Fault[];
+  /**
+   * Optional: how to judge this exercise from ANY camera angle (front or side), used only when a session opts in
+   * (createSession(..., { anyAngle: true })). Uses 3D world landmarks when the frame has them.
+   */
+  anyAngle?: {
+    /** Replaces primary.track. */
+    track: () => AnyAngleMeasure;
+    /** Replacement measures for faults, by fault id (e.g. a body line that works in 3D). */
+    faults: Partial<Record<string, Measure>>;
+    /** Joints the anti-cheat needs in view: facing the camera the feet are often hidden behind the body. */
+    joints: readonly Joint[];
+  };
 };
 
 export type HoldExercise = {

@@ -28,6 +28,18 @@ export function unrotate(m: Mark, rot: Rot, aspect: number): Mark {
     : { x: 1 - m.y, y: m.x, z, visibility: m.visibility };
 }
 
+/** A world landmark: metres, camera axes of the picture the model saw (x right, y down, z away), hips at 0. */
+export type WorldMark = { x: number; y: number; z: number };
+
+/**
+ * World landmarks found in a turned picture, put back on the original camera's axes. Only directions turn
+ * (metres stay metres): clockwise 90 means the turned x axis is the original's -y, the turned y is the original x.
+ */
+export function unrotateWorld(m: WorldMark, rot: Rot): WorldMark {
+  if (rot === 0) return m;
+  return rot === 90 ? { x: m.y, y: -m.x, z: m.z } : { x: -m.y, y: m.x, z: m.z };
+}
+
 /** The opposite: where an original-picture point lands in the turned picture (used by tests and the draw step). */
 export function rotatePoint(m: Mark, rot: Rot, aspect: number): Mark {
   if (rot === 0) return m;

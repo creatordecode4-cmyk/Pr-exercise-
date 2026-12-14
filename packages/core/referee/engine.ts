@@ -1,5 +1,19 @@
 import { movingAverage, oneEuro, poseView } from './geometry.ts';
-import type { Fault, Frame, HoldExercise, Phase, RepEvent, RepExercise } from './types.ts';
+import type { AngleSource, BodyView, Fault, Frame, Exercise, HoldExercise, Phase, RepEvent, RepExercise } from './types.ts';
+
+/** Options for a counter or session. */
+export type JudgeOptions = {
+  /**
+   * Judge from any camera angle (front or side) where the exercise supports it (RepExercise.anyAngle): uses 3D world
+   * landmarks when frames carry them. Off by default, so callers that don't ask keep the side-view rules.
+   */
+  anyAngle?: boolean;
+};
+
+/** The exercise as judged with these options: the any-angle measures swapped in when asked for and supported. */
+export function anyAngleActive(ex: Exercise, opts: JudgeOptions = {}): ex is RepExercise & { anyAngle: NonNullable<RepExercise['anyAngle']> } {
+  return Boolean(opts.anyAngle && ex.kind === 'reps' && ex.anyAngle);
+}
 
 /** Frames averaged per measure. 5 frames = 250 ms at 20 fps: little lag, kills single-frame jitter. */
 export const SMOOTHING_WINDOW = 5;
@@ -60,9 +74,11 @@ function verdict(faults: readonly Fault[], values: (number | null)[], extraFailu
  *   goingUp --(angle < highest - H)--> goingDown    went down again without lockout: rep flagged
  * H (hysteresis) means noise smaller than H degrees can never flip a phase.
  */
-export function createRepCounter(ex: RepExercise) {
+export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
   const { top, start, bottom, hysteresis: H } = ex.primary;
-  const measure = ex.primary.track?.() ?? ex.primary.measure;
+  const any = anyAngleActive(ex, opts) ? ex.anyAngle! : null;
+  const measure = any?.track() ?? ex.primary.track?.() ?? ex.primary.measure;
+  const faultMeasures = ex.faults.map((f) => any?.faults[f.id] ?? f.measure);
   // One-euro instead of a moving average: steadier when still, less lag at the bottom of a fast rep.
   const smoothPrimary = oneEuro();
   const smoothFaults = ex.faults.map(() => movingAverage(SMOOTHING_WINDOW));
@@ -111,6 +127,10 @@ export function createRepCounter(ex: RepExercise) {
     get angle() { return angleNow; },
     /** true when the last primary angle was worked out from other joints (e.g. a hidden elbow). */
     get inferred() { return 'inferred' in measure ? (measure as { inferred: boolean }).inferred : false; },
+    /** Any-angle judging only: front or side view right now. */
+    get view(): BodyView | null { return 'view' in measure ? (measure as { view: BodyView | null }).view : null; },
+    /** Any-angle judging only: where the last primary angle came from. */
+    get source(): AngleSource | null { return 'source' in measure ? (measure as { source: AngleSource | null }).source : null; },
 
     /** Feed one frame. Returns a judged rep when one completes, else null. */
     push(frame: Frame): RepEvent | null {
@@ -125,7 +145,7 @@ export function createRepCounter(ex: RepExercise) {
       angleNow = a;
       const values = ex.faults.map((f, i) => {
         if (f.fromPrimary) return a;
-        const v = f.measure(p);
+        const v = faultMeasures[i](p);
         return v === null || Number.isNaN(v) ? null : smoothFaults[i](v);
       });
 

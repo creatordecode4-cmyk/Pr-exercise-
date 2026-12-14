@@ -51,3 +51,68 @@ The 0.2 guard is there because of what the real model did: on the upright test p
 ## Still needs a real phone
 
 Lie side-on in landscape, tap **Names**, check that the labels sit on the right joints, then tap **Save test frames**. Those 5 pictures are what we need to tune further. The user decides whether to share them; the app never uploads them.
+
+---
+
+# Any camera angle, and advice instead of a gate (Dec 2026)
+
+## What a real user video showed
+
+Tracking worked (the stick figure sat on the body), but the count stayed at **0** for the whole video. The user did
+push-ups **facing** a portrait phone. The setup checks "Side-on to the camera", "Phone steady" and "Body clearly seen"
+never turned green, and every check had to be green before counting started. The big checklist also covered the middle
+of the video, and the Sound / Voice / Avatar buttons sat on top of its text.
+
+## What changed
+
+| | Before | After |
+|---|---|---|
+| What starts counting | All six setup checks green | **One thing only**: shoulder, elbow and wrist of one arm seen with confidence ≥ 0.6 for about 1 s (≥ 0.5 keeps it, a dip under 0.3 s is ignored). Then 3-2-1 in the count headline, then counting. Lose the arm during 3-2-1 and it waits again. |
+| Side-on, landscape, distance, light, phone steady | Hard requirements | Amber **tips** in a small chip row at the bottom ("Tips 4 ▾" collapses it). Hidden once counting starts. Never block on portrait vs landscape. |
+| Why it has not started | A checklist with six rows | **One line** with the exact reason, e.g. "Elbows not visible: lift the phone a little" |
+| Elbow angle | 2D angle in the picture (meaningless from the front) | **3D world landmarks** (MediaPipe, metres). The 2D angle is averaged in only side-on and only when the two agree within 15°. No 3D, side-on: 2D. No 3D, facing: shoulder drop per shoulder width (fallback, untuned). |
+| Body line (hip sag / pike) | 2D, side-on only | 3D when the world points are there (works from the front only if the feet are seen); else 2D side-on |
+| View | Not shown; "Turn sideways" warning from the front | Small **"Front view" / "Side view"** badge; no "turn sideways" warning |
+| Anti-cheat "body out of frame" | Head, shoulder, elbow, wrist, hip, ankle | Push-ups (any angle): head and **arms** only, since facing a phone on the floor the hips and feet hide behind the body. The pose-jump check anchors on the shoulder when there is no hip. |
+| Live "not visible" message | Any part, including feet | Push-ups (any angle): only shoulders / elbows / wrists |
+| Stick figure | Thick lines (4.5 % of body length), solid joints | Thin lines (1.4 %, 3–10 px), slightly see-through, small joints; a joint fades with its confidence and while it is lost |
+| Controls | 7 buttons in 3 rows over the checklist | Sound, Voice, Flip, **More** (Avatar, Names, Save test frames), Finish/Cancel; 44 px tall, wrap without overlapping, inside the safe area |
+
+Still strict: depth (elbow under 100° at the bottom), lockout (above 150° at the top), the 0.8 s minimum per rep on this phone **and**
+on the server (unchanged), and the hip-line faults when the 3D body is seen.
+
+Exercises: the push-up and its wide, knuckle, incline and decline variants use any-angle judging.
+**Wall and pike push-ups do not** (their body line is different): they keep the side-on rules. Squats, lunges, dips,
+pull-ups and the plank keep their own rules, but they also no longer need all six checks green: only their measured
+parts (legs for squats/lunges, shoulder-hip-ankle for the plank).
+
+The phone app (`apps/mobile`) is unchanged: any-angle judging in `packages/core` is opt-in
+(`createSession(ex, aspect, { anyAngle: true })`), and only the web passes it. A test proves the old path gives the
+old results.
+
+## Screens (Chromium fake camera playing the upright astronaut photo, 390 × 844 and 844 × 390)
+
+- `anyangle-portrait-waiting.jpg`: before counting. Badge, one reason line, tip chips, controls. The middle of the picture is clear.
+- `anyangle-portrait-live.jpg`: counting. Tips gone; count, depth bar and quality strip kept; thin stick figure.
+- `anyangle-landscape-waiting.jpg`: the same in landscape.
+- `anyangle-portrait-more.jpg`: **More** open (Avatar, Names, Save test frames), no overlapping buttons.
+
+## Tests
+
+- `packages/core/referee/tests/any-angle.test.ts`: synthetic 3D push-ups seen from the side and from the front
+  (picture points plus world points). Good reps count, shallow reps fail "Not deep enough", no movement counts
+  nothing, sagging hips and too-fast reps fail, from both views. The front view without 3D (shoulder fallback) and the
+  old rules without the option are tested too. Hidden hips/feet facing the camera do not flag the set.
+- `apps/web/lib/referee/gate.test.ts`: the count gate (arms only, one side is enough, the reason line, the 1 s hold,
+  wobble tolerance) and the tips.
+- `apps/web/lib/pose/rotate.test.ts`: world landmarks turned back the same way as picture points.
+- `apps/web/lib/pose/stick.test.ts`, `quality.test.ts`: fading joints, and the message limited to the arms.
+
+## Not proven yet (needs a real phone)
+
+- No real push-up video was available here. The 3D numbers come from synthetic bodies; MediaPipe's real world
+  landmarks are noisier. Front-view depth from real 3D, and the shoulder-drop fallback, are **untuned**.
+- World landmark "down" is assumed to be the picture's down (phone upright or flat in landscape). A tilted phone
+  makes the 3D body line less reliable.
+- Please record one set facing the phone and one side-on, with **?debug=1** (shows view and angle source) and
+  **Save test frames**.

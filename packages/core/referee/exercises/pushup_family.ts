@@ -49,6 +49,7 @@ export const wallPushup: RepExercise = {
   ...pushup, id: 'wall_pushup', name: 'Wall push-up', tuning: 'untuned',
   camera: 'Side view, phone at chest height about 2 m away, you and the wall in frame.',
   faults: [pushup.faults[0], straightBody],
+  anyAngle: undefined, // nearly upright body: the any-angle body line (built for a body along the floor) does not fit
 };
 
 /** Pike push-up: hips stay high on purpose. Checks depth and that the pike holds (hips don't drop). */
@@ -56,6 +57,7 @@ export const pikePushup: RepExercise = {
   ...pushup, id: 'pike_pushup', name: 'Pike push-up', tuning: 'untuned',
   camera: 'Side view, phone on the floor about 2 m away, hands to feet in frame.',
   primary: { ...pushup.primary, top: 155, start: 140, bottom: 105 },
+  anyAngle: undefined, // the pike check is a 2D side-view angle: side-on only
   faults: [
     { ...pushup.faults[0], warn: 95, fail: 110, message: 'Not deep enough: bring your head toward the floor' },
     {

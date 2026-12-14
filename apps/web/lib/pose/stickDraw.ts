@@ -8,53 +8,65 @@ const LIMBS: [string, string][] = [
 ];
 const ACROSS: [referee.Joint, referee.Joint][] = [['left_shoulder', 'right_shoulder'], ['left_hip', 'right_hip']];
 export const FORM_COLOR: Record<referee.FormLevel, string> = { good: web.camera.good, warn: web.camera.warn, bad: web.camera.bad };
-const OUTLINE = 'rgba(8,6,20,.8)';
+/** A soft dark edge so the thin lines still read on a bright video. */
+const OUTLINE = 'rgba(8,6,20,.45)';
+/** Lines and head are drawn a little see-through, so the video under them stays visible. */
+const LINE_ALPHA = 0.85;
 
 
 /**
  * Draws the figure. `project` maps referee points to canvas px. `scale` = a body length in px, so limbs stay in
- * proportion on any screen. `bad` = body parts with an active fault (drawn red).
+ * proportion on any screen. `bad` = body parts with an active fault (drawn red). `alpha` = how opaque each joint is
+ * (stickAlphas): a less sure joint and its limbs are drawn fainter. Missing = fully opaque.
  */
 export function drawStick(
   ctx: CanvasRenderingContext2D, pts: Map<referee.Joint, Pt>, project: (x: number, y: number) => Pt,
-  level: referee.FormLevel, bad: readonly string[], scale: number,
+  level: referee.FormLevel, bad: readonly string[], scale: number, alpha?: Map<referee.Joint, number>,
 ) {
   const at = (j: referee.Joint) => { const p = pts.get(j); return p ? project(p[0], p[1]) : null; };
-  const width = Math.max(6, scale * 0.045);
+  const op = (j: referee.Joint) => alpha?.get(j) ?? 1;
+  const width = Math.min(10, Math.max(3, scale * 0.014));
   const main = FORM_COLOR[level];
-  const segs: { a: Pt; b: Pt; c: string }[] = [];
+  const segs: { a: Pt; b: Pt; c: string; o: number }[] = [];
   for (const s of ['left', 'right'] as const) {
     for (const [x, y] of LIMBS) {
-      const a = at(`${s}_${x}` as referee.Joint), b = at(`${s}_${y}` as referee.Joint);
-      if (a && b) segs.push({ a, b, c: bad.includes(x) && bad.includes(y) ? FORM_COLOR.bad : main });
+      const ja = `${s}_${x}` as referee.Joint, jb = `${s}_${y}` as referee.Joint;
+      const a = at(ja), b = at(jb);
+      if (a && b) segs.push({ a, b, c: bad.includes(x) && bad.includes(y) ? FORM_COLOR.bad : main, o: Math.min(op(ja), op(jb)) });
     }
   }
-  for (const [x, y] of ACROSS) { const a = at(x), b = at(y); if (a && b) segs.push({ a, b, c: main }); }
+  for (const [x, y] of ACROSS) { const a = at(x), b = at(y); if (a && b) segs.push({ a, b, c: main, o: Math.min(op(x), op(y)) }); }
+  ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   for (const pass of [0, 1]) {
     for (const s of segs) {
+      ctx.globalAlpha = s.o * (pass ? LINE_ALPHA : 1);
       ctx.strokeStyle = pass ? s.c : OUTLINE;
-      ctx.lineWidth = pass ? width : width + 5;
+      ctx.lineWidth = pass ? width : width + 3;
       ctx.beginPath(); ctx.moveTo(...s.a); ctx.lineTo(...s.b); ctx.stroke();
     }
   }
-  // Joints: round, white centre ringed in the form colour.
+  // Joints: small white dots with a soft edge.
   for (const j of referee.REFEREE_JOINTS) {
     if (j === 'nose' || j.endsWith('heel')) continue;
     const p = at(j);
     if (!p) continue;
-    const r = width * 0.75;
-    ctx.fillStyle = OUTLINE; ctx.beginPath(); ctx.arc(p[0], p[1], r + 2.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.fill();
+    const r = width * 0.9;
+    ctx.globalAlpha = op(j);
+    ctx.fillStyle = OUTLINE; ctx.beginPath(); ctx.arc(p[0], p[1], r + 1.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.fill();
   }
-  // Head: a ring at the nose, sized from the body.
+  // Head: a thin ring at the nose, sized from the body.
   const nose = at('nose');
   if (nose) {
-    const r = Math.max(width * 1.6, scale * 0.07);
-    ctx.lineWidth = width + 5; ctx.strokeStyle = OUTLINE; ctx.beginPath(); ctx.arc(nose[0], nose[1], r, 0, Math.PI * 2); ctx.stroke();
+    const r = Math.max(width * 3, scale * 0.045);
+    ctx.globalAlpha = op('nose');
+    ctx.lineWidth = width + 3; ctx.strokeStyle = OUTLINE; ctx.beginPath(); ctx.arc(nose[0], nose[1], r, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = op('nose') * LINE_ALPHA;
     ctx.lineWidth = width; ctx.strokeStyle = main; ctx.beginPath(); ctx.arc(nose[0], nose[1], r, 0, Math.PI * 2); ctx.stroke();
   }
+  ctx.restore();
 }
 
 

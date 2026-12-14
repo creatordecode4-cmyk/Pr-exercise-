@@ -1,5 +1,6 @@
-// Stick figure that copies the user's pose: thick rounded limbs, round joints, a head, smoothed motion.
-// Only confident points are drawn (a guessed joint is left out rather than drawn in the wrong place).
+// Stick figure that copies the user's pose: thin soft limbs, small joints, a head, smoothed motion.
+// Only confident points are drawn (a guessed joint is left out rather than drawn in the wrong place), and a less
+// sure joint is drawn fainter, so the figure does not look messy over the video.
 // Colour = form: green good, amber check, red wrong; parts with an active fault are red.
 // Drawn over the video, and optionally as a small avatar in a corner (same pose, fitted to the panel).
 // This file is the maths (smoothing, sizing, fitting), with no runtime imports so it is unit-tested; drawing is in stickDraw.ts.
@@ -11,10 +12,14 @@ export const DRAW_MIN_VISIBILITY = 0.65;
 export const STICK_SMOOTHING = 0.45;
 /** A joint unseen for longer than this is dropped from the figure (no frozen ghost limbs). ms. */
 export const STICK_FORGET_MS = 250;
+/** At or above this confidence a joint is drawn fully opaque; between DRAW_MIN_VISIBILITY and here it fades. */
+export const DRAW_FULL_VISIBILITY = 0.9;
+/** The faintest a drawn joint gets (at DRAW_MIN_VISIBILITY, or just before it is forgotten). */
+export const DRAW_MIN_ALPHA = 0.25;
 
 export type Pt = [number, number];
 /** Smoothed image-space points (referee units: x 0..aspect, y 0..1) with when each was last seen. */
-export type StickState = Map<referee.Joint, { p: Pt; t: number }>;
+export type StickState = Map<referee.Joint, { p: Pt; t: number; v: number }>;
 
 export const createStick = (): StickState => new Map();
 
@@ -31,13 +36,28 @@ export function updateStick(state: StickState, frame: referee.Frame | null, t: n
       const snap = !prev || t - prev.t > STICK_FORGET_MS || Math.hypot(l[0] - prev.p[0], l[1] - prev.p[1]) > 0.25;
       const k = snap ? 1 : STICK_SMOOTHING;
       const p: Pt = prev && !snap ? [prev.p[0] + k * (l[0] - prev.p[0]), prev.p[1] + k * (l[1] - prev.p[1])] : [l[0], l[1]];
-      state.set(j, { p, t });
+      state.set(j, { p, t, v: l[3] });
     }
   }
   const out = new Map<referee.Joint, Pt>();
   for (const [j, v] of state) {
     if (t - v.t > STICK_FORGET_MS) state.delete(j);
     else out.set(j, v.p);
+  }
+  return out;
+}
+
+/**
+ * How opaque to draw each joint (DRAW_MIN_ALPHA..1): from its last confidence, fading further while it is not seen.
+ * Call after updateStick with the same `t`.
+ */
+export function stickAlphas(state: StickState, t: number): Map<referee.Joint, number> {
+  const out = new Map<referee.Joint, number>();
+  const span = DRAW_FULL_VISIBILITY - DRAW_MIN_VISIBILITY;
+  for (const [j, { v, t: seen }] of state) {
+    const conf = Math.min(1, Math.max(0, (v - DRAW_MIN_VISIBILITY) / span));
+    const fresh = 1 - Math.min(1, Math.max(0, (t - seen) / STICK_FORGET_MS));
+    out.set(j, DRAW_MIN_ALPHA + (1 - DRAW_MIN_ALPHA) * conf * fresh);
   }
   return out;
 }
