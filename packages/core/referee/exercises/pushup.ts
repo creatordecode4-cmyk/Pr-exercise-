@@ -1,5 +1,6 @@
 import { angle, bestChain, dist, FACING_LIMIT, facingRatio, hipLineOffset } from '../geometry.ts';
-import type { AngleSource, AnyAngleMeasure, BodyView, Joint, Measure, PoseView, RepExercise, TrackedMeasure, Vec } from '../types.ts';
+import { withInferredLine } from '../support/body.ts';
+import type { AngleSource, AnyAngleMeasure, BodyView, Joint, Measure, PoseView, RepExercise, SupportSpec, TrackedMeasure, Vec } from '../types.ts';
 
 // Thresholds are starting values from coaching norms, tuned on synthetic data only.
 // Revisit with real phone recordings (camera phase) before battles go live.
@@ -174,6 +175,24 @@ const bodyLineAnyAngle: Measure = (p) => {
   return r !== null && r < FACING_LIMIT ? hipOffset(p) : null;
 };
 
+/** Loose trousers: the legs are inferred from the hip, the rep is judged on the arms, shoulders and hips. */
+const hipLine = withInferredLine(bodyLineAnyAngle);
+export const LEG_PARTS = ['knee', 'ankle', 'heel', 'foot_index'] as const;
+export const LEGS_HIDDEN_TIP = 'Legs hidden by loose clothes: fitted trousers give the most accurate check.';
+
+export const pushupSupport: SupportSpec = {
+  needed: ['shoulder', 'elbow', 'wrist'],
+  inferable: [...LEG_PARTS],
+  hiddenTip: LEGS_HIDDEN_TIP,
+  cheats: ['knees_down', 'hands_raised', 'hand_on_thigh', 'body_shift', 'bounce'],
+  measures: () => ({
+    faults: {
+      hip_sag: hipLine,
+      hip_pike: (p) => { const v = hipLine(p); return v === null ? null : -v; },
+    },
+  }),
+};
+
 export const pushup: RepExercise = {
   id: 'pushup',
   name: 'Push-up',
@@ -221,4 +240,5 @@ export const pushup: RepExercise = {
     // feet can hide behind the body, and that must not void the rep.
     joints: ['left_shoulder', 'left_elbow', 'left_wrist', 'right_shoulder', 'right_elbow', 'right_wrist'],
   },
+  support: pushupSupport,
 };

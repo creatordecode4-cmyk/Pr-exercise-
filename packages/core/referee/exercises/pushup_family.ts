@@ -6,7 +6,7 @@
 // and elbows flaring out. Those are in the plane facing the camera. The UI says so instead of pretending.
 import { angle } from '../geometry.ts';
 import type { Fault, Measure, RepExercise } from '../types.ts';
-import { pushup } from './pushup.ts';
+import { pushup, pushupSupport } from './pushup.ts';
 
 const CAMERA_FLOOR = 'Side view, phone on the floor about 2 m away, whole body in frame.';
 
@@ -37,6 +37,8 @@ export const knucklePushup: RepExercise = {
 export const inclinePushup: RepExercise = {
   ...pushup, id: 'incline_pushup', name: 'Incline push-up', tuning: 'untuned',
   camera: 'Side view, phone on the floor about 2 m away, you and the bench in frame.',
+  // Hands on a bench ARE the exercise, and the steep body looks like a knee push-up.
+  support: { ...pushupSupport, cheats: ['hand_on_thigh', 'body_shift', 'bounce'] },
 };
 
 export const declinePushup: RepExercise = {
@@ -50,6 +52,8 @@ export const wallPushup: RepExercise = {
   camera: 'Side view, phone at chest height about 2 m away, you and the wall in frame.',
   faults: [pushup.faults[0], straightBody],
   anyAngle: undefined, // nearly upright body: the any-angle body line (built for a body along the floor) does not fit
+  // Upright body: no floor, and the shoulder-over-hand shift has no stable direction. Body line needs seen ankles.
+  support: { ...pushupSupport, cheats: ['hand_on_thigh', 'bounce'], measures: undefined },
 };
 
 /** Pike push-up: hips stay high on purpose. Checks depth and that the pike holds (hips don't drop). */
@@ -58,6 +62,8 @@ export const pikePushup: RepExercise = {
   camera: 'Side view, phone on the floor about 2 m away, hands to feet in frame.',
   primary: { ...pushup.primary, top: 155, start: 140, bottom: 105 },
   anyAngle: undefined, // the pike check is a 2D side-view angle: side-on only
+  // Hips high on purpose (not a knee push-up), and the shoulders travel forward over the hands by design.
+  support: { ...pushupSupport, needed: ['shoulder', 'elbow', 'wrist', 'hip'], cheats: ['hand_on_thigh', 'bounce'], measures: undefined },
   faults: [
     { ...pushup.faults[0], warn: 95, fail: 110, message: 'Not deep enough: bring your head toward the floor' },
     {

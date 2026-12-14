@@ -1,5 +1,8 @@
 import { hipLineOffset } from '../geometry.ts';
+import { torsoDrop, withInferredLine } from '../support/body.ts';
+import { SUPPORT } from '../support/config.ts';
 import type { HoldExercise, Measure } from '../types.ts';
+import { LEG_PARTS, LEGS_HIDDEN_TIP } from './pushup.ts';
 
 /*
  * What counts as a plank "rep"
@@ -29,6 +32,15 @@ const tilt: Measure = (p) => {
   return len > 0 ? Math.abs(s[1] - a[1]) / len : null;
 };
 
+const hipLine = withInferredLine(hipOffset);
+/** Tilt with the ankle hidden: the torso's angle stands in for the body's (a straight body shares one angle). */
+const tiltOrTorso: Measure = (p) => {
+  const v = tilt(p);
+  if (v !== null) return v;
+  const d = torsoDrop(p);
+  return d === null ? null : Math.abs(Math.sin((d * Math.PI) / 180));
+};
+
 export const plank: HoldExercise = {
   id: 'plank',
   name: 'Plank',
@@ -55,4 +67,18 @@ export const plank: HoldExercise = {
       live: true, parts: ['shoulder', 'hip', 'ankle'],
     },
   ],
+  support: {
+    needed: ['shoulder', 'elbow', 'hip'],
+    inferable: [...LEG_PARTS],
+    hiddenTip: LEGS_HIDDEN_TIP,
+    cheats: ['knees_down'],
+    kneeTorsoDeg: SUPPORT.PLANK.KNEE_TORSO_DEG,
+    measures: () => ({
+      faults: {
+        hip_sag: hipLine,
+        hip_pike: (p) => { const v = hipLine(p); return v === null ? null : -v; },
+        tilt: tiltOrTorso,
+      },
+    }),
+  },
 };

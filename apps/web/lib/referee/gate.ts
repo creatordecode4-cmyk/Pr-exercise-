@@ -26,8 +26,14 @@ const IDX: Record<GatePart, [number, number]> = {
   shoulder: [11, 12], elbow: [13, 14], wrist: [15, 16], hip: [23, 24], knee: [25, 26], ankle: [27, 28],
 };
 
-/** The parts a rep is measured on: arms for elbow exercises (push-ups, dips, pull-ups), legs for knee ones, else the body line. */
+/**
+ * The parts a rep is measured on. An exercise with support checks says so itself (support.needed: squats need only
+ * shoulders and hips, so loose trousers never hold up the start). Else: arms for elbow exercises (push-ups, dips,
+ * pull-ups), legs for knee ones, else the body line.
+ */
 export function gateParts(rule: referee.Exercise): GatePart[] {
+  const needed = rule.support?.needed.filter((p): p is GatePart => p in IDX);
+  if (needed?.length) return needed;
   if (rule.kind === 'reps' && rule.primary.name === 'elbow') return ['shoulder', 'elbow', 'wrist'];
   if (rule.kind === 'reps' && rule.primary.name === 'knee') return ['hip', 'knee', 'ankle'];
   return ['shoulder', 'hip', 'ankle'];

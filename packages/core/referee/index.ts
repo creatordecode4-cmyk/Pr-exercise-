@@ -1,6 +1,6 @@
 export * from './types.ts';
 export { angle, bestChain, hipLineOffset, movingAverage, oneEuro, poseView, facingRatio, FACING_LIMIT, MIN_VISIBILITY } from './geometry.ts';
-export { createRepCounter, createHoldCounter, judgeSet, judge, anyAngleActive, SMOOTHING_WINDOW, MIN_REP_MS, TOO_FAST, type JudgeOptions } from './engine.ts';
+export { createRepCounter, createHoldCounter, judgeSet, judge, anyAngleActive, supportOf, SMOOTHING_WINDOW, MIN_REP_MS, TOO_FAST, type JudgeOptions } from './engine.ts';
 export * from './exercises/index.ts';
 export * from './setup.ts';
 export * from './integrity.ts';
@@ -9,3 +9,6 @@ export * from './recording.ts';
 export { keyJoints, inFrame, EDGE_MARGIN, fromFlat, coverProject, REFEREE_JOINTS } from './frame.ts';
 export * from './bar.ts';
 export * from './guide.ts';
+export { SUPPORT, type Level as SupportLevel } from './support/config.ts';
+export { trustedView, hiddenParts, sideOn, sidePoints, torsoDrop, torsoTilt, floorY, inferredHipOffset, withInferredLine, createLegModel } from './support/body.ts';
+export { CHEAT_MESSAGES, KNEES_HIDDEN_MESSAGES, NOT_STANDING, grade, createLatch, createSupportJudge, bounce, anchored, type SupportLive } from './support/judge.ts';

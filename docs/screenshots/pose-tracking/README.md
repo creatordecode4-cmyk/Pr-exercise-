@@ -116,3 +116,69 @@ old results.
   makes the 3D body line less reliable.
 - Please record one set facing the phone and one side-on, with **?debug=1** (shows view and angle source) and
   **Save test frames**.
+
+# Loose clothes and support cheats (Dec 2026)
+
+## What real users showed
+
+People train in loose or thick trousers. The knees and ankles are then hidden or found with low confidence, and the
+leg points that come back sit in the wrong place. The referee must still judge fairly, and it must notice cheating
+with support: knees on the floor, hands on a raised surface, a hand on the thigh, leaning on something, bouncing.
+
+## How it works (one shared framework: `packages/core/referee/support/`)
+
+- `config.ts`: EVERY threshold, with comments. All untuned, checked on synthetic landmark sequences only.
+- `body.ts`: leg points are trusted only at confidence 0.7 (the referee's usual limit is 0.5): loose cloth gives leg
+  points that are confidently wrong. Hidden legs are worked out from the hip: a push-up's ankle is placed on the
+  floor one body length (2.7 torsos) from the shoulder; a squat's knee angle comes from how far the hip dropped
+  below its standing height. Evidence from inferred joints counts for less (x0.75).
+- `judge.ts`: the cheat checks. Each has a weak level (counted, with a tip) and a strong level (not counted). A
+  per-frame signal must last 4 frames in a row, with hysteresis; form faults count only from values that held 3
+  frames. "Not sure" always means "counted with a tip".
+- Each exercise declares `support`: the joints it truly needs, the joints that may be inferred, and its cheats.
+- **Opt-in.** Only the web app passes `{ support: true }`. The phone app never does, so it keeps its old rules
+  (tested: `support is opt-in`). The server rule (0.8 s per rep) is unchanged.
+- A hidden leg shows ONE calm line, never red: "Legs hidden by loose clothes: fitted trousers give the most accurate
+  check." The start gate waits only for the needed joints (a squat no longer waits for the knees).
+
+## Exercises in this PR
+
+| Exercise | Needed joints | Inferred when hidden | Cheat checks |
+| --- | --- | --- | --- |
+| Push-up, diamond, wide, knuckle, decline | shoulders, elbows, wrists | knees, ankles, heels, toes (legs from the hip) | knee push-up, hands on a raised surface, hand on the thigh, rocking / shifting the body, bouncing at the bottom; hip sag / pike against the inferred leg line |
+| Incline push-up | shoulders, elbows, wrists | legs | hand on the thigh, rocking, bouncing (hands on the bench ARE the exercise; the steep body is not a knee push-up) |
+| Wall push-up | shoulders, elbows, wrists | legs | hand on the thigh, bouncing (upright: no floor, no stable shift direction; body line only with seen ankles) |
+| Pike push-up | shoulders, elbows, wrists, hips | legs | hand on the thigh, bouncing (hips high on purpose; pike check only with seen ankles) |
+| Squat | shoulders, hips | knees, ankles, heels, toes (knee angle and depth from the hip drop) | standing check before the first rep, leaning on a wall / chair between reps, a hand held on a support (wrist still while the hips move), hands pressing on the knees, bouncing out of the bottom, knees caving in (front view only), half reps |
+| Plank (forearms) | shoulders, elbows, hips | legs (ankle on the floor) | resting on the knees, hip sag / pike against the inferred line, "get into position" from the torso angle |
+
+Knee push-up: the app has no knee push-up exercise, so a knee push-up is marked **not counted** for the full
+push-up ("Knee push-up detected: not counted as a full push-up"). With the knees hidden, shoulders and hips alone
+cannot tell a knee push-up from badly sagging hips, and the message says exactly that.
+
+## Left for the next PR
+
+Lunges (reverse lunge), dips (all four), pull-ups and chin-ups (all four): swinging / kipping, legs pushing off the
+floor or a chair, chin not clearing the bar, feet resting on something, hands on the knees. They keep today's rules
+on web too (they declare no `support` yet).
+
+## Tests (`packages/core/referee/tests/support.test.ts`, synthetic)
+
+Adult proportions (arm 0.62 m, torso 0.5, thigh and shin 0.45), legs seen / loose (confidence 0.55, points jumping
+4 cm) / hidden. Clean reps count with loose or hidden legs (push-up, squat side and front, plank, every push-up
+variant); every listed cheat is caught (knee push-up seen and hidden, raised hands, hand on the thigh, rocking,
+bouncing as at least a tip, a hand on a chair, hands on the knees, knees caving in, leaning, knees-down plank,
+sagging hips with hidden legs); five noise seeds per exercise never reject a clean rep; without `support` nothing
+changes.
+
+## Not proven yet (needs real phone videos)
+
+Every threshold is a first guess on synthetic bodies. Most at risk: the knee push-up torso angle (30-34°) for people
+with long arms or short legs, the forearm-plank knee angle (15-19°, a tip only below 19°), bounce speed (a fast
+honest rep can look like a bounce: mostly a tip), and the squat hip-drop model for very tall or short legs.
+
+## Screens (`support/`, Chromium fake camera, 390 × 844 and 844 × 390)
+
+`portrait-live.jpg`, `landscape-live.jpg` (upright photo), `portrait-live-lying.jpg`, `landscape-live-lying.jpg`
+(photo turned on its side). These are photos, not a person training: they only show the screen stays the same
+(one reason line, no new panels) and that standing up gives no hip-line fault from the inferred legs.

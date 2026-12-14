@@ -1,5 +1,7 @@
 import { angle, dist } from '../geometry.ts';
+import { createLegModel } from '../support/body.ts';
 import type { Measure, RepExercise } from '../types.ts';
+import { LEG_PARTS, LEGS_HIDDEN_TIP } from './pushup.ts';
 
 // SIDE VIEW ONLY, 2D. Depth (z) is not used: detectors guess it badly.
 // Not checked: knees caving in. That needs a front view, which breaks the depth and heel checks,
@@ -50,4 +52,17 @@ export const squat: RepExercise = {
       message: 'Heels lifting: keep your whole foot on the floor', live: true, parts: ['ankle', 'heel', 'foot_index'],
     },
   ],
+  // Loose trousers: the knee angle and depth come from how far the hip drops (see createLegModel). Heel lift is
+  // only judged when the feet are clearly seen.
+  support: {
+    needed: ['shoulder', 'hip'],
+    inferable: [...LEG_PARTS],
+    hiddenTip: LEGS_HIDDEN_TIP,
+    standing: true,
+    cheats: ['hand_anchor', 'hands_on_knees', 'bounce', 'knee_cave', 'lean'],
+    measures: () => {
+      const legs = createLegModel();
+      return { primary: legs.kneeAngle, faults: { hip_below_knee: legs.depth } };
+    },
+  },
 };

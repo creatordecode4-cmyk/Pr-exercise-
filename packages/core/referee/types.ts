@@ -71,6 +71,40 @@ export type AnyAngleMeasure = TrackedMeasure & {
   source: AngleSource | null;
 };
 
+/** Known ways to cheat with support (see support/judge.ts for what each looks at). */
+export type CheatId =
+  | 'knees_down' // push-up from the knees / plank resting on the knees
+  | 'hands_raised' // push-up hands on a raised surface
+  | 'hand_on_thigh' // a hand on the thigh instead of the floor
+  | 'body_shift' // rocking / shifting the body over the hands
+  | 'bounce' // bouncing out of the bottom
+  | 'hand_anchor' // a hand held on a chair, table or wall while the body moves
+  | 'hands_on_knees' // pushing on the knees to stand up
+  | 'knee_cave' // knees collapsing inward (front view)
+  | 'lean'; // leaning on something between reps (standing exercises)
+
+/**
+ * Optional, opt-in (createSession(..., { support: true })): how to judge this exercise fairly when joints are hidden
+ * (loose clothes, hair, furniture, low light), and which support / cheat checks apply. One shared framework
+ * (referee/support), declared per exercise. Callers that don't opt in keep the old rules.
+ */
+export type SupportSpec = {
+  /** Parts the count truly needs (one side is enough). The count waits for these; the anti-cheat watches them. */
+  needed: readonly SidePart[];
+  /** Parts that may be hidden: worked out from the visible ones, or their checks are skipped. Never an error. */
+  inferable: readonly SidePart[];
+  /** One calm tip when an inferable part stays hidden. */
+  hiddenTip: string;
+  /** Standing exercise: confirm the person stands upright on their own before reps count. */
+  standing?: boolean;
+  /** Which support / cheat checks apply. */
+  cheats: readonly CheatId[];
+  /** Thresholds for the knee check (push-up from the top, or a straight-arm / forearm plank). */
+  kneeTorsoDeg?: { weak: number; strong: number };
+  /** Replacement measures that work with hidden joints, made once per set. */
+  measures?: () => { primary?: TrackedMeasure; faults?: Partial<Record<string, Measure>> };
+};
+
 /** A form check. Judged on one value per rep (`stat`), from a smoothed per-frame measure. */
 export type Fault = {
   id: string;
@@ -137,6 +171,7 @@ export type RepExercise = {
     /** Joints the anti-cheat needs in view: facing the camera the feet are often hidden behind the body. */
     joints: readonly Joint[];
   };
+  support?: SupportSpec;
 };
 
 export type HoldExercise = {
@@ -149,6 +184,7 @@ export type HoldExercise = {
   /** Seconds of hold that make one "rep" (see plank.ts for why). */
   secondsPerRep: number;
   faults: readonly Fault[];
+  support?: SupportSpec;
 };
 
 export type Exercise = RepExercise | HoldExercise;
