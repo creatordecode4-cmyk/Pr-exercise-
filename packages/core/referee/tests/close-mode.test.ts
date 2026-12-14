@@ -267,3 +267,16 @@ test('close counter: a one-frame tracking glitch (face suddenly tiny) is skipped
   assert.equal(reps.length, 3);
   assert.ok(c.ratio !== null && c.ratio > 0.9);
 });
+
+test('one physical push-up = one attempt: down, half up, down again, then up counts once (never an extra "not counted")', () => {
+  const r = rng(11);
+  const frames: Frame[] = [];
+  let t = 0;
+  const add = (a: number) => { frames.push(shoot(t, pushBody(a), 'side', r)); t += DT; };
+  const go = (from: number, to: number, secs: number) => { const n = Math.round(secs * FPS); for (let k = 1; k <= n; k++) add(from + ((to - from) * (1 - Math.cos((Math.PI * k) / n))) / 2); };
+  for (let k = 0; k < 1.5 * FPS; k++) add(170);
+  for (let i = 0; i < 3; i++) { go(170, 80, 0.7); go(80, 130, 0.5); go(130, 85, 0.5); go(85, 170, 0.7); for (let k = 0; k < 12; k++) add(170); }
+  const { reps } = run(frames);
+  assert.equal(reps.length, 3, show(reps));
+  assert.ok(reps.every((x) => x.valid), show(reps));
+});

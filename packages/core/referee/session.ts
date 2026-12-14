@@ -4,9 +4,9 @@ import { FACING_LIMIT, facingRatio, movingAverage, poseView } from './geometry.t
 import { createIntegrity, INTEGRITY_REASONS, type IntegrityEvent, type IntegrityFlags } from './integrity.ts';
 import { trustedView } from './support/body.ts';
 import { createSupportJudge, NOT_STANDING } from './support/judge.ts';
-import { genuineFrame } from './support/visible.ts';
+import { genuineFrame, lowerBodySeen } from './support/visible.ts';
 import { createPositionGate, inPushupPosition } from './support/position.ts';
-import { CLOSE_TIP, createCloseCounter, looksClose, TOO_CLOSE } from './support/close.ts';
+import { CLOSE_TIP, closeSizes, createCloseCounter, HOLD_TOP, looksClose, TOO_CLOSE, UPPER_TIP, type ScaleView } from './support/close.ts';
 import { SUPPORT } from './support/config.ts';
 import type { BodyView, Exercise, Frame, Joint, Phase, RepEvent, SidePart } from './types.ts';
 
@@ -34,8 +34,11 @@ export type Live = {
   view: BodyView | null;
   /** Support checks only: one calm tip (e.g. legs hidden by loose clothes). Never an error. */
   tip: string | null;
-  /** Support checks only: 'close' = phone on the floor under the face, counted from face / shoulder size. */
-  mode: 'normal' | 'close';
+  /**
+   * Support checks only. 'close' = phone on the floor under the face; 'upper' = hips and legs out of the picture
+   * (phone ahead, low). Both are counted from head / shoulder size and drop against a top baseline.
+   */
+  mode: 'normal' | ScaleView;
   /** Support checks with a posture gate: in a push-up position long enough for rep attempts to count. */
   inPosition: boolean | null;
   /** Numbers for the hidden debug view: primary angle, whether it was inferred, live fault values. */
@@ -65,9 +68,20 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   // Phone close under the face: its own counter and its own frame check (only head and shoulders are in view).
   const repCounter = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
   const closeOk = sup?.close === true && ex.kind === 'reps';
-  const closeIntegrity = closeOk ? createIntegrity({ ...ex, joints: ['left_eye', 'right_eye'] }, aspect) : null;
+  // Close / upper-body view: camera problems void a rep only when sustained (a blurred frame, wrists at the edge:
+  // never). Close watches the eyes (shoulders often out of the picture); upper the shoulders. The nose is always
+  // watched too (keyJoints adds it).
+  const scaleIntegrity = (v: ScaleView) => createIntegrity({ ...ex, joints: v === 'close' ? ['left_eye', 'right_eye'] : ['left_shoulder', 'right_shoulder'] }, aspect,
+    { episodeMs: SUPPORT.UPPER.EPISODE_MS, jumpFrames: SUPPORT.UPPER.JUMP_FRAMES });
+  let closeIntegrity: ReturnType<typeof createIntegrity> | null = null;
+  const scaleFlags = { out_of_frame: 0, low_confidence: 0, pose_jump: 0 };
   let close: ReturnType<typeof createCloseCounter> | null = null;
-  let closeRun = 0, normalRun = 0, closeSince = 0;
+  let scaleView: ScaleView = 'close';
+  let closeRun = 0, notCloseRun = 0, scaleRun = 0, normalRun = 0, closeSince = 0;
+  const endScale = () => {
+    if (closeIntegrity) { const f = closeIntegrity.flags; scaleFlags.out_of_frame += f.out_of_frame; scaleFlags.low_confidence += f.low_confidence; scaleFlags.pose_jump += f.pose_jump; }
+    close = null; closeIntegrity = null;
+  };
   const position = sup?.position ? createPositionGate() : null;
   const live = ex.faults.filter((f) => f.live);
   const liveMeasure = live.map((f) => counter.measureOf(f.id) ?? f.measure);
@@ -103,15 +117,27 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       // Support checks: only genuinely seen points (inside the picture, legs confident). Invented ones are missing.
       const frame = sup ? genuineFrame(input, aspect) : input;
 
-      // Close mode: entered and left with hysteresis, so it doesn't flicker.
+      // Close / upper-body view: entered and left with hysteresis, so it doesn't flicker.
       if (closeOk) {
         const near = looksClose(frame);
+        const sz = closeSizes(frame);
+        const upper = !lowerBodySeen(input, aspect) && (sz.shoulders !== null || sz.eye !== null || sz.arm !== null);
+        const want = near || upper;
         closeRun = near ? closeRun + 1 : 0;
-        normalRun = near ? 0 : normalRun + 1;
-        if (!close && closeRun >= SUPPORT.CLOSE.ENTER_FRAMES) {
-          close = createCloseCounter(); closeSince = frame.t; taint = null;
+        notCloseRun = near ? 0 : notCloseRun + 1;
+        scaleRun = want ? scaleRun + 1 : 0;
+        normalRun = want ? 0 : normalRun + 1;
+        if (!close && (closeRun >= SUPPORT.CLOSE.ENTER_FRAMES || scaleRun >= SUPPORT.UPPER.ENTER_FRAMES)) {
+          scaleView = closeRun >= SUPPORT.CLOSE.ENTER_FRAMES ? 'close' : 'upper';
+          close = createCloseCounter(() => scaleView); closeSince = frame.t; taint = null;
+          closeIntegrity = scaleIntegrity(scaleView);
           repCounter?.reset();
-        } else if (close && normalRun >= SUPPORT.CLOSE.LEAVE_FRAMES) { close = null; taint = null; }
+        } else if (close && normalRun >= SUPPORT.CLOSE.LEAVE_FRAMES) { endScale(); taint = null; }
+        else if (close) {
+          // Only the badge and tips change between close and upper; the count goes on.
+          if (scaleView === 'upper' && closeRun >= SUPPORT.CLOSE.ENTER_FRAMES) scaleView = 'close';
+          else if (scaleView === 'close' && notCloseRun >= SUPPORT.CLOSE.LEAVE_FRAMES) scaleView = 'upper';
+        }
       }
       if (close) return pushClose(frame);
 
@@ -171,7 +197,9 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         return j.penalty > 0;
       });
       const trouble = integrity.troubled;
-      const camera = trouble ? INTEGRITY_REASONS[trouble] : null;
+      // About to switch to the upper-body view (lower body not in the picture): parts at the edge are expected there.
+      const switching = close === null && scaleRun > 0 && trouble === 'out_of_frame';
+      const camera = trouble && !switching ? INTEGRITY_REASONS[trouble] : null;
       const support = supLive?.banner ?? null;
       const cheating = support !== null && support !== NOT_STANDING;
 
@@ -199,10 +227,8 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     finish(): SetResult {
       const identical = integrity.finishTiming(repMs);
       const flags = integrity.flags;
-      if (closeIntegrity) {
-        const c = closeIntegrity.flags;
-        flags.out_of_frame += c.out_of_frame; flags.low_confidence += c.low_confidence; flags.pose_jump += c.pose_jump;
-      }
+      if (close) endScale();
+      flags.out_of_frame += scaleFlags.out_of_frame; flags.low_confidence += scaleFlags.low_confidence; flags.pose_jump += scaleFlags.pose_jump;
       return { reps: [...reps], flags, warning: identical ? INTEGRITY_REASONS.identical_timing : null };
     },
   };
@@ -213,7 +239,9 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     const event = closeIntegrity!.push(frame);
     if (event) taint = event;
     const before = c.phase;
-    const rep = c.push(frame);
+    // Upper-body view: hands clearly above the shoulders = not on the floor (standing near the phone): paused.
+    const handsUp = scaleView === 'upper' && handsAboveShoulders(frame);
+    const rep = handsUp ? null : c.push(frame);
     if (before === 'up' && c.phase === 'down') repStart = frame.t;
     let done: RepEvent | null = null;
     if (rep) {
@@ -221,9 +249,9 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       if (repStart !== null) repMs.push(frame.t - repStart);
       repStart = null;
     }
-    const tooClose = !c.hasBaseline && frame.t - closeSince >= SUPPORT.CLOSE.BASELINE_TIMEOUT_MS;
+    const noBase = !c.hasBaseline && frame.t - closeSince >= SUPPORT.CLOSE.BASELINE_TIMEOUT_MS;
     const trouble = closeIntegrity!.troubled;
-    const banner = tooClose ? TOO_CLOSE : trouble ? INTEGRITY_REASONS[trouble] : null;
+    const banner = noBase ? (scaleView === 'close' ? TOO_CLOSE : HOLD_TOP) : trouble ? INTEGRITY_REASONS[trouble] : null;
     const valid = reps.filter((r) => r.valid);
     state = {
       count: reps.length,
@@ -236,13 +264,25 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       lastRep: done ?? state.lastRep,
       level: banner ? 'warn' : 'good',
       view: 'front',
-      tip: CLOSE_TIP,
-      mode: 'close',
+      tip: scaleView === 'close' ? CLOSE_TIP : UPPER_TIP,
+      mode: scaleView,
       inPosition: null,
-      debug: { mode: 'close', baseline: c.hasBaseline, size: c.ratio === null ? null : Math.round(c.ratio * 100) / 100, phase: c.phase },
+      debug: {
+        mode: scaleView, baseline: c.hasBaseline, phase: c.phase, handsUp,
+        size: c.ratio === null ? null : Math.round(c.ratio * 100) / 100, drop: c.drop === null ? null : Math.round(c.drop * 100) / 100,
+      },
     };
     return state;
   }
+}
+
+/** Both wrists genuinely seen clearly above the shoulders (by UPPER.WRIST_ABOVE shoulder widths). */
+function handsAboveShoulders(f: Frame): boolean {
+  const s = closeSizes(f);
+  const lw = f.j.left_wrist, rw = f.j.right_wrist;
+  if (!lw || !rw || s.shY === null) return false;
+  const scale = Math.max(s.shoulders ?? 0, s.arm ?? 0);
+  return scale > 0 && Math.max(lw[1], rw[1]) < s.shY - SUPPORT.UPPER.WRIST_ABOVE * scale;
 }
 
 /** For the post-set summary: one line per flagged rep, with how to fix it. */

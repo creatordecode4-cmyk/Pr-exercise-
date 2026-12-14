@@ -28,4 +28,39 @@ export function genuineFrame(frame: Frame, aspect: number): Frame {
   return frame.w ? { t: frame.t, j, w } : { t: frame.t, j };
 }
 
+/**
+ * Is the lower body really in the picture? Some side needs a genuinely seen hip AND its knee or ankle inside the
+ * picture (away from the edge; any confidence, so legs hidden by loose trousers still count as in the picture).
+ * Real video 3: phone 1 m ahead, low: the hips were invented on the belly with good confidence, but the knees and
+ * ankles were placed outside the picture. `raw` = the frame before the genuine filter.
+ */
+export function lowerBodySeen(raw: Frame, aspect: number): boolean {
+  const m = SUPPORT.EDGE;
+  const inside = (l: readonly number[] | undefined): l is readonly number[] => !!l && l[0] >= m && l[0] <= aspect - m && l[1] >= m && l[1] <= 1 - m;
+  return (['left', 'right'] as const).some((s) => {
+    const hip = raw.j[`${s}_hip`], sh = raw.j[`${s}_shoulder`];
+    if (!genuine(`${s}_hip`, hip, aspect) || !hip) return false;
+    // A real leg reaches away from the hip. Browser check with only the upper body in the picture: the model put
+    // the hips (confidence 1.0), knees AND ankles inside the picture, crumpled onto the torso (knee 0.05 from the
+    // hip, torso 0.29 long).
+    const torso = sh ? Math.hypot(sh[0] - hip[0], sh[1] - hip[1]) : 0;
+    const leg = (l: readonly number[] | undefined, min: number) => inside(l) && Math.hypot(l[0] - hip[0], l[1] - hip[1]) >= min * torso;
+    return leg(raw.j[`${s}_knee`], SUPPORT.LEG_MIN.knee) || leg(raw.j[`${s}_ankle`], SUPPORT.LEG_MIN.ankle);
+  });
+}
+
+/**
+ * What the stick figure may draw: genuinely seen joints only. When the lower body is not in the picture, an
+ * upper-body figure: no hips, knees, ankles or feet at all (an invented hip drew a "torso" on the belly).
+ */
+export function drawableFrame(raw: Frame, aspect: number, upperOnly = false): Frame {
+  const g = genuineFrame(raw, aspect);
+  // upperOnly: the session already counts in the close / upper-body view, so one frame where invented legs look
+  // plausible must not flash a torso back onto the screen
+  if (!upperOnly && lowerBodySeen(raw, aspect)) return g;
+  const j: Frame['j'] = {};
+  for (const [k, l] of Object.entries(g.j) as [Joint, NonNullable<Frame['j'][Joint]>][]) if (!BODY_BELOW_WAIST.test(k)) j[k] = l;
+  return { t: g.t, j };
+}
+
 export { inFrame };

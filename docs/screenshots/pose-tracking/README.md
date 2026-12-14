@@ -245,3 +245,73 @@ Close mode and counted 7 reps for 7 face peaks in the saved landmarks.
 
 `close-mode-live` (face close-up: badge, 2 reps, one line), `portrait-waiting-diagram`, `portrait-live-one-message`,
 `landscape-live-one-message`, `landscape-waiting`, `portrait-more-save-landmarks`.
+
+# Upper-body view (Dec 2026, third real video)
+
+## What video 3 showed
+
+The phone was about 1 m in front of the user, low, in portrait. Head, shoulders and arms were in view; hips, knees and ankles were not.
+For 8 real push-ups the screen showed 4 clean reps and 13 not counted. Close mode never started (the badge said "Front view").
+
+- A pink trapezoid on the belly was the model's **invented** hip, drawn as if it were seen.
+- Rejections came from "Body out of frame" (wrists at the bottom edge), "Tracking jumped" (one blurred frame), "Not deep enough",
+  "Too fast" (one push-up seen as two attempts) and "Hips sagging".
+
+## What changed
+
+- **Is the lower body really seen?** (`support/visible.ts` → `lowerBodySeen`). A hip counts only with a knee or an ankle that is
+  inside the picture and far enough from the hip: at least `LEG_MIN.knee` 0.4 / `LEG_MIN.ankle` 0.75 torso lengths. When the legs
+  are out of view, the model squeezes the invented knees and ankles onto the torso (knee about 0.2, ankle about 0.55 torso
+  lengths), so they fail this test.
+- **Stick figure** (`drawableFrame`). It only draws genuinely visible joints (confident and not within 4% of the edge). Without
+  a seen lower body it draws an **upper-body figure**: head, shoulders, elbows, wrists. No torso, no legs. While the session
+  counts in the close or upper-body view, it stays upper-body even if one frame looks plausible. The quality dots show hips,
+  knees and ankles red in those views, so they never claim the invented hip is seen.
+- **Upper-body view** (`support/close.ts`, `session.ts`). It switches on when the lower body is not seen and both shoulders are,
+  held 10 frames. Badge: **Upper-body view**. The count comes from two signals against a top baseline:
+  - the size change of the eye distance or shoulder width;
+  - the drop of the nose and the shoulder midpoint, divided by max(shoulder width, arm length, 5 × eye distance).
+
+  Down means either signal passes its threshold (drop 0.2). Up means both are back near the baseline (drop under 0.08). The
+  baseline moves up after 5 frames clearly above it, so a baseline taken low down repairs itself. There is no 3D elbow angle,
+  body line or hip check in this view.
+- **Depth is estimated** in this view. A deep rep (size +6% or drop 0.4) counts with "Upper-body view, depth estimated". A
+  shallower one still counts, with "Maybe not deep enough: depth is estimated in this view". The tip line says "Depth is
+  estimated in this view". A dip that never reaches the down threshold is not an attempt at all.
+- **One push-up = one attempt.** The next attempt waits for the return to the top baseline. An attempt shorter than 350 ms
+  (upper) / 300 ms (normal) is ignored. In the engine (support on, web only), a small re-dip on the way up stays part of the
+  same attempt instead of failing it. The 0.8 s per rep rule is unchanged.
+- **Only sustained problems reject** in the upper-body view. "Tracking jumped" needs the jump to hold 3 frames, and there is
+  no out-of-frame check for wrists at the bottom edge. "Hips sagging", knee and "Too fast" from a double detection cannot
+  happen here.
+- **Fix for all views:** when the tracker's anchor joint switched sides (left shoulder ↔ right shoulder), that read as a jump.
+  The previous position is now reset on a side switch.
+
+## Tests (`packages/core/referee/tests/upper-body.test.ts`, synthetic camera 1.2 m ahead, low, tilted 30°)
+
+- 8 push-ups with the wrists at the bottom edge and an invented hip on the belly: 8 counted, at most 1 not counted, no
+  out-of-frame, jump, form or cheat message. The same holds at 1.1 s, 1.4 s and 2.4 s per rep.
+- Single blurred frames: no "Tracking jumped", 8 counted. A 3-frame blur at the top: no attempt.
+- Shallow dips (145°): 0 reps. Medium (115°): counted with the depth tip.
+- The view switched on low down: the baseline moves up and 6 of 6 count.
+- The stick figure never has a hip, knee or ankle without a genuinely seen lower body. It never draws wrists cut by the edge.
+- Squeezed legs are not "seen", a real knee is. A shoulder side switch is not a jump. In side view, down → half up → down → up
+  is one attempt.
+- Each new rule was checked by switching it off and seeing its test fail.
+
+Browser check: an upper-body clip made from the test photo. It showed Upper-body view, one message at a time, no page errors.
+Its saved landmarks have 12 shoulder-drop cycles and the replay counted 11 reps, so nothing was counted twice. The two
+close-mode clips still pass all 23 checks.
+
+## Not proven yet
+
+- All thresholds come from synthetic geometry, not from the user's real landmarks. The `LEG_MIN` margins are thin
+  (squeezed knee about 0.2 vs a real front-view knee about 0.54).
+- The badge can switch between Close mode and Upper-body view when the face is very big (eye distance near the close limit).
+- Depth in this view is an estimate. A half push-up with the head dropped can pass.
+- Not tried on a real phone yet. Next step: run video 3's set-up with **Save landmarks** and tune `UPPER`.
+
+## Screens (`upper-body/`, Chromium fake camera)
+
+`portrait-390-upper-live.jpg`, `landscape-844-upper-live.jpg`: the Upper-body view badge, a shoulders-and-arms figure with
+no torso, red hip/knee/ankle dots, and one message. These come from a photo, not a person training.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { levelOf, nearSide, partQuality, qualityMessage } from './quality.ts';
+import { levelOf, nearSide, partQuality, qualityMessage, withoutLowerBody } from './quality.ts';
 
 const conf = (fill: number, set: Record<number, number> = {}) => Array.from({ length: 33 }, (_, i) => set[i] ?? fill);
 
@@ -41,4 +41,10 @@ test('quality: the message can be limited to the parts the rep needs (front view
   const c = Array.from({ length: 33 }, (_, i) => (i >= 25 ? 0.1 : 0.9));
   assert.match(qualityMessage(c) ?? '', /not visible/);
   assert.equal(qualityMessage(c, ['shoulders', 'elbows', 'wrists']), null);
+});
+
+test('quality: upper-body view never shows invented hips, knees or ankles as seen', () => {
+  const parts = withoutLowerBody(partQuality(conf(0.9)));
+  for (const id of ['hips', 'knees', 'ankles']) assert.equal(parts.find((p) => p.id === id)!.level, 'bad', id);
+  for (const id of ['head', 'shoulders', 'elbows', 'wrists']) assert.equal(parts.find((p) => p.id === id)!.level, 'good', id);
 });
