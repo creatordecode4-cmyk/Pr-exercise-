@@ -155,7 +155,7 @@ export function sequence(kind: 'pullup' | 'dip', reps: Rep[], cam: Cam = {}, o: 
     push(m);
   }
   for (let k = 1; k <= 0.4 * FPS; k++) push(body((kind === 'pullup' ? 120 : 110) + (rest - (kind === 'pullup' ? 120 : 110)) * (k / (0.4 * FPS))));
-  for (let k = 0; k < (o.settle ?? 1.6) * FPS; k++) push(body(rest));
+  for (let k = 0; k < (o.settle ?? 2.2) * FPS; k++) push(body(rest)); // holds the start ("Get ready") about 2 s
   let from = rest;
   for (const r of reps) {
     const target = r.top ?? (kind === 'pullup' ? 40 : 90);

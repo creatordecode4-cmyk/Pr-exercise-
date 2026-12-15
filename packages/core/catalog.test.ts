@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CATALOG, CATEGORIES, byCategory, cameraSupported, canSaveCameraSet, findExercise, parseManualAmount } from './catalog.ts';
+import { CATALOG, CATEGORIES, HIDE_MANUAL_ONLY, PICKABLE, byCategory, cameraSupported, canSaveCameraSet, findExercise, isPickable, parseManualAmount } from './catalog.ts';
 import { EXERCISES, REFEREES } from './referee/index.ts';
 
 const REQUIRED = [
@@ -53,11 +53,29 @@ test('only fully judged exercises with a database row are saved; best-effort nev
   assert.equal(canSaveCameraSet(findExercise('wide_pushup')!), false, 'no database row yet');
 });
 
-test('byCategory keeps every exercise exactly once, in category order', () => {
+test('byCategory: every pickable exercise exactly once, category order, no empty groups', () => {
   const groups = byCategory();
-  assert.deepEqual(groups.map((g) => g.id), CATEGORIES.map((c) => c.id));
-  assert.equal(groups.reduce((n, g) => n + g.items.length, 0), CATALOG.length);
+  const order = CATEGORIES.map((c) => c.id);
+  const ids = groups.map((g) => g.id);
+  assert.deepEqual(ids, order.filter((id) => ids.includes(id)), 'category order kept');
+  const listed = groups.flatMap((g) => g.items.map((e) => e.id));
+  assert.equal(new Set(listed).size, listed.length, 'no duplicates');
+  assert.deepEqual(listed.sort(), PICKABLE.map((e) => e.id).sort());
   assert.ok(groups.every((g) => g.items.length > 0));
+});
+
+test('manual-only exercises are hidden from the picker but still resolve for old data and links', () => {
+  assert.equal(HIDE_MANUAL_ONLY, true);
+  const hidden = CATALOG.filter((e) => !isPickable(e));
+  assert.ok(hidden.length > 0 && hidden.every((e) => e.camera === 'none'), 'only camera none is hidden');
+  assert.ok(PICKABLE.every((e) => e.camera === 'full' || e.camera === 'basic'));
+  const shown = new Set(byCategory().flatMap((g) => g.items.map((e) => e.id)));
+  for (const e of hidden) {
+    assert.ok(!shown.has(e.id), `${e.id} not in the picker`);
+    assert.equal(findExercise(e.id), e, `${e.id} still found for history, streaks, plans, battles`);
+    assert.equal(e.dbId, null, `${e.id} has no DB row, so no saved data depends on it`);
+  }
+  assert.equal(CATALOG.length, PICKABLE.length + hidden.length, 'nothing deleted');
 });
 
 test('parseManualAmount: whole numbers in range only', () => {

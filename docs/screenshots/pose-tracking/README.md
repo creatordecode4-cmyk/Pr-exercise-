@@ -595,7 +595,7 @@ web only).
 | HANG_WRIST_ABOVE / SHOULDER_ABOVE | 0.05 L | 0.2 L | what "hanging" / "supported" means |
 | NOSE_TOP, SHOULDER_TOP | 0, 0.3 L | – | chin over the bar; shoulders under the bar when the nose is not seen |
 | FULL_DROP, FULL_ELBOW, TOP_ELBOW | – | 0.4 L, 95°, 165° | full dip depth |
-| MIN_DEPTH | – | 0.6 | below this share of full depth: not counted |
+| MIN_DEPTH | – | 0.9 (was 0.6) | below this share of full depth: not counted, "Go lower" |
 | START / REST / RETURN_DROP | 0.35 / 0.2 / 0.35 | 0.3 / 0.15 / 0.35 | hysteresis on progress (0 = start, 1 = target) |
 | LOCK_ELBOW, LOCK_REACH | 150°, 0.88 L | 150°, 0.88 L | arms straight |
 | HOLD_FRAMES, FULL_FRAMES | 3, 2 | 3, 2 | frames a state must hold |
@@ -651,3 +651,81 @@ doing pull-ups or dips): 0 attempts were made from them.
 - `landscape-pullup-guide`: the setup card in landscape.
 - `portrait-pullup-live-debug`: live with `?debug=1`, not hanging yet: the hang tip and the counter values.
 - `portrait-dip-live-debug`: live dip counter with an upper-body clip (not a dip): gate, progress and the last events.
+
+# Phantom "not counted" attempts, and hiding manual-only exercises (Dec 2026)
+
+Real phone test after PART 2A: on pull-ups and dips, a tiny movement (starting to move, just hanging, getting onto
+the bar) still made about 10 "not counted" attempts, and some clean reps were missed.
+
+Rule now: **a "not counted" entry only appears for a real, deliberate attempt. Small movement is silent.**
+
+## What changed (`packages/core/referee/support/cycle.ts`, web only; mobile unchanged)
+
+- **READY first.** Hold a valid start position about 1 s before anything counts: pull-up = arms near straight, wrists
+  above the shoulders, body steady; dip = arms near locked, shoulders above the wrists, body steady. "Steady" = the
+  averaged progress stays near the start (READY_ZONE) and moves less than STEADY, the body swings less than
+  STEADY_SWING. Until then the tip says "Get ready: hang still with straight arms" / "Get ready: hold still at the
+  top, arms locked". Hands moving (getting on or off, re-gripping) resets it.
+- **An attempt starts** only after START (about 35 % of the range, body-scaled) and keeps going. Below that: nothing,
+  no entry, no sound.
+- **Silent unless deliberate.** An attempt that ends without reaching the target is shown as "not counted" only if it
+  passed FAIL_MIN (60 % of the range). Smaller ones, and spikes shorter than 700 ms, are dropped silently.
+- **One per movement.** A failed attempt less than MERGE_MS (1.5 s) after the last one is merged into it.
+- **Clean reps still count**, on the way back to the start position. Back at the start = progress under REST with
+  straight arms, or progress under LOCK_PROGRESS when the arms can't be measured. Dips from the front: locked out =
+  shoulders back at the learned top height.
+- **Dip depth**: MIN_DEPTH 0.6 → 0.9. 0.6 to 0.9 of full depth was counted before; now it is "Go lower". The 0.9 to 1
+  gray zone is counted with a "Partial dip" tip.
+- **Debug trace** (`?debug=1`, Save landmarks): every frame has a `state`: NOT_READY / READY / MOVING / COUNTED /
+  NOT_COUNTED / SILENT. Silent drops are in the events as `silent: too small (44%)`, `silent: too short`,
+  `silent: merged with the last fail`.
+
+## New thresholds (`SUPPORT.PULLUP`, `SUPPORT.DIP`)
+
+| key | pull-up | dip | meaning |
+|---|---|---|---|
+| READY_MS | 1000 | 1000 | hold the start position this long |
+| READY_ZONE | 0.25 | 0.22 | averaged progress must stay under this to be "at the start" |
+| STEADY | 0.25 | 0.25 | progress range allowed while getting ready |
+| STEADY_SWING | 0.3 L | 0.3 L | body swing allowed while getting ready |
+| LOCK_PROGRESS | 0.1 | 0.1 | back at the start when the arms can't be measured |
+| FAIL_MIN | 0.6 | 0.6 | a failed attempt must pass this share of the range to be shown |
+| MERGE_MS | 1500 | 1500 | failed attempts closer than this are one |
+
+MIN_REP_MS = 800 is unchanged.
+
+## Tests (`tests/pullup-dip.test.ts`, synthetic only)
+
+- Hanging still, tiny wobble, swinging, getting on and off (side and front, 3 seeds, jitter 0.012) → 0 attempts.
+- Small half-moves (elbow tops 95° to 140°) between clean reps → only the clean reps, traced as SILENT.
+- Moving before READY → no attempt; the "Get ready" tip shows; the trace before READY is NOT_READY / SILENT only.
+- 4 clean → exactly 4. Partial pull (about 70 %) → 1 "not counted" with "Chin over the bar".
+- A half return then a short pull → one "not counted", the second merged.
+- Dips: full, gray zone (counted, tip), shallow (Go lower), too small (silent); jitter side exactly 4.
+
+## Not proven yet
+
+- **All tuning is synthetic.** No real pull-up or dip video was tested.
+- If the user does not hold still about 1 s at the start, the first rep is ignored (by design, but it can surprise).
+- Front-view dips with heavy noise: the first rep can be missed silently (the test allows 3 or 4, never a phantom).
+- Standing with the arms down still looks "supported" for dips; it reaches READY but any movement is then dropped
+  silently, never shown.
+
+## Manual-only exercises hidden (`packages/core/catalog.ts`)
+
+Exercises the camera can't judge (`camera: 'none'`) are hidden from the picker (`byCategory`) and can never be a plan
+suggestion. One switch: `HIDE_MANUAL_ONLY` (set it to `false` to show them again); one filter: `isPickable`. They stay
+in `CATALOG`, so `findExercise` still resolves them for history, streaks, plans and battles, and their
+`/workout/<id>` pages still build for old links. None of them has a database row. Nothing is deleted.
+
+Hidden (24): archer_pushup, australian_row, negative_pullup, sumo_squat, jump_squat, forward_lunge, split_squat,
+glute_bridge, calf_raise, wall_sit, side_plank, crunch, sit_up, leg_raise, hollow_hold, mountain_climber, burpee,
+jumping_jack, high_knees, arm_circles, cat_cow, hip_flexor_stretch, worlds_greatest_stretch, childs_pose.
+The Cardio and Mobility groups had only manual exercises, so they no longer show.
+
+## Screens (`phantom/`, Chromium fake camera, the clips are a face and an upper body, no one exercising)
+
+- `portrait-picker`: the exercise picker, camera exercises only (20), no Cardio or Mobility group.
+- `portrait-pullup-live-debug`: `?debug=1` shows `state NOT_READY` and the hang tip; the trace had 0 NOT_COUNTED.
+- `landscape-dip-live-debug`: the dip counter on an upper-body clip; the trace was NOT_READY, one READY frame, one
+  SILENT, and 0 NOT_COUNTED.

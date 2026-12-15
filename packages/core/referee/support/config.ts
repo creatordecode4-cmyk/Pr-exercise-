@@ -342,6 +342,23 @@ export const SUPPORT = {
     SWING_SCORE: 0.8,
     /** An attempt shorter than this that never reached the target is a tracking spike, not a pull-up. ms. */
     MIN_ATTEMPT_MS: 700,
+    /**
+     * READY (real phone test, Dec 2026: just hanging or getting on made ~10 "not counted" entries): no attempt can
+     * start until the start position (progress <= READY_ZONE, below START; arms straight) is held this long (ms), with the progress
+     * moving less than STEADY and the hips swinging less than STEADY_SWING (L) meanwhile. LOCK_PROGRESS: arms not measurable, but the body this close to the start
+     * position counts as straight (also used for "back at the start" at the end of a rep).
+     */
+    READY_MS: 1000,
+    READY_ZONE: 0.25,
+    STEADY: 0.25,
+    STEADY_SWING: 0.3,
+    LOCK_PROGRESS: 0.1,
+    /**
+     * An attempt that never reached the target is told as "not counted" only when it went at least FAIL_MIN of the
+     * way (0..1); smaller movements are silent. A fail less than MERGE_MS (ms) after the last fail is merged into it.
+     */
+    FAIL_MIN: 0.6,
+    MERGE_MS: 1500,
     /** Debug trace: frames kept (shown with ?debug=1 and saved in the landmarks file). */
     TRACE_FRAMES: 300,
     /** Frames of hand positions kept for the bar line (about 1 s; the hands don't move on the bar). */
@@ -372,10 +389,10 @@ export const SUPPORT = {
     /** Shoulder drop from the top (in L) that is full depth: shoulders at about elbow level. */
     FULL_DROP: 0.4,
     /**
-     * Below this share of full depth the dip is NOT counted ("Go lower"); between MIN_DEPTH and 1 it counts with a
-     * tip (the gray zone), the same strictness as squats.
+     * Below this share of full depth the dip is NOT counted ("Go lower"; below FAIL_MIN it is silent); between
+     * MIN_DEPTH and 1 it counts with a "partial" tip (the gray zone).
      */
-    MIN_DEPTH: 0.6,
+    MIN_DEPTH: 0.9,
     /** Side view: an elbow angle at or below this is full depth on its own. deg. */
     FULL_ELBOW: 95,
     /** Side view: elbow angle at the top (arms locked) used to turn the elbow into progress. deg. */
@@ -392,6 +409,14 @@ export const SUPPORT = {
     BASE_FRAMES: 90,
     FULL_FRAMES: 2,
     MIN_ATTEMPT_MS: 700,
+    /** READY, silence and merging: as for pull-ups. */
+    READY_MS: 1000,
+    READY_ZONE: 0.22,
+    STEADY: 0.25,
+    STEADY_SWING: 0.3,
+    LOCK_PROGRESS: 0.1,
+    FAIL_MIN: 0.6,
+    MERGE_MS: 1500,
     TRACE_FRAMES: 300,
     /** Hand line memory and "hands moved off the bars" limit, as for pull-ups. */
     BAR_FRAMES: 30,
