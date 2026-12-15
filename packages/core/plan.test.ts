@@ -9,6 +9,7 @@ import { streak, streakRuns, weekStrip, dayStatuses, weekResult, personalRecords
 import { dailyTargets, mifflin } from './nutrition.ts';
 import { addDays, weekStart, weekday } from './dates.ts';
 import { LEVELS } from './profile.ts';
+import { findExercise, isPickable } from './catalog.ts';
 
 const easy: WeekResult = { completion: 1, form: 0.9, activeDays: 4, paused: false, tested: false };
 const hard: WeekResult = { completion: 0.6, form: 0.7, activeDays: 3, paused: false, tested: false };
@@ -38,6 +39,19 @@ test('plan: every combination has rest days, no negative or zero targets, and no
     for (const t of p.days.flatMap((d) => d.tasks)) {
       assert.ok(Number.isInteger(t.target) && t.target > 0 && t.sets > 0, `${t.exerciseId} target ${t.target}`);
       if (!equipment.length) assert.notEqual(t.exerciseId, 'pullup', 'no pull-ups without a bar');
+    }
+  }
+});
+
+test('plan: never suggests an exercise hidden from the picker (test and train weeks, every combination)', () => {
+  for (const level of LEVELS) for (const pace of PACES) for (const equipment of [[], ['pullup_bar']] as const) {
+    for (const baselineDone of [false, true]) {
+      const s = { ...initialState({ level, equipment }), baselineDone };
+      for (const t of weekPlan(s, { level, pace, equipment }).days.flatMap((d) => d.tasks)) {
+        const e = findExercise(t.exerciseId);
+        assert.ok(e, `${t.exerciseId} is in the catalog`);
+        assert.ok(isPickable(e), `${level}/${pace}: ${t.exerciseId} is pickable`);
+      }
     }
   }
 });

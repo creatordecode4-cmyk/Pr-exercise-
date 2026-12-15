@@ -255,7 +255,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         level: (failing || cheating) && !facing && !camera ? 'bad' : facing || camera || support || active.length ? 'warn' : 'good',
         view,
         // Front view (squat): depth is estimated, so say where the phone gives the exact one.
-        tip: (cycle && inPos !== true && sup?.positionTip ? sup.positionTip : null) ?? supLive?.tip ?? (notStanding && !SUPPORT.ENFORCE ? NOT_STANDING : null) ?? (view === 'front' && sup?.frontTip ? sup.frontTip : null),
+        tip: (cycle ? repCounter!.tip : null) ?? supLive?.tip ?? (notStanding && !SUPPORT.ENFORCE ? NOT_STANDING : null) ?? (view === 'front' && sup?.frontTip ? sup.frontTip : null),
         mode: 'normal',
         inPosition: inPos,
         debug: { ...debug, ...(position ? { position: inPos } : {}) },

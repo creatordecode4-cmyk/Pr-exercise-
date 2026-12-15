@@ -239,7 +239,22 @@ export const cameraSupported = (e: CatalogExercise) => e.camera !== 'none';
  */
 export const canSaveCameraSet = (e: CatalogExercise) => e.camera === 'full' && e.dbId !== null;
 
-export const byCategory = () => CATEGORIES.map((c) => ({ ...c, items: CATALOG.filter((e) => e.category === c.id) }));
+/**
+ * Manual-log exercises (camera 'none') are hidden from the picker and from plan suggestions. They stay in CATALOG,
+ * so old history, streaks, plans and battles that name them still resolve with findExercise, and their
+ * /workout/<id> pages still build for old links. To show them again, set this to false. Nothing in the DB changes.
+ */
+export const HIDE_MANUAL_ONLY = true;
+
+/** The one filter: may the user pick this exercise (picker, plan suggestions)? */
+export const isPickable = (e: CatalogExercise) => !HIDE_MANUAL_ONLY || e.camera !== 'none';
+
+/** Exercises the user can pick, in catalog order. */
+export const PICKABLE: readonly CatalogExercise[] = CATALOG.filter(isPickable);
+
+/** The picker list: pickable exercises by category. Categories with nothing pickable are left out. */
+export const byCategory = () =>
+  CATEGORIES.map((c) => ({ ...c, items: PICKABLE.filter((e) => e.category === c.id) })).filter((c) => c.items.length > 0);
 
 /** Manual log input: whole reps 1-500, or seconds 1-3600 for timed moves. Returns the number or an error. */
 export function parseManualAmount(raw: string, unit: 'reps' | 'time'): { ok: true; value: number } | { ok: false; error: string } {

@@ -43,6 +43,9 @@ export const DIP_REASONS = {
 /** Start position tips while the gate is closed. */
 export const HANG_TIP = 'Hang from the bar with straight arms to start';
 export const DIP_SUPPORT_TIP = 'Hold yourself up on the bars with straight arms to start';
+/** In position but not yet still with straight arms for READY_MS: no attempt can start. */
+export const PULLUP_READY_TIP = 'Get ready: hang still with straight arms';
+export const DIP_READY_TIP = 'Get ready: hold still at the top, arms locked';
 export const DIP_FRONT_TIP = 'Depth is estimated from the front. For the most exact depth put the phone at your side.';
 
 export type CycleKind = 'pullup' | 'dip';
@@ -322,6 +325,9 @@ export function createDipModel(): CycleModel {
       const top = pct(tops, 0.9);
       if (top === null || !handsOn) return out;
       const pd = (top - off) / C().FULL_DROP;
+      // From the front the elbow is not seen bending and the reach check flickers: locked = the shoulders are back
+      // up at the learned top height (within READY_ZONE of the full drop).
+      if (!side) out.lockout = pd <= C().READY_ZONE;
       const pe = side && el !== null ? (C().TOP_ELBOW - el) / (C().TOP_ELBOW - C().FULL_ELBOW) : null;
       const raw = pe !== null ? (pd + pe) / 2 : pd;
       out.source = pe !== null ? 'blend' : 'shoulders';
@@ -334,20 +340,29 @@ export function createDipModel(): CycleModel {
 
 type Cfg = {
   START: number; REST: number; RETURN_DROP: number; HOLD_FRAMES: number; MIN_ATTEMPT_MS: number; TRACE_FRAMES: number; FULL_FRAMES: number;
+  READY_MS: number; READY_ZONE: number; STEADY: number; STEADY_SWING: number; LOCK_PROGRESS: number; FAIL_MIN: number; MERGE_MS: number;
   hold: number; lost: number;
 };
 const cfgOf = (kind: CycleKind): Cfg => {
   const c = kind === 'pullup' ? SUPPORT.PULLUP : SUPPORT.DIP;
   return {
     START: c.START, REST: c.REST, RETURN_DROP: c.RETURN_DROP, HOLD_FRAMES: c.HOLD_FRAMES, MIN_ATTEMPT_MS: c.MIN_ATTEMPT_MS, TRACE_FRAMES: c.TRACE_FRAMES, FULL_FRAMES: c.FULL_FRAMES,
+    READY_MS: c.READY_MS, READY_ZONE: c.READY_ZONE, STEADY: c.STEADY, STEADY_SWING: c.STEADY_SWING, LOCK_PROGRESS: c.LOCK_PROGRESS, FAIL_MIN: c.FAIL_MIN, MERGE_MS: c.MERGE_MS,
     hold: kind === 'pullup' ? SUPPORT.PULLUP.HANG_HOLD_MS : SUPPORT.DIP.SUPPORT_HOLD_MS,
     lost: kind === 'pullup' ? SUPPORT.PULLUP.HANG_LOST_MS : SUPPORT.DIP.SUPPORT_LOST_MS,
   };
 };
 
 /** One line of the debug trace (?debug=1, and the landmarks file): the signals and the state, per frame. */
+/**
+ * The counter's state in one frame, for tuning from landmark files: NOT_READY (not yet still in the start position),
+ * READY (in the start position), MOVING (an attempt runs), then on the frame an attempt ends: COUNTED, NOT_COUNTED
+ * (a real attempt the user is told about) or SILENT (too small, a spike, merged with the last fail, or dropped).
+ */
+export type CycleState = 'NOT_READY' | 'READY' | 'MOVING' | 'COUNTED' | 'NOT_COUNTED' | 'SILENT';
+
 export type TraceRow = {
-  t: number; phase: Phase; gate: boolean; progress: number | null; full: boolean; lockout: boolean | null;
+  t: number; state: CycleState; phase: Phase; gate: boolean; progress: number | null; full: boolean; lockout: boolean | null;
   nose: number | null; shoulder: number | null; elbow: number | null; L: number | null; bar: number | null;
   view: BodyView | null; event: string | null;
 };
@@ -359,13 +374,17 @@ const r1 = (v: number | null | undefined) => (v === null || v === undefined || !
  * The counter for pull-ups and dips. Same outside as the rep counter (engine.ts createRepCounter delegates here),
  * plus the position gate, a per-frame trace and per-rep cues.
  *
- *   waiting --(gate open, progress <= REST, arms straight, HOLD frames)--> up (start position)
- *   up --(progress >= START, HOLD frames)--> goingDown              an attempt begins (minimum amplitude)
+ *   waiting (NOT_READY) --(gate open, progress <= REST, arms straight, still for READY_MS)--> up (READY)
+ *   up --(progress >= START, HOLD frames)--> goingDown (MOVING)     an attempt begins (minimum amplitude)
  *   goingDown --(target reached)--> bottom; --(fell back RETURN_DROP from the peak)--> goingUp
  *   goingUp --(progress <= REST, HOLD frames, arms straight)--> up   attempt judged once
  *   goingUp --(after a real return, progress rises again by START-REST, HOLD frames)--> the attempt is judged
  *            ("go all the way down" / "lock out") and the next one begins
  * Gate closed (dropped off the bar, standing, letting go) = the attempt in progress is dropped, never judged.
+ *
+ * Silence (real phone test: small movements made ~10 "not counted" entries): an attempt that never reached the target
+ * is reported only when it went at least FAIL_MIN of the way; a fail within MERGE_MS of the last one is merged into
+ * it. Everything else ends SILENT: no event, no sound, no rep number.
  */
 export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { MIN_REP_MS: number; TOO_FAST: string }, viewOf: (f: Frame) => PoseView) {
   const kind = model.kind;
@@ -379,6 +398,11 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
   // attempt state
   let peak = -Infinity, valley = Infinity, fullFrames = 0, attemptT = 0, lastEndT: number | null = null;
   let riseRun = 0, startRun = 0, lockedRun = 0;
+  // READY: since when the start position has been held, and the progress range over that time (steadiness).
+  let readySince: number | null = null, readyMin = Infinity, readyMax = -Infinity, readyAvg = 0, swingLo = 0, swingHi = 0;
+  let lastFailT: number | null = null, bentRun = 0;
+  /** Why the attempt that just ended was silent (for the trace). */
+  let silentWhy: string | null = null;
   let swingMin = Infinity, swingMax = -Infinity, noseMin = Infinity, shTop = Infinity, elbowMin = Infinity;
   let widthTop: number | null = null, widthBottom: number | null = null;
   let trace: TraceRow[] = [];
@@ -394,12 +418,15 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
   };
   const dropAttempt = () => { phase = 'waiting'; peak = -Infinity; valley = Infinity; riseRun = startRun = lockedRun = 0; };
 
-  /** Judge the attempt that just ended. `locked` = the arms got straight at its end. null = a spike, not an attempt. */
+  /** Judge the attempt that just ended. `locked` = the arms got straight at its end. null = silent (see silentWhy). */
   const judgeAttempt = (t: number, locked: boolean): RepEvent | null => {
     const full = fullFrames >= K.FULL_FRAMES;
+    silentWhy = null;
     // A short dip in the signal that never reached the target is a spike. A real rep that reached it is always
     // judged, however quick: then the too-fast rule below says so instead of the rep vanishing.
-    if (!full && t - attemptT < K.MIN_ATTEMPT_MS) return null;
+    if (!full && t - attemptT < K.MIN_ATTEMPT_MS) { silentWhy = 'too short'; return null; }
+    // Not a deliberate attempt: it never got FAIL_MIN of the way to the target.
+    if (!full && peak < K.FAIL_MIN) { silentWhy = `too small (${Math.round(peak * 100)}%)`; return null; }
     let valid: boolean, reason: string | null, score: number;
     const swing = Number.isFinite(swingMax) ? swingMax - swingMin : null;
     if (kind === 'pullup') {
@@ -413,6 +440,12 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
       else if (!locked) [valid, reason, score] = [false, DIP_REASONS.lockout, 0];
       else if (!deep) [valid, reason, score] = [true, DIP_REASONS.partial, Math.round((0.6 + 0.4 * peak) * 100) / 100];
       else [valid, reason, score] = [true, null, 1];
+    }
+    // One "not counted" per real movement: a fail right after the last fail is the same struggle, merged into it.
+    if (!valid) {
+      const merged = lastFailT !== null && t - lastFailT < K.MERGE_MS;
+      lastFailT = t;
+      if (merged) { silentWhy = 'merged with the last fail'; return null; }
     }
     // Same rule as the server: at least MIN_REP_MS since the previous rep ended.
     const fast = lastEndT !== null && t - lastEndT < rules.MIN_REP_MS;
@@ -443,6 +476,14 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
     get inferred() { return sig?.inferred ?? false; },
     get view(): BodyView | null { return sig?.view ?? null; },
     get source(): AngleSource | null { return sig?.source ?? null; },
+    /** In the start position, still, for READY_MS: attempts can start. */
+    get ready() { return gate && phase !== 'waiting'; },
+    /** What to do now, before attempts can start (null once ready). */
+    get tip(): string | null {
+      if (!gate) return kind === 'pullup' ? HANG_TIP : DIP_SUPPORT_TIP;
+      if (phase === 'waiting') return kind === 'pullup' ? PULLUP_READY_TIP : DIP_READY_TIP;
+      return null;
+    },
     /** The position gate (hanging / supported, held about a second). */
     get gate(): boolean | null { return sig?.inPosition === null && !gate ? null : gate; },
     get trace(): TraceRow[] { return trace.map((r) => ({ ...r })); },
@@ -451,13 +492,13 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
     get debug(): Record<string, number | string | boolean | null> {
       const n = sig?.nums;
       return {
-        gate, progress: r3(sig?.progress), full: sig?.full ?? null, lockout: sig?.lockout ?? null,
+        state: trace.at(-1)?.state ?? 'NOT_READY', gate, progress: r3(sig?.progress), full: sig?.full ?? null, lockout: sig?.lockout ?? null,
         nose_bar: r3(n?.nose), shoulder_bar: r3(n?.shoulder), elbow_deg: r1(n?.elbow), arm_L: r3(n?.L), bar_y: r3(n?.bar),
         peak: Number.isFinite(peak) ? r3(peak) : null,
       };
     },
     measureOf(_id: string) { return null; },
-    reset() { dropAttempt(); gate = false; since = null; lostSince = null; model.reset(); },
+    reset() { dropAttempt(); gate = false; since = null; lostSince = null; lastFailT = null; model.reset(); },
 
     push(frame: Frame): RepEvent | null {
       const t = frame.t;
@@ -471,9 +512,27 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
         since = null;
         if (gate) { lostSince ??= t; if (t - lostSince >= K.lost) { gate = false; lostSince = null; } }
       }
+      const x = sig.progress;
+      // READY: the start position held still for READY_MS: in position, hands still, arms straight, the progress
+      // (slowly averaged, so tracking noise does not reset it) within READY_ZONE and moving less than STEADY, the hips
+      // swinging less than STEADY_SWING. Any frame past START (a real pull or dip) starts the wait again. Timed from
+      // the first such frame in position, so it runs alongside the position gate.
+      let readyHeld = false;
+      // Arms straight: a few bent frames are tracking noise; HOLD_FRAMES bent in a row is a bent arm.
+      bentRun = sig.lockout === false || (sig.lockout === null && (x === null || x > K.LOCK_PROGRESS)) ? bentRun + 1 : 0;
+      if (sig.inPosition === true && !sig.handsMoved && x !== null && x < K.START && bentRun < K.HOLD_FRAMES) {
+        const sw = sig.swingX ?? 0;
+        readyAvg = readySince === null ? x : readyAvg + 0.15 * (x - readyAvg);
+        if (readySince === null) { readySince = t; readyMin = readyMax = readyAvg; swingLo = swingHi = sw; }
+        readyMin = Math.min(readyMin, readyAvg); readyMax = Math.max(readyMax, readyAvg);
+        swingLo = Math.min(swingLo, sw); swingHi = Math.max(swingHi, sw);
+        if (readyAvg > K.READY_ZONE || readyMax - readyMin > K.STEADY || swingHi - swingLo > K.STEADY_SWING) {
+          readySince = t; readyMin = readyMax = readyAvg; swingLo = swingHi = sw;
+        }
+        readyHeld = t - readySince >= K.READY_MS;
+      } else readySince = null;
       let event: string | null = null;
       let rep: RepEvent | null = null;
-      const x = sig.progress;
       if (!gate) {
         if (phase !== 'waiting') { event = 'gate lost: attempt dropped'; dropAttempt(); }
       } else if (x === null) {
@@ -492,9 +551,7 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
         }
         switch (phase) {
           case 'waiting':
-            // Start position: low progress with straight arms (unknown arms: benefit of the doubt).
-            startRun = x <= K.REST && sig.lockout !== false ? startRun + 1 : 0;
-            if (startRun >= hold) { phase = 'up'; event = 'start position'; startRun = 0; }
+            if (readyHeld) { phase = 'up'; event = 'ready'; }
             break;
           case 'up':
             startRun = x >= K.START ? startRun + 1 : 0;
@@ -512,22 +569,26 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
             if (peak - valley >= K.RETURN_DROP && x >= valley + (K.START - K.REST)) riseRun++; else riseRun = 0;
             // Back up above the peak without a real return: still the same attempt (a wobble).
             if (peak - valley < K.RETURN_DROP && x > peak) { phase = sig.full || fullFrames >= K.FULL_FRAMES ? 'bottom' : 'goingDown'; peak = x; riseRun = 0; break; }
-            lockedRun = x <= K.REST && sig.lockout !== false ? lockedRun + 1 : 0;
+            // Back at the start position: progress back down (arms straight, or the body fully back down).
+            lockedRun = x <= K.REST && (sig.lockout !== false || x <= K.LOCK_PROGRESS) ? lockedRun + 1 : 0;
             if (lockedRun >= hold) {
               rep = judgeAttempt(t, true);
-              event = rep ? `judged: ${rep.valid ? 'counted' : 'not counted'}` : 'too short: not an attempt';
+              event = rep ? `judged: ${rep.valid ? 'counted' : 'not counted'}` : `silent: ${silentWhy}`;
               phase = 'up'; peak = -Infinity; lockedRun = 0;
             } else if (riseRun >= hold) {
               rep = judgeAttempt(t, false);
-              event = rep ? `judged (no full return): ${rep.valid ? 'counted' : 'not counted'}` : 'too short: not an attempt';
+              event = rep ? `judged (no full return): ${rep.valid ? 'counted' : 'not counted'}` : `silent: ${silentWhy}`;
               beginAttempt(x, t);
             }
             break;
           }
         }
       }
+      const state: CycleState = rep ? (rep.valid ? 'COUNTED' : 'NOT_COUNTED')
+        : event?.startsWith('silent') || event?.startsWith('gate lost') ? 'SILENT'
+        : phase === 'waiting' ? 'NOT_READY' : phase === 'up' ? 'READY' : 'MOVING';
       trace.push({
-        t: Math.round(t), phase, gate, progress: r3(x), full: sig.full, lockout: sig.lockout,
+        t: Math.round(t), state, phase, gate, progress: r3(x), full: sig.full, lockout: sig.lockout,
         nose: r3(sig.nums.nose), shoulder: r3(sig.nums.shoulder), elbow: r1(sig.nums.elbow), L: r3(sig.nums.L), bar: r3(sig.nums.bar),
         view: sig.view, event,
       });

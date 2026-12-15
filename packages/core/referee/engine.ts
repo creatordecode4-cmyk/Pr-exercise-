@@ -118,6 +118,8 @@ export type RepCounter = {
   readonly inferred: boolean;
   readonly view: BodyView | null;
   readonly source: AngleSource | null;
+  /** Cycle counter only: what to do before attempts can start ("Get ready..."). null = nothing / no such counter. */
+  readonly tip: string | null;
   /** Cycle counter only: its own position gate (hanging / supported). null = the counter has none. */
   readonly gate: boolean | null;
   /** Cycle counter only: per-frame trace of the signals and the state (debug view, landmarks file). */
@@ -201,6 +203,7 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepC
     get source(): AngleSource | null { return 'source' in measure ? (measure as { source: AngleSource | null }).source : null; },
     /** The measure this counter uses for a fault (the hidden-joint version with support checks). */
     measureOf(id: string): Measure | null { const i = faults.findIndex((f) => f.id === id); return i < 0 ? null : faultMeasures[i]; },
+    tip: null,
     gate: null,
     trace: null,
     cues: [],

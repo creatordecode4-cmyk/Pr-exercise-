@@ -1,6 +1,6 @@
 'use client';
 // Start workout: the home-workout library, grouped by category. Each exercise says what it needs and whether the
-// camera can judge it (fully, best effort, or not: manual log). Sets that didn't reach the server are offered here.
+// camera can judge it (fully or best effort; manual-only ones are hidden, see HIDE_MANUAL_ONLY). Sets that didn't reach the server are offered here.
 import { byCategory, SAFETY_NOTE } from '@pr/core';
 import { saveCameraSet } from '@pr/data';
 import Link from 'next/link';

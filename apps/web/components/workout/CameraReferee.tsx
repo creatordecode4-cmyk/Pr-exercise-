@@ -382,7 +382,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
           if (fresh || now - lastUi > 100) {
             lastUi = now;
             setLive(state);
-            if (debugRef.current) setEvents((s.trace ?? []).filter((r) => r.event).slice(-3).reverse().map((r) => `${(r.t / 1000).toFixed(1)}s ${r.phase}: ${r.event}`));
+            if (debugRef.current) setEvents((s.trace ?? []).filter((r) => r.event).slice(-3).reverse().map((r) => `${(r.t / 1000).toFixed(1)}s ${r.state}: ${r.event}`));
             setHint(state.banner);
             setView(state.view);
           }
