@@ -1,6 +1,11 @@
 // UNTUNED, best effort. Dips judged from a side view by the elbow angle (bench, chair, parallel bars).
 // Not checked: shoulder position, how much the legs help (assisted / bench dips), the support itself.
+// Web app (support checks on): counted by support/cycle.ts, one attempt per full cycle (arms locked -> shoulders
+// down to about elbow level -> locked again), side view best, front view works (shoulder drop toward the hands).
+// Legs and hips not needed. Thresholds: config.ts SUPPORT.DIP. Synthetic data only so far.
 import { angle } from '../geometry.ts';
+import { SUPPORT } from '../support/config.ts';
+import { createDipModel, DIP_FRONT_TIP, DIP_SUPPORT_TIP } from '../support/cycle.ts';
 import type { Measure, RepExercise } from '../types.ts';
 
 const elbow: Measure = (p) => {
@@ -30,4 +35,15 @@ export const dip: RepExercise = {
       message: 'Too deep: stop at about 90° to protect your shoulders', live: true, parts: ['shoulder', 'elbow'],
     },
   ],
+  support: {
+    needed: ['shoulder', 'wrist'],
+    inferable: ['hip', 'knee', 'ankle', 'heel', 'foot_index'],
+    hiddenTip: 'Legs not in view: that is fine, dips are counted from your shoulders and arms',
+    cheats: [],
+    faults: [],
+    positionTip: DIP_SUPPORT_TIP,
+    frontTip: DIP_FRONT_TIP,
+    minAttemptMs: SUPPORT.DIP.MIN_ATTEMPT_MS,
+    cycle: createDipModel,
+  },
 };

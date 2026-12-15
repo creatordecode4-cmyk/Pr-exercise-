@@ -3,15 +3,21 @@
 // Body (metres, y UP): thigh 0.45, shin 0.45, torso 0.5, upper arm 0.3, forearm 0.28 (same stick body as the
 // referee's synthetic tests). One figure is drawn as a few polylines: legs, torso, arms, plus a head circle.
 
-/** Which animated guide an exercise has. null = none yet (lunges, dips, pull-ups, rows, planks: PART 2). */
-export type GuideKind = 'squat' | 'pushup';
+/** Which animated guide an exercise has. null = none yet (lunges, rows, planks). */
+export type GuideKind = 'squat' | 'pushup' | 'pullup' | 'dip';
 export type GuideView = 'side' | 'front';
 
 const PUSHUP_IDS = new Set(['pushup', 'knee_pushup', 'diamond_pushup', 'wide_pushup', 'knuckle_pushup', 'incline_pushup', 'decline_pushup']);
 
-export function guideKind(exerciseId: string): GuideKind | null {
+/** Dips on two bars (or two chairs) match the dip picture; bench and chair dips (hands behind you) do not. */
+const BAR_DIPS = new Set(['dip', 'parallel_dips', 'assisted_dips']);
+
+/** `exerciseId`: the referee rule's id; `catalogId`: the exercise picked (several share one rule). */
+export function guideKind(exerciseId: string, catalogId: string = exerciseId): GuideKind | null {
   if (exerciseId === 'squat') return 'squat';
   if (PUSHUP_IDS.has(exerciseId)) return 'pushup';
+  if (exerciseId === 'pullup') return 'pullup';
+  if (exerciseId === 'dip') return BAR_DIPS.has(catalogId) ? 'dip' : null;
   return null;
 }
 
@@ -76,9 +82,74 @@ export function pushupPose(elbowDeg: number, view: GuideView): Pose {
   return { lines: out, head: [0, d + 0.02] };
 }
 
+/** Shoulder-to-wrist distance for an elbow angle (law of cosines). */
+const reachOf = (elbowDeg: number) => Math.sqrt(UPPER ** 2 + FORE ** 2 - 2 * UPPER * FORE * Math.cos(elbowDeg * RAD));
+/** The elbow between a shoulder S and a wrist W (two circles meet); `sign` picks the side it bends to. */
+function elbowBetween(S: Pt, W: Pt, sign: 1 | -1): Pt {
+  const dx = W[0] - S[0], dy = W[1] - S[1], d = Math.hypot(dx, dy);
+  const a = (UPPER ** 2 - FORE ** 2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, UPPER ** 2 - a * a));
+  const mx = S[0] + (a * dx) / d, my = S[1] + (a * dy) / d;
+  return [mx - (sign * h * dy) / d, my + (sign * h * dx) / d];
+}
+const BAR = 2.2, DIP_BARS = 1.1;
+
+/**
+ * Pull-up at an elbow angle (degrees): the hands stay on the bar (2.2 m), the body rises under it. Side: profile
+ * facing right, elbows in front. Front: facing the phone, hands wider than the shoulders, elbows out to the sides.
+ */
+export function pullupPose(elbowDeg: number, view: GuideView): Pose {
+  const d = reachOf(elbowDeg);
+  if (view === 'side') {
+    const W: Pt = [0, BAR], S: Pt = [-0.04, BAR - Math.sqrt(Math.max(0, d * d - 0.04 ** 2))];
+    const E = elbowBetween(S, W, -1);
+    const H: Pt = [S[0] - 0.02, S[1] - TORSO], K: Pt = [H[0] - 0.04, H[1] - THIGH], A: Pt = [K[0] - 0.12, K[1] - SHIN + 0.03];
+    return { lines: [[[-0.3, BAR], [0.3, BAR]], [S, E, W], [A, K, H, S]], head: [S[0] + 0.13, S[1] + 0.22] };
+  }
+  const out: Pt[][] = [[[-0.5, BAR], [0.5, BAR]]];
+  const v = Math.sqrt(Math.max(0, d * d - 0.16 ** 2)), sy = BAR - v;
+  for (const s of [1, -1]) {
+    const w: Pt = [0.36 * s, BAR], sh: Pt = [0.2 * s, sy];
+    out.push([sh, elbowBetween(sh, w, s === 1 ? -1 : 1), w]);
+    out.push([[0.12 * s, sy - TORSO], [0.12 * s, sy - TORSO - THIGH], [0.1 * s, sy - TORSO - THIGH - SHIN]]);
+  }
+  out.push([[0.2, sy], [-0.2, sy]], [[0, sy], [0, sy - TORSO]], [[0.12, sy - TORSO], [-0.12, sy - TORSO]]);
+  return { lines: out, head: [0, sy + 0.24] };
+}
+
+/**
+ * Dip at an elbow angle (degrees): the hands stay on the bars (1.1 m), the shoulders go down to elbow level.
+ * Side: profile facing right, elbows go back, knees bent with the feet behind. Front: the bars at both hands.
+ */
+export function dipPose(elbowDeg: number, view: GuideView): Pose {
+  const lean = (170 - elbowDeg) / 80; // 0 at the top, 1 at 90°: the chest leans forward a little
+  // The forearm tilts back as the elbows go behind the hands; the shoulders come down to about elbow level.
+  const phi = -35 * lean * RAD;
+  const W: Pt = [0, DIP_BARS], E: Pt = [FORE * Math.sin(phi), DIP_BARS + FORE * Math.cos(phi)];
+  const toW = Math.atan2(W[1] - E[1], W[0] - E[0]), up = toW + elbowDeg * RAD; // turn from the forearm toward the front
+  const S: Pt = [E[0] + UPPER * Math.cos(up), E[1] + UPPER * Math.sin(up)];
+  if (view === 'side') {
+    const H: Pt = [S[0] - 0.1 - 0.08 * lean, S[1] - TORSO], K: Pt = [H[0] + 0.05, H[1] - THIGH], A: Pt = [K[0] - 0.35, K[1] - 0.2];
+    return { lines: [[[-0.45, DIP_BARS], [0.45, DIP_BARS]], [S, E, W], [A, K, H, S]], head: [S[0] + 0.06 + 0.04 * lean, S[1] + 0.2] };
+  }
+  // Front: the same heights; the upper arm points back, away from the phone, so it looks short.
+  const out: Pt[][] = [];
+  const sy = S[1];
+  for (const s of [1, -1]) {
+    const w: Pt = [0.25 * s, DIP_BARS], sh: Pt = [0.2 * s, sy], e: Pt = [(0.25 + 0.04 * lean) * s, E[1]];
+    out.push([[0.25 * s - 0.08, DIP_BARS], [0.25 * s + 0.08, DIP_BARS]]); // the bar end, coming at the phone
+    out.push([sh, e, w]);
+    out.push([[0.1 * s, sy - TORSO], [0.1 * s, sy - TORSO - THIGH * 0.8], [0.05 * s, sy - TORSO - THIGH * 0.8 - 0.25]]);
+  }
+  out.push([[0.2, sy], [-0.2, sy]], [[0, sy], [0, sy - TORSO]], [[0.1, sy - TORSO], [-0.1, sy - TORSO]]);
+  return { lines: out, head: [0, sy + 0.2] };
+}
+
+/** t: 0 = top, 1 = bottom of the movement (pull-ups: 0 = dead hang, 1 = chin over the bar). */
 export const pose = (kind: GuideKind, view: GuideView, t: number): Pose =>
-  // t: 0 = top, 1 = bottom of the movement.
-  kind === 'squat' ? squatPose(178 - 108 * t, view) : pushupPose(170 - 85 * t, view);
+  kind === 'squat' ? squatPose(178 - 108 * t, view)
+    : kind === 'pushup' ? pushupPose(170 - 85 * t, view)
+    : kind === 'pullup' ? pullupPose(170 - 130 * t, view)
+    : dipPose(170 - 80 * t, view);
 
 /** Metres -> picture units: x right, y DOWN, origin at `at` (the floor point under the figure), `scale` units per m. */
 export const toSvg = (p: Pt, at: Pt, scale: number): Pt => [at[0] + p[0] * scale, at[1] - p[1] * scale];
@@ -114,6 +185,16 @@ export const GUIDE_TEXT: Record<GuideKind, { distance: string; side: string; fro
     distance: 'Phone on the floor, leaning on something, about 2 m away',
     side: 'Your side faces the phone. Best accuracy.',
     front: 'Your head toward the phone. Works too.',
+  },
+  pullup: {
+    distance: 'Phone in front or at the side, fixed (not in your hand). Whole body from hands to feet in view if possible',
+    side: 'Your side faces the phone. Best accuracy.',
+    front: 'You face the phone, or your back does. Works too: legs may be cut off.',
+  },
+  dip: {
+    distance: 'Phone fixed at the side of the bars, about 2 m away, hands and shoulders in view',
+    side: 'Your side faces the phone. Best accuracy.',
+    front: 'You face the phone. Works too: depth is estimated.',
   },
 };
 

@@ -9,6 +9,10 @@ import { createPositionGate, inPushupPosition } from './support/position.ts';
 import { createStandingCheck } from './support/squat.ts';
 import { CLOSE_TIP, closeSizes, createCloseCounter, HOLD_TOP, LEGS_UNVERIFIED_TIP, looksClose, TOO_CLOSE, UNVERIFIED_VIEW, UPPER_TIP, type ScaleView } from './support/close.ts';
 import { createCueLog, type KneeCues } from './support/cues.ts';
+import type { CycleCues, TraceRow } from './support/cycle.ts';
+
+/** One entry of the landmarks file's `cues`: knee cues (push-ups, close view) or pull-up / dip cues. */
+export type RepCues = KneeCues | CycleCues;
 import { SUPPORT } from './support/config.ts';
 import type { BodyView, Exercise, Frame, Joint, Phase, RepEvent, SidePart } from './types.ts';
 
@@ -60,7 +64,7 @@ export type SetResult = {
    */
   unverified?: string | null;
   /** Weak knee cues per rep counted in the close / upper-body view. Logged for tuning, never judged. */
-  cues?: KneeCues[];
+  cues?: RepCues[];
 };
 
 export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions = {}) {
@@ -76,6 +80,8 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   const integrity = createIntegrity(neededJoints ? { ...ex, joints: neededJoints } : any ? { ...ex, joints: any.joints } : ex, aspect);
   // Phone close under the face: its own counter and its own frame check (only head and shoulders are in view).
   const repCounter = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
+  // Pull-ups and dips: the cycle counter keeps its own position gate (hanging / supported) and judges from the front too.
+  const cycle = sup?.cycle !== undefined && repCounter !== null;
   const closeOk = sup?.close === true && ex.kind === 'reps';
   // Full push-ups: a seen knee on the floor voids the rep; in the close / upper view the set is labelled unverified.
   const strictKnees = sup?.strictKnees === true && sup.cheats.includes('knees_down') && ex.kind === 'reps';
@@ -127,8 +133,13 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
 
   return {
     get live() { return state; },
-    /** Weak knee cues so far (close / upper-body view only), for the "Save landmarks" file. Never judged. */
-    get cues(): KneeCues[] { return cueLog.all; },
+    /**
+     * Per-rep cues for the "Save landmarks" file, never judged: weak knee cues (close / upper-body view) and the
+     * pull-up / dip signals of each judged attempt.
+     */
+    get cues(): RepCues[] { return [...cueLog.all, ...(repCounter?.cues ?? [])]; },
+    /** Pull-ups and dips: the last few hundred frames of signals and counter state (?debug=1 and the landmarks file). */
+    get trace(): TraceRow[] | null { return repCounter?.trace ?? null; },
 
     push(input: Frame): Live {
       t0 ??= input.t;
@@ -175,7 +186,9 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         inPos = position.push(standing ? standing.push(p, frame.t, inRep) : inPushupPosition(p, sup!.position as 'prone' | 'pike'), frame.t);
         if (!inPos && (repCounter.phase !== 'waiting' || (was && standing))) repCounter.reset();
       }
-      const rep = inPos === false ? null : counter.push(frame);
+      let rep = inPos === false ? null : counter.push(frame);
+      if (cycle) inPos = repCounter!.gate;
+      if (cycle && inPos === false) rep = null;
       const after = phaseNow();
       const angleNow = 'angle' in counter && typeof counter.angle === 'number' ? counter.angle : null;
       // Before the rep is recorded, so this frame's evidence belongs to the rep that just ended.
@@ -197,7 +210,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       }
 
       const ratio = facingRatio(p);
-      const facing = !any && ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
+      const facing = !any && !cycle && ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
       const reps_ = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
       const view = reps_?.view ?? null;
       let failing = false;
@@ -208,6 +221,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         facing: ratio === null ? null : Math.round(ratio * 100) / 100,
         ...(any ? { view, source: reps_?.source ?? null } : {}),
         ...(supLive?.debug ?? {}),
+        ...(repCounter?.debug ?? {}),
       };
       // Not in push-up position (standing, walking in): form faults mean nothing yet, so say nothing about them.
       const active = inPos === false ? [] : live.filter((f, i) => {
@@ -241,7 +255,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         level: (failing || cheating) && !facing && !camera ? 'bad' : facing || camera || support || active.length ? 'warn' : 'good',
         view,
         // Front view (squat): depth is estimated, so say where the phone gives the exact one.
-        tip: supLive?.tip ?? (notStanding && !SUPPORT.ENFORCE ? NOT_STANDING : null) ?? (view === 'front' && sup?.frontTip ? sup.frontTip : null),
+        tip: (cycle && inPos !== true && sup?.positionTip ? sup.positionTip : null) ?? supLive?.tip ?? (notStanding && !SUPPORT.ENFORCE ? NOT_STANDING : null) ?? (view === 'front' && sup?.frontTip ? sup.frontTip : null),
         mode: 'normal',
         inPosition: inPos,
         debug: { ...debug, ...(position ? { position: inPos } : {}) },
@@ -255,7 +269,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       const flags = integrity.flags;
       if (close) endScale();
       flags.out_of_frame += scaleFlags.out_of_frame; flags.low_confidence += scaleFlags.low_confidence; flags.pose_jump += scaleFlags.pose_jump;
-      return { reps: [...reps], flags, warning: identical ? INTEGRITY_REASONS.identical_timing : null, unverified: unverified ? UNVERIFIED_VIEW : null, cues: cueLog.all };
+      return { reps: [...reps], flags, warning: identical ? INTEGRITY_REASONS.identical_timing : null, unverified: unverified ? UNVERIFIED_VIEW : null, cues: [...cueLog.all, ...(repCounter?.cues ?? [])] };
     },
   };
 

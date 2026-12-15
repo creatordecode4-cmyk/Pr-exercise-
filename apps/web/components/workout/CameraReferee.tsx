@@ -91,13 +91,19 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const repTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // "Save landmarks": this set's pose points (no video), kept on this device until the user saves them.
   const landmarks = useRef(createLandmarkRecorder());
-  /** The current set's weak knee cues (close / upper-body view), for the landmarks file. */
-  const cues = useRef<() => readonly referee.KneeCues[]>(() => []);
+  /** The current set's per-rep cues (knee cues in the close view, pull-up / dip signals), for the landmarks file. */
+  const cues = useRef<() => readonly referee.RepCues[]>(() => []);
+  // Pull-ups and dips: the counter's per-frame trace (signals + state), for ?debug=1 and the landmarks file.
+  const traceOf = useRef<() => readonly referee.TraceRow[] | null>(() => null);
   const [landmarkCount, setLandmarkCount] = useState(0);
   const [avatar, setAvatar] = useState(false);
   const avatarRef = useRef(avatar);
   // Hidden debug view (live angles): add ?debug=1 to the address, or triple-tap the rep count.
   const [debug, setDebug] = useState(() => new URLSearchParams(location.search).has('debug'));
+  const debugRef = useRef(debug);
+  useEffect(() => { debugRef.current = debug; }, [debug]);
+  // ?debug=1: the last state changes of the pull-up / dip counter ("attempt starts", "judged: counted"), newest first.
+  const [events, setEvents] = useState<string[]>([]);
   const [fps, setFps] = useState(0);
   // Tracking quality: one dot per body part, a plain message when a part is not seen, optional joint names.
   const [quality, setQuality] = useState<PartQuality[] | null>(null);
@@ -110,9 +116,9 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const [shotNote, setShotNote] = useState<string | null>(null);
   const portrait = usePortrait();
   const guide = referee.setupGuide(rule);
-  // "How to place the phone": the animated guide (squats and push-ups so far), from a button or on its own when
+  // "How to place the phone": the animated guide (squats, push-ups, pull-ups, dips), from a button or on its own when
   // counting is stuck for a few seconds (instead of a red error).
-  const placement = guideKind(rule.id);
+  const placement = guideKind(rule.id, ex.id);
   const [guideOpen, setGuideOpen] = useState(false);
   const [autoGuide, setAutoGuide] = useState(false);
   const [helpHidden, setHelpHidden] = useState(false);
@@ -267,7 +273,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     const goLive = (sessionId: string | null) => {
       mode = 'live';
       session = referee.createSession(rule, aspect(), JUDGE);
-      { const s = session; cues.current = () => s.cues; }
+      { const s = session; cues.current = () => s.cues; traceOf.current = () => s.trace; }
       bar = referee.createRepBar(rule, referee.faultsOf(rule, JUDGE));
       setChecks(null); setCountdown(null); setReason(null); setStage('live');
       audio.current?.say('Go');
@@ -376,6 +382,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
           if (fresh || now - lastUi > 100) {
             lastUi = now;
             setLive(state);
+            if (debugRef.current) setEvents((s.trace ?? []).filter((r) => r.event).slice(-3).reverse().map((r) => `${(r.t / 1000).toFixed(1)}s ${r.phase}: ${r.event}`));
             setHint(state.banner);
             setView(state.view);
           }
@@ -438,6 +445,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
 
   const debugRows = {
     ...(live?.debug ?? {}), fps,
+    ...Object.fromEntries(events.map((e, i) => [`event${i + 1}`, e])),
     ...(poseStats ? { model: poseStats.tier + (poseStats.switching ? ' → lite' : ''), delegate: poseStats.delegate, turn: `${poseStats.rotation}°`, ms: poseStats.frameMs } : {}),
     ...(checks ? Object.fromEntries(checks.map((c) => [c.id, c.ok ? 'ok' : 'no'])) : {}) };
   const toggleAvatar = () => { avatarRef.current = !avatarRef.current; setAvatar(avatarRef.current); };
@@ -455,7 +463,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     const v = video.current;
     const aspect = v && v.videoWidth ? v.videoWidth / v.videoHeight : 0;
     try {
-      downloadText(landmarkFile(rec.frames(), { exercise: rule.id, aspect, savedAt: when, cues: cues.current() }, rec.dropped), landmarkFileName(rule.id, when));
+      downloadText(landmarkFile(rec.frames(), { exercise: rule.id, aspect, savedAt: when, cues: cues.current(), trace: traceOf.current() }, rec.dropped), landmarkFileName(rule.id, when));
       setShotNote(`Saved ${rec.size} frames of landmarks to this phone’s downloads`);
     } catch { setShotNote('Could not save the landmarks on this browser'); }
     setTimeout(() => setShotNote(null), 4000);
