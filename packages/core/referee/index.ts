@@ -1,6 +1,6 @@
 export * from './types.ts';
 export { angle, bestChain, hipLineOffset, movingAverage, oneEuro, poseView, facingRatio, FACING_LIMIT, MIN_VISIBILITY } from './geometry.ts';
-export { createRepCounter, createHoldCounter, judgeSet, judge, anyAngleActive, supportOf, faultsOf, SMOOTHING_WINDOW, MIN_REP_MS, TOO_FAST, type JudgeOptions } from './engine.ts';
+export { createRepCounter, createHoldCounter, judgeSet, judge, anyAngleActive, supportOf, faultsOf, SMOOTHING_WINDOW, MIN_REP_MS, TOO_FAST, type JudgeOptions, type RepCounter } from './engine.ts';
 export * from './exercises/index.ts';
 export * from './setup.ts';
 export * from './integrity.ts';
@@ -17,3 +17,4 @@ export { inPushupPosition, createPositionGate } from './support/position.ts';
 export { createCueLog, type KneeCues } from './support/cues.ts';
 export { CLOSE_TIP, TOO_CLOSE, CLOSE_REP_TIP, UPPER_TIP, UPPER_REP_TIP, UPPER_SHALLOW_TIP, HOLD_TOP, LEGS_UNVERIFIED_TIP, UNVERIFIED_VIEW, closeSizes, looksClose, createCloseCounter, type ClosePhase, type ScaleView } from './support/close.ts';
 export { createSquatModel, createStandingCheck, type SquatModel } from './support/squat.ts';
+export { createCycleCounter, createPullupModel, createDipModel, smoother, PULLUP_REASONS, DIP_REASONS, HANG_TIP, DIP_SUPPORT_TIP, DIP_FRONT_TIP, type CycleCues, type CycleKind, type CycleModel, type CycleSignals, type TraceRow, type CycleCounter } from './support/cycle.ts';

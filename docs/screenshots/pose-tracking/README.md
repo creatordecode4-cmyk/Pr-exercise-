@@ -521,8 +521,9 @@ Browser check (Chromium fake camera playing a face-only clip, 390 × 844 and 844
 
 ## Left for PART 2
 
-Lunges, dips, pull-ups and rows, plank and other holds, and every other camera exercise in the catalog, on the same
-foundation (posture gate, baseline, several signals, view badge), each with its own animated placement guide.
+Lunges, rows, plank and other holds, and every other camera exercise in the catalog, on the same foundation (posture
+gate, baseline, several signals, view badge), each with its own animated placement guide. Pull-ups and dips: see
+below (PART 2A).
 
 ## Screens (`squat-guide/`)
 
@@ -532,3 +533,121 @@ foundation (posture gate, baseline, several signals, view badge), each with its 
 - `portrait-390-squat-guide-reduced`: reduced motion.
 - `portrait-390-pushup-guide`: the push-up guide.
 - `landscape-844-squat-guide`, `landscape-844-squat-dialog`, `landscape-844-squat-help`: the same in landscape.
+
+# Pull-ups and dips (PART 2A, web referee)
+
+Real phone test (Dec 2026): 4 clean pull-ups gave **13 "not counted" attempts and 1 counted rep**; clean dips were
+not counted properly at all.
+
+## Why one pull-up became many attempts
+
+Pull-ups and dips had no support spec, so the web used the old elbow-angle counter (made for push-ups):
+
+- At the dead hang the elbow sits right at the "top" threshold (155°). Tracking jitter and body swing cross the
+  "start" line (140°) again and again: every crossing opened an attempt.
+- On the way down, a re-bend of more than 8° closed the attempt as "Not locked out" and the next small rise opened a
+  new one. One real rep became 3 or 4 attempts, each judged too short, "too fast" or "not locked out".
+- Seen from the front the counter switched between the left and the right arm, and the bar hides the wrists, so the
+  elbow angle jumped.
+- The "facing the camera" warning also fired from the front, the natural way to film a pull-up.
+
+Repro on the same synthetic frames (4 clean reps, jitter 0.012 + elbow spikes, `tests/pullup-dip.test.ts`):
+
+| | old counter | new counter |
+|---|---|---|
+| Pull-ups, side / front / back, 3 seeds each | 15 to 20 attempts, 0 to 2 counted | 4 attempts, 4 counted |
+| Dips, side / front, 3 seeds each | 19 to 22 attempts, 0 to 1 counted | 4 attempts, 4 counted |
+
+## What counts now (`packages/core/referee/support/cycle.ts`)
+
+One attempt = one full cycle: start position → target → controlled return. Mobile is unchanged (support checks are
+web only).
+
+- **Signals**, normalised by L = the arm length learned with straight arms, so the phone distance does not matter.
+  - Pull-up: nose height and shoulder height against the bar line (the median wrist height while hanging; remembered
+    when the bar hides the hands). Elbow angle and shoulder-to-wrist distance for "arms straight". From behind (nose
+    not seen) the shoulders alone.
+  - Dip: shoulder drop below the top, and side-on the elbow angle too. From the front, the shoulder-wrist distance,
+    corrected by the change in shoulder width.
+- **Smoothing**: median of 5 frames, then an EMA. States must hold 3 frames.
+- **Position gate**: hanging (hands above the shoulders) or supported (shoulders above the hands) for 1 s before any
+  attempt counts. Hands moving (getting on or off the bar, re-gripping) close it at once, so getting onto the bar is
+  never an attempt. Legs and hips are not needed.
+- **Hysteresis**: an attempt starts above START and ends back below REST with the arms straight. A wobble at the top
+  or the hang never starts or splits an attempt. A real half return (≥ RETURN_DROP) then a new pull = the next attempt.
+- **Judging**:
+  - Pull-up counted = nose over the bar (2 frames) **and** straight arms at the bottom.
+    Top reached without a full hang → not counted, "Go all the way down". Not reaching the bar → not counted,
+    "Chin over the bar". Swinging hips → counted, tip only.
+  - Dip counted = shoulders at about elbow level (or elbow ≤ 95° side-on) **and** arms locked at the top. Depth below
+    MIN_DEPTH → not counted, "Go lower". Gray zone → counted with a "Partial dip" tip. No lockout → "Lock out".
+  - A spike shorter than 700 ms that never reached the target is not an attempt. A real rep is always judged; the
+    server rule (MIN_REP_MS = 800, unchanged) says "Too fast".
+- **Before hanging**: the tip says "Hang from the bar with straight arms to start" (dips: "Hold yourself up on the bars
+  with straight arms to start"). No red "facing the camera" warning.
+
+## Thresholds (`packages/core/referee/support/config.ts` → `SUPPORT.PULLUP`, `SUPPORT.DIP`)
+
+| key | pull-up | dip | meaning |
+|---|---|---|---|
+| HANG_HOLD_MS / SUPPORT_HOLD_MS | 1000 | 1000 | in position this long before attempts count |
+| HANG_LOST_MS / SUPPORT_LOST_MS | 500 | 500 | out of position this long = the attempt is dropped |
+| HANG_WRIST_ABOVE / SHOULDER_ABOVE | 0.05 L | 0.2 L | what "hanging" / "supported" means |
+| NOSE_TOP, SHOULDER_TOP | 0, 0.3 L | – | chin over the bar; shoulders under the bar when the nose is not seen |
+| FULL_DROP, FULL_ELBOW, TOP_ELBOW | – | 0.4 L, 95°, 165° | full dip depth |
+| MIN_DEPTH | – | 0.6 | below this share of full depth: not counted |
+| START / REST / RETURN_DROP | 0.35 / 0.2 / 0.35 | 0.3 / 0.15 / 0.35 | hysteresis on progress (0 = start, 1 = target) |
+| LOCK_ELBOW, LOCK_REACH | 150°, 0.88 L | 150°, 0.88 L | arms straight |
+| HOLD_FRAMES, FULL_FRAMES | 3, 2 | 3, 2 | frames a state must hold |
+| MEDIAN, EMA | 5, 0.5 | 5, 0.5 | smoothing |
+| SWING, SWING_SCORE | 0.45 L, 0.8 | – | swinging = tip only |
+| MIN_ATTEMPT_MS | 700 | 700 | spike filter (attempts that never reached the target) |
+| BAR_FRAMES, BAR_SNAP, STILL_FRAMES | 30, 0.4 L, 5 | 30, 0.25 L, 5 | bar line memory, "hands moved" |
+| TRACE_FRAMES | 300 | 300 | frames kept in the debug trace |
+
+## Debug trace and "Save landmarks"
+
+- `?debug=1` (or a triple tap on the count): the debug panel shows `gate`, `progress`, `full`, `lockout`, `nose_bar`,
+  `shoulder_bar`, `elbow_deg`, `arm_L`, `bar_y`, `peak`, and the last 3 state changes (`event1..3`, e.g. "attempt
+  starts", "target reached", "judged: counted").
+- **Save landmarks** now also writes `trace` (one row per frame: signals, state, event; last 300 frames) and the
+  pull-up / dip `cues` per rep (peak, nose over the bar, lowest elbow, elbow at the end, swing, time). No video.
+
+## Tests (`packages/core/referee/tests/pullup-dip.test.ts`, synthetic only)
+
+Synthetic landmark sequences (`tests/cycle-synth.ts`): a stick body hanging from a 2.2 m bar or supported on 1.1 m
+bars, filmed from the side, the front and (pull-ups) the back, with walking in, standing, getting on and off.
+
+- 4 clean reps → exactly 4 counted, 0 extra attempts, no warning (every view).
+- Jitter 0.012 + elbow spikes (3 seeds per view) → still exactly 4. Jitter never creates attempts.
+- Hands hidden near the top, legs hidden → still 4.
+- Partial pull (chin under the bar), no full hang between reps, a half return then a short pull, swinging, small
+  shrugs at the hang, a long jittery hold at the top.
+- Walking, standing under the bar, getting on and off → 0 attempts.
+- Dips: depth rules (full, gray zone, too shallow), no lockout, legs hidden, getting on the bars.
+- The too-fast rule on a scripted signal; a quick full rep is judged, never dropped.
+- Mobile keeps the old counter.
+- The old counter's failure on the same frames is kept as a test (the cause above).
+
+Browser (Chromium, fake camera, 390×844 and 844×390): guides, dialog, `?debug=1` values, hang tip, Save landmarks
+with `trace`, practice set sends nothing, no page errors. The camera clips are a face and an upper body (no one
+doing pull-ups or dips): 0 attempts were made from them.
+
+## Not proven yet (needs real phone videos)
+
+- **Every threshold is tuned on synthetic geometry only. Nothing was tested on a real pull-up or dip video.** Next step:
+  record sets with **Save landmarks** (it now includes the trace) and tune `SUPPORT.PULLUP` / `SUPPORT.DIP`.
+- Real MediaPipe wrists on a bar, kipping, and chin-ups with a narrow grip may behave differently.
+- A person standing still with the arms down looks like "supported" for dips; only the hand-movement check stops a
+  squat next to the bars from looking like a dip. Not seen on the test clips, not proven on real ones.
+- Bench and chair dips use the same counter but get no placement picture (hands behind you, not on bars).
+- Pull-ups stay practice-only on the web camera (no DB change); dips have no DB row.
+
+## Screens (`pullup-dip/`)
+
+- `pullup-panels-0`, `pullup-panels-1`: the pull-up guide (side "Best accuracy", front "Works too"), two moments.
+- `dip-panels-0`, `dip-panels-1`: the dip guide.
+- `portrait-pullup-dialog`, `landscape-dip-dialog`: the "How to place the phone" dialog.
+- `landscape-pullup-guide`: the setup card in landscape.
+- `portrait-pullup-live-debug`: live with `?debug=1`, not hanging yet: the hang tip and the counter values.
+- `portrait-dip-live-debug`: live dip counter with an upper-body clip (not a dip): gate, progress and the last events.

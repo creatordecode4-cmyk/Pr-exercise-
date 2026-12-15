@@ -1,6 +1,7 @@
 import { movingAverage, oneEuro, poseView } from './geometry.ts';
 import { trustedView } from './support/body.ts';
 import { SUPPORT } from './support/config.ts';
+import { createCycleCounter, type CycleCues, type TraceRow } from './support/cycle.ts';
 import type { AngleSource, BodyView, Fault, Frame, Exercise, HoldExercise, Measure, Phase, PoseView, RepEvent, RepExercise, SupportSpec } from './types.ts';
 
 /** Options for a counter or session. */
@@ -108,10 +109,34 @@ function verdict(faults: readonly Fault[], values: (number | null)[], extraFailu
  *   goingUp --(angle < highest - H)--> goingDown    went down again without lockout: rep flagged
  * H (hysteresis) means noise smaller than H degrees can never flip a phase.
  */
-export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
+/** What a rep counter offers (the angle state machine below, or the pull-up / dip cycle counter). */
+export type RepCounter = {
+  readonly phase: Phase;
+  readonly count: number;
+  readonly skipped: number;
+  readonly angle: number | null;
+  readonly inferred: boolean;
+  readonly view: BodyView | null;
+  readonly source: AngleSource | null;
+  /** Cycle counter only: its own position gate (hanging / supported). null = the counter has none. */
+  readonly gate: boolean | null;
+  /** Cycle counter only: per-frame trace of the signals and the state (debug view, landmarks file). */
+  readonly trace: TraceRow[] | null;
+  /** Cycle counter only: per-rep cues for the landmarks file. */
+  readonly cues: CycleCues[];
+  /** Extra live numbers for the debug view. */
+  readonly debug: Record<string, number | string | boolean | null>;
+  measureOf(id: string): Measure | null;
+  reset(): void;
+  push(frame: Frame): RepEvent | null;
+};
+
+export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepCounter {
+  const sup = supportOf(ex, opts);
+  // Pull-ups and dips (support checks on): one attempt per full cycle, see support/cycle.ts.
+  if (sup?.cycle) return createCycleCounter(ex, sup.cycle(), { MIN_REP_MS, TOO_FAST }, (f) => viewFor(f, sup));
   const { top, start, bottom, hysteresis: H } = ex.primary;
   const any = anyAngleActive(ex, opts) ? ex.anyAngle! : null;
-  const sup = supportOf(ex, opts);
   const faults = faultsOf(ex, opts);
   const minAttempt = sup?.minAttemptMs ?? SUPPORT.MIN_ATTEMPT_MS;
   const made = sup?.measures?.() ?? {};
@@ -176,6 +201,10 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}) {
     get source(): AngleSource | null { return 'source' in measure ? (measure as { source: AngleSource | null }).source : null; },
     /** The measure this counter uses for a fault (the hidden-joint version with support checks). */
     measureOf(id: string): Measure | null { const i = faults.findIndex((f) => f.id === id); return i < 0 ? null : faultMeasures[i]; },
+    gate: null,
+    trace: null,
+    cues: [],
+    debug: {},
 
     /** Forget the attempt in progress (posture lost, camera mode changed): back to waiting for the top. */
     reset() {

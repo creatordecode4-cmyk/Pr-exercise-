@@ -22,6 +22,16 @@ test('landmark file: weak knee cues per rep go in a "cues" array (empty when non
   assert.deepEqual(JSON.parse(landmarkFile([], { exercise: 'pushup', aspect: 1, savedAt: at, cues: [cue] })).cues, [cue]);
 });
 
+test('landmark file: pull-up / dip cues and the counter trace are saved; no trace key for other exercises', () => {
+  const at = new Date('2026-12-14T10:00:00Z');
+  const cue = { rep: 1, kind: 'pullup' as const, view: 'front' as const, peak: 1.1, noseMin: -0.05, shoulderTop: 0.2, elbowMin: 45, elbowEnd: 168, swing: 0.1, widthGrowth: null, ms: 1500 };
+  const row = { t: 1200, phase: 'goingDown' as const, gate: true, progress: 0.5, full: false, lockout: false, nose: 0.3, shoulder: 0.7, elbow: 90, L: 0.2, bar: 0.2, view: 'front' as const, event: 'attempt starts' };
+  const out = JSON.parse(landmarkFile([], { exercise: 'pullup', aspect: 1, savedAt: at, cues: [cue], trace: [row] }));
+  assert.deepEqual(out.cues, [cue]);
+  assert.deepEqual(out.trace, [row]);
+  assert.equal('trace' in JSON.parse(landmarkFile([], { exercise: 'squat', aspect: 1, savedAt: at, trace: null })), false);
+});
+
 test('landmark recorder: capped, oldest frames dropped first', () => {
   const r = createLandmarkRecorder(3);
   for (let t = 0; t < 5; t++) r.push({ t, j: {} });

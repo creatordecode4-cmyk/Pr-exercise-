@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AUTO_GUIDE_MS, cantCount, guideKind, keyframes, pose, pushupPose, squatPose, type StuckInput } from './placement.ts';
+import { AUTO_GUIDE_MS, cantCount, dipPose, guideKind, keyframes, pose, pullupPose, pushupPose, squatPose, type StuckInput } from './placement.ts';
 
 const RAD = Math.PI / 180;
 const angleAt = (a: number[], b: number[], c: number[]) => {
@@ -8,10 +8,33 @@ const angleAt = (a: number[], b: number[], c: number[]) => {
   return Math.acos((u[0] * v[0] + u[1] * v[1]) / (Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]))) / RAD;
 };
 
-test('placement: squats and push-ups have an animated guide; the rest wait for PART 2', () => {
+test('placement: squats, push-ups, pull-ups and dips have an animated guide; the rest none yet', () => {
   assert.equal(guideKind('squat'), 'squat');
   for (const id of ['pushup', 'knee_pushup', 'wide_pushup', 'diamond_pushup']) assert.equal(guideKind(id), 'pushup', id);
-  for (const id of ['reverse_lunge', 'dip', 'pullup', 'plank', 'pike_pushup']) assert.equal(guideKind(id), null, id);
+  assert.equal(guideKind('pullup'), 'pullup');
+  assert.equal(guideKind('dip'), 'dip');
+  assert.equal(guideKind('dip', 'parallel_dips'), 'dip');
+  for (const id of ['bench_dips', 'chair_dips']) assert.equal(guideKind('dip', id), null, `${id}: hands behind, not the bars picture`);
+  for (const id of ['reverse_lunge', 'plank', 'pike_pushup']) assert.equal(guideKind(id), null, id);
+});
+
+test('placement: pull-up and dip figures keep the hands on the bar and have the elbow angle drawn', () => {
+  for (const view of ['side', 'front'] as const) {
+    for (const e of [170, 110, 40]) {
+      const p = pullupPose(e, view), arm = p.lines[1]; // shoulder, elbow, wrist
+      assert.ok(Math.abs(angleAt(arm[0], arm[1], arm[2]) - e) < 0.5, `pull-up ${view} ${e}`);
+      assert.equal(arm[2][1], 2.2, 'hand on the bar');
+    }
+    // chin over the bar at the top, well under it at the dead hang
+    assert.ok(pullupPose(40, view).head[1] > 2.2 && pullupPose(170, view).head[1] < 2.0, view);
+    for (const e of [170, 90]) {
+      const p = dipPose(e, view), arm = p.lines[1];
+      // From the front the upper arm points away from the phone, so only the side figure keeps the true angle.
+      if (view === 'side') assert.ok(Math.abs(angleAt(arm[0], arm[1], arm[2]) - e) < 0.5, `dip ${view} ${e}`);
+      assert.equal(arm[2][1], 1.1, 'hand on the bars');
+    }
+    assert.ok(dipPose(90, view).head[1] < dipPose(170, view).head[1] - 0.15, 'shoulders go down');
+  }
 });
 
 test('placement: the side squat figure has the knee angle it was drawn with', () => {
@@ -36,7 +59,7 @@ test('placement: from the front the hips go down and the thighs look shorter at 
 });
 
 test('placement: every keyframe of a line has the same number of points (SVG can only tween those)', () => {
-  for (const kind of ['squat', 'pushup'] as const) {
+  for (const kind of ['squat', 'pushup', 'pullup', 'dip'] as const) {
     for (const view of ['side', 'front'] as const) {
       const k = keyframes(kind, view, [50, 140], 80);
       assert.equal(k.lines.length, pose(kind, view, 0).lines.length);

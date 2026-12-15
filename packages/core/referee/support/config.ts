@@ -301,6 +301,104 @@ export const SUPPORT = {
     WALK: { MS: 300, SPEED: 1.5, GROW: 0.6 },
   },
 
+  /**
+   * Pull-ups (web app, support checks on; counted by support/cycle.ts). Real phone test (Dec 2026): 4 clean reps
+   * gave 13 "not counted" attempts and 1 counted rep. Units: L = the arm length (shoulder to elbow to wrist) learned
+   * at the dead hang, so the phone distance does not matter. "Progress" = 0 at the dead hang, 1 = chin over the bar.
+   * Thresholds checked on synthetic landmark sequences only (tests/pullup-dip.test.ts).
+   */
+  PULLUP: {
+    /** In hanging position (hands above the shoulders by this share of L) this long before attempts count. ms. */
+    HANG_HOLD_MS: 1000,
+    /** Out of hanging position this long = lost (dropped off the bar, standing): the attempt in progress is dropped. */
+    HANG_LOST_MS: 500,
+    /** Hanging = wrists (or the remembered bar line) at least this far above the shoulders, in L. Standing arms down: below. */
+    HANG_WRIST_ABOVE: 0.05,
+    /** Nose height at the top that counts as "chin over the bar": the nose at least this far above the bar, in L. */
+    NOSE_TOP: 0.0,
+    /** Shoulder height under the bar at the top when the nose is not seen (view from behind), in L. */
+    SHOULDER_TOP: 0.3,
+    /** Frames the target (chin over the bar; full dip depth) must be seen in one attempt to count as reached. */
+    FULL_FRAMES: 2,
+    /** An attempt starts when progress passes this (hysteresis: it must drop below REST to be back at the hang). */
+    START: 0.35,
+    /** Back at the hang: progress below this. */
+    REST: 0.2,
+    /** On the way down, a drop of at least this much progress then a new pull = the next attempt (smaller = wobble). */
+    RETURN_DROP: 0.35,
+    /** "Arms near straight" at the hang: elbow at least this (2D), or shoulder-to-wrist at least LOCK_REACH of L. deg. */
+    LOCK_ELBOW: 150,
+    LOCK_REACH: 0.88,
+    /** Frames a new state must hold before the counter believes it (start, top, rest). */
+    HOLD_FRAMES: 3,
+    /** Median filter length on each raw signal, then an EMA with this weight on the newest value. */
+    MEDIAN: 5,
+    EMA: 0.5,
+    /** Frames of hang kept for the baselines (arm length, nose and shoulder height under the bar). */
+    BASE_FRAMES: 90,
+    /** Hips (or ankles) swinging sideways more than this (L, max - min over the rep) = swinging / kipping: a tip only. */
+    SWING: 0.45,
+    /** Form score of a swinging rep (it still counts, with the tip). */
+    SWING_SCORE: 0.8,
+    /** An attempt shorter than this that never reached the target is a tracking spike, not a pull-up. ms. */
+    MIN_ATTEMPT_MS: 700,
+    /** Debug trace: frames kept (shown with ?debug=1 and saved in the landmarks file). */
+    TRACE_FRAMES: 300,
+    /** Frames of hand positions kept for the bar line (about 1 s; the hands don't move on the bar). */
+    BAR_FRAMES: 30,
+    /**
+     * Hands moved (getting on or off, re-gripping, letting go): the wrists (median of STILL_FRAMES frames) drifted more
+     * than this (L) from where they last settled, or sit this far from the bar line. The gate closes at once and must
+     * hold again.
+     */
+    BAR_SNAP: 0.4,
+    STILL_FRAMES: 5,
+    /** Front or side view (both exercises): shoulder width / arm length above this = facing the phone (or the back). */
+    FRONT_WIDTH: 0.3,
+    /** The hang baseline must be at least this far (L) from the top target, else the progress is not trusted. */
+    MIN_SPAN: 0.3,
+  },
+
+  /**
+   * Dips (web app, support checks on; support/cycle.ts). L = arm length at the top (arms locked out). "Progress" =
+   * shoulder drop below the top, as a share of FULL_DROP: 1 = shoulders at about elbow level (elbow about 90°).
+   */
+  DIP: {
+    /** Supported on the hands (shoulders above the wrists by at least this share of L) this long before attempts count. */
+    SUPPORT_HOLD_MS: 1000,
+    SUPPORT_LOST_MS: 500,
+    /** Supported = shoulders above the wrists by at least this, in L. Standing next to the bars: the wrists hang below. */
+    SHOULDER_ABOVE: 0.2,
+    /** Shoulder drop from the top (in L) that is full depth: shoulders at about elbow level. */
+    FULL_DROP: 0.4,
+    /**
+     * Below this share of full depth the dip is NOT counted ("Go lower"); between MIN_DEPTH and 1 it counts with a
+     * tip (the gray zone), the same strictness as squats.
+     */
+    MIN_DEPTH: 0.6,
+    /** Side view: an elbow angle at or below this is full depth on its own. deg. */
+    FULL_ELBOW: 95,
+    /** Side view: elbow angle at the top (arms locked) used to turn the elbow into progress. deg. */
+    TOP_ELBOW: 165,
+    START: 0.3,
+    REST: 0.15,
+    RETURN_DROP: 0.35,
+    /** Locked out at the top: elbow at least this (side view), or shoulder-to-wrist at least LOCK_REACH of L. */
+    LOCK_ELBOW: 150,
+    LOCK_REACH: 0.88,
+    HOLD_FRAMES: 3,
+    MEDIAN: 5,
+    EMA: 0.5,
+    BASE_FRAMES: 90,
+    FULL_FRAMES: 2,
+    MIN_ATTEMPT_MS: 700,
+    TRACE_FRAMES: 300,
+    /** Hand line memory and "hands moved off the bars" limit, as for pull-ups. */
+    BAR_FRAMES: 30,
+    BAR_SNAP: 0.25,
+    STILL_FRAMES: 5,
+  },
+
   /** Squats (and later lunges). */
   SQUAT: {
     /**

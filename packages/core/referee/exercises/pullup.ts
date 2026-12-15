@@ -1,5 +1,11 @@
 // UNTUNED: thresholds are guesses until tested with real recordings.
+// Phone app (no support checks): the original side-view elbow-angle rules below.
+// Web app (support checks on): counted by support/cycle.ts, one attempt per full cycle (dead hang -> chin over the
+// bar -> back to a straight-arm hang), from the front, the back or the side, legs not needed. Thresholds:
+// config.ts SUPPORT.PULLUP. Synthetic data only so far.
 import { angle, dist } from '../geometry.ts';
+import { SUPPORT } from '../support/config.ts';
+import { createPullupModel, HANG_TIP } from '../support/cycle.ts';
 import type { Measure, RepExercise } from '../types.ts';
 
 const elbow: Measure = (p) => {
@@ -42,4 +48,16 @@ export const pullup: RepExercise = {
       message: 'Swinging: keep your legs still and pull with your arms', live: true, parts: ['shoulder', 'hip'],
     },
   ],
+  support: {
+    // The bar often hides the hands or cuts them off at the top of the picture: only the shoulders are needed in
+    // view (the bar line is remembered), so a hidden wrist never voids a rep.
+    needed: ['shoulder'],
+    inferable: ['hip', 'knee', 'ankle', 'heel', 'foot_index'],
+    hiddenTip: 'Legs not in view: that is fine, pull-ups are counted from your arms and head',
+    cheats: [],
+    faults: [],
+    positionTip: HANG_TIP,
+    minAttemptMs: SUPPORT.PULLUP.MIN_ATTEMPT_MS,
+    cycle: createPullupModel,
+  },
 };

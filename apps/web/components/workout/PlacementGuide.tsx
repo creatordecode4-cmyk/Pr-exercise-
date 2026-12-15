@@ -20,7 +20,10 @@ const SPLINES = '0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1';
 const FRAME: Record<GuideKind, { w: number; h: number; at: Record<GuideView, [number, number]>; scale: Record<GuideView, number> }> = {
   squat: { w: 100, h: 150, at: { side: [44, 138], front: [50, 138] }, scale: { side: 82, front: 82 } },
   pushup: { w: 160, h: 96, at: { side: [128, 84], front: [80, 84] }, scale: { side: 82, front: 105 } },
+  pullup: { w: 100, h: 150, at: { side: [50, 142], front: [50, 142] }, scale: { side: 58, front: 58 } },
+  dip: { w: 100, h: 150, at: { side: [50, 142], front: [50, 142] }, scale: { side: 68, front: 68 } },
 };
+const DOING: Record<GuideKind, string> = { squat: 'squatting', pushup: 'doing push-ups', pullup: 'doing pull-ups', dip: 'doing dips' };
 
 function Figure({ kind, view, still }: { kind: GuideKind; view: GuideView; still: boolean }) {
   const f = FRAME[kind];
@@ -76,8 +79,8 @@ function Panel({ kind, view, still }: { kind: GuideKind; view: GuideView; still:
   const f = FRAME[kind];
   const t = GUIDE_TEXT[kind];
   const label = view === 'side'
-    ? `Side view: the phone sees you side-on, ${kind === 'squat' ? 'squatting' : 'doing push-ups'}. ${t.side}`
-    : `Front view: you face the phone, ${kind === 'squat' ? 'squatting' : 'doing push-ups'}. ${t.front}`;
+    ? `Side view: the phone sees you side-on, ${DOING[kind]}. ${t.side}`
+    : `Front view: you face the phone, ${DOING[kind]}. ${t.front}`;
   return (
     <figure className="pg-panel">
       <figcaption className="pg-cap">

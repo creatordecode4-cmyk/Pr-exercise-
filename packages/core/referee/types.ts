@@ -1,4 +1,5 @@
 // Referee types. Pure data: no camera, no React.
+import type { CycleModel } from './support/cycle.ts';
 
 /** Pose landmarks the referee reads (names as in MediaPipe / ML Kit pose). */
 export type Joint =
@@ -127,6 +128,13 @@ export type SupportSpec = {
   close?: boolean;
   /** Replacement measures that work with hidden joints, made once per set. */
   measures?: () => { primary?: TrackedMeasure; faults?: Partial<Record<string, Measure>> };
+  /**
+   * Pull-ups and dips: counted one attempt per full cycle by support/cycle.ts (its own signals, hysteresis and
+   * position gate: hanging from the bar / supported on the bars) instead of the angle state machine.
+   */
+  cycle?: () => CycleModel;
+  /** Shown as a calm tip while the cycle counter's position gate is closed (e.g. "Hang from the bar…"). */
+  positionTip?: string;
 };
 
 /** A form check. Judged on one value per rep (`stat`), from a smoothed per-frame measure. */
