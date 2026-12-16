@@ -37,7 +37,7 @@ export type Frame = {
 };
 
 /** Where the camera sees the body from. */
-export type BodyView = 'front' | 'side';
+export type BodyView = 'front' | 'side' | 'back';
 /**
  * Where a primary angle came from: 3D world points, 2D picture points, both agreeing, or (front view, no 3D) shoulder
  * drop. Squats also: 'legs' = thigh / shin height against standing (front view), 'hips' = hip drop (knees hidden).

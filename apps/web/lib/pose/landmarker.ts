@@ -31,7 +31,19 @@ const TIMED_FRAMES = 40;
 /** A turned picture is drawn with its long side at most this many px: plenty for the model (it reads ~256 px). */
 const TURNED_MAX_PX = 640;
 
-export type PoseStats = { tier: Tier; delegate: Delegate; rotation: Rot; frameMs: number; switching: boolean };
+export type PoseStats = {
+  tier: Tier; delegate: Delegate; rotation: Rot; frameMs: number; switching: boolean;
+  /** The last frame went to the model shadow-lifted (backlit / dark). */
+  lifted: boolean;
+  /** The landmark filter's low-light mode (silhouette confidence accepted). */
+  low: boolean;
+};
+
+/**
+ * `lift`: give the model a shadow-lifted copy of the frame (gamma + light contrast, core config SUPPORT.LIGHT), never
+ * the preview. The caller turns it on only when the lighting check says backlit / dark (or ?lift=1 forces it).
+ */
+export type DetectOptions = { lift?: boolean };
 
 export type DetectResult = {
   /** For the referee (cleaned points). `j` is empty when nobody is seen. */
@@ -41,7 +53,11 @@ export type DetectResult = {
 };
 
 export type Pose = {
-  detect(video: HTMLVideoElement, t: number): DetectResult;
+  detect(video: HTMLVideoElement, t: number, opts?: DetectOptions): DetectResult;
+  /** Lighting of the current video frame (a SAMPLE_PX wide grey copy), the person's box from `frame`. */
+  lightSample(video: HTMLVideoElement, frame: referee.Frame | null): referee.LightSample | null;
+  /** Backlit / dark (from the lighting check): the landmark filter accepts silhouette confidence. */
+  setLowLight(on: boolean): void;
   readonly stats: PoseStats;
   close(): void;
 };
@@ -94,7 +110,24 @@ export async function loadPose(): Promise<Pose> {
 
   const chooser = createRotationChooser();
   let aspect = 4 / 3;
-  const filter = createLandmarkFilter(() => aspect);
+  let lowLight = false, lastLifted = false;
+  const filter = createLandmarkFilter(() => aspect, { light: () => lowLight, seen: referee.SUPPORT.TRACK.RELAX_VIS_DROP, min: referee.SUPPORT.TRACK.LOW_VIS_MIN });
+  const lut = referee.liftTable();
+  let liftCanvas: HTMLCanvasElement | null = null, sampleCanvas: HTMLCanvasElement | null = null;
+  /** A shadow-lifted copy of `src` (at most TURNED_MAX_PX on its long side), for the model only. */
+  const lifted = (src: HTMLVideoElement | HTMLCanvasElement): HTMLCanvasElement => {
+    const sw = src instanceof HTMLVideoElement ? src.videoWidth : src.width, sh = src instanceof HTMLVideoElement ? src.videoHeight : src.height;
+    const k = Math.min(1, TURNED_MAX_PX / Math.max(sw, sh, 1));
+    const w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
+    liftCanvas ??= document.createElement('canvas');
+    if (liftCanvas.width !== w || liftCanvas.height !== h) { liftCanvas.width = w; liftCanvas.height = h; }
+    const g = liftCanvas.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(src, 0, 0, w, h);
+    const img = g.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+    g.putImageData(img, 0, 0);
+    return liftCanvas;
+  };
   const canvases = new Map<Rot, HTMLCanvasElement>();
   let probeQueue: Rot[] = [];
   let probeScores: Partial<Record<Rot, number>> = {};
@@ -129,11 +162,13 @@ export async function loadPose(): Promise<Pose> {
   };
 
   return {
-    detect(video, t) {
+    detect(video, t, opts = {}) {
       aspect = video.videoWidth / video.videoHeight || aspect;
       const rot = chooser.current;
       const start = performance.now();
-      const input = picture(video, rot);
+      const turned = picture(video, rot);
+      const input = opts.lift ? lifted(turned) : turned;
+      lastLifted = !!opts.lift;
       const res = models.main.detectForVideo(input, t);
       const marks = toMarks(res, rot, aspect);
       const took = performance.now() - start;
@@ -154,7 +189,7 @@ export async function loadPose(): Promise<Pose> {
       if (!probeQueue.length && chooser.tick(score, looksHorizontal(marks, aspect))) { probeQueue = [...ROTATIONS]; probeScores = {}; }
       const r = probeQueue.shift();
       if (r !== undefined) {
-        try { probeScores[r] = keyScore(toMarks(models.probe.detect(r === rot ? input : picture(video, r)), r, aspect)); }
+        try { probeScores[r] = keyScore(toMarks(models.probe.detect(r === rot ? input : opts.lift ? lifted(picture(video, r)) : picture(video, r)), r, aspect)); }
         catch { probeScores[r] = 0; }
         if (!probeQueue.length) chooser.decide(probeScores);
       }
@@ -169,8 +204,20 @@ export async function loadPose(): Promise<Pose> {
       return { frame, tracked };
     },
     get stats() {
-      return { tier: models.tier, delegate: models.delegate, rotation: chooser.current, frameMs: Math.round(avgMs), switching: switching !== null };
+      return { tier: models.tier, delegate: models.delegate, rotation: chooser.current, frameMs: Math.round(avgMs), switching: switching !== null, lifted: lastLifted, low: filter.low };
     },
+    lightSample(video, frame) {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw || !vh) return null;
+      const w = referee.SUPPORT.LIGHT.SAMPLE_PX, h = Math.max(1, Math.round((w * vh) / vw));
+      sampleCanvas ??= document.createElement('canvas');
+      if (sampleCanvas.width !== w || sampleCanvas.height !== h) { sampleCanvas.width = w; sampleCanvas.height = h; }
+      const g = sampleCanvas.getContext('2d', { willReadFrequently: true })!;
+      g.drawImage(video, 0, 0, w, h);
+      const grey = referee.toGrey(g.getImageData(0, 0, w, h).data);
+      return referee.measureLight(grey, w, h, frame ? referee.bodyBox(frame, vw / vh) : null);
+    },
+    setLowLight(on) { lowLight = on; },
     close() { closed = true; models.main.close(); models.probe.close(); },
   };
 }

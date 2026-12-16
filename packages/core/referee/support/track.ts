@@ -18,10 +18,14 @@ const T = () => SUPPORT.TRACK;
  * the rest get visibility 0. `aspect` = picture width / height (frame x runs 0..aspect); null = unknown, then only
  * the left, top and bottom edges are checked.
  */
+/** The joints the arm / shoulder checks use: the only ones whose thresholds are relaxed in a backlit scene. */
+export const ARM_JOINTS: ReadonlySet<Joint> = new Set<Joint>(['left_shoulder', 'right_shoulder', 'left_elbow', 'right_elbow', 'left_wrist', 'right_wrist']);
+
 export function createVisFilter(aspect: number | null) {
   const admitted = new Set<Joint>();
   return {
-    push(f: Frame): Frame {
+    /** `relax`: backlit / low visibility, the ARM_JOINTS are admitted at RELAX_VIS_ADMIT and kept to RELAX_VIS_DROP. */
+    push(f: Frame, relax = false): Frame {
       const c = T(), e = c.EDGE_FRAC;
       const j: Frame['j'] = {};
       for (const [k, l] of Object.entries(f.j) as [Joint, Landmark][]) {
@@ -29,7 +33,8 @@ export function createVisFilter(aspect: number | null) {
         const w = aspect ?? 1;
         const inside = l[0] >= e * w && (aspect === null || l[0] <= aspect * (1 - e)) && l[1] >= e && l[1] <= 1 - e;
         const v = l[3];
-        const keep = inside && (admitted.has(k) ? v >= c.VIS_DROP : v >= c.VIS_ADMIT);
+        const low = relax && ARM_JOINTS.has(k);
+        const keep = inside && (admitted.has(k) ? v >= (low ? c.RELAX_VIS_DROP : c.VIS_DROP) : v >= (low ? c.RELAX_VIS_ADMIT : c.VIS_ADMIT));
         if (keep) admitted.add(k); else admitted.delete(k);
         j[k] = keep ? [l[0], l[1], l[2], Math.max(v, c.VIS_ADMIT)] : [l[0], l[1], l[2], 0];
       }

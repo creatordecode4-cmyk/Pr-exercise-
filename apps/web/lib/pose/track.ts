@@ -33,6 +33,18 @@ export const TRACK = {
   BETA: 1,
   /** Share of the new raw confidence taken each frame, for the on-screen quality dots. */
   CONF_SMOOTHING: 0.3,
+  /**
+   * Backlit / dark (a silhouette): the model finds the body but at confidence ~0.3–0.5, so with SEEN = 0.5 the whole
+   * body read as "nobody" and the referee got empty frames. Low mode: SEEN_LOW instead. On when the lighting check says
+   * so, or by itself when the key joints' raw confidence (smoothed, LOW_SMOOTHING per frame) sits between LOW_MIN and
+   * SEEN. The referee's own checks then decide (they relax only the arm joints, never the walking checks).
+   */
+  // Defaults for the pure tests; the app passes core config's SUPPORT.TRACK.RELAX_VIS_DROP and LOW_VIS_MIN (landmarker.ts).
+  SEEN_LOW: 0.3,
+  LOW_MIN: 0.25,
+  LOW_SMOOTHING: 0.05,
+  /** Auto low mode turns on under LOW_ON and off again at SEEN (hysteresis). */
+  LOW_ON: 0.45,
 } as const;
 
 /** BlazePose left/right pairs (left index, right index): shoulders … foot tips. */
@@ -53,21 +65,28 @@ type Joint = { x: number; y: number; z: number; dx: number; dy: number; t: numbe
 
 const alpha = (cutoff: number, dt: number) => { const r = 2 * Math.PI * cutoff * dt; return r / (r + 1); };
 
-const centre = (m: readonly Mark[], aspect: number) => {
+const centre = (m: readonly Mark[], aspect: number, seenAt: number = TRACK.SEEN) => {
   let x = 0, y = 0, n = 0;
-  for (const i of KEY_JOINTS) if (m[i].visibility >= TRACK.SEEN) { x += m[i].x * aspect; y += m[i].y; n++; }
+  for (const i of KEY_JOINTS) if (m[i].visibility >= seenAt) { x += m[i].x * aspect; y += m[i].y; n++; }
   return n ? [x / n, y / n] : null;
 };
 /** Shoulder-mid to hip-mid length, in picture heights, using the better side of each pair. */
-export function torso(m: readonly Mark[], aspect: number): number | null {
+export function torso(m: readonly Mark[], aspect: number, seenAt: number = TRACK.SEEN): number | null {
   const best = (a: number, b: number) => (m[a].visibility >= m[b].visibility ? m[a] : m[b]);
   const s = best(11, 12), h = best(23, 24);
-  if (s.visibility < TRACK.SEEN || h.visibility < TRACK.SEEN) return null;
+  if (s.visibility < seenAt || h.visibility < seenAt) return null;
   return Math.hypot((s.x - h.x) * aspect, s.y - h.y) || null;
 }
 
-export function createLandmarkFilter(aspect: () => number) {
+/**
+ * `low.light`: the lighting check says backlit / too dark (see TRACK.SEEN_LOW). `low.seen` / `low.min`: the thresholds
+ * (core config SUPPORT.TRACK.RELAX_VIS_DROP / LOW_VIS_MIN).
+ */
+export function createLandmarkFilter(aspect: () => number, lowOpts: { light?: () => boolean; seen?: number; min?: number } = {}) {
+  const lowLight = lowOpts.light ?? (() => false), SEEN_LOW = lowOpts.seen ?? TRACK.SEEN_LOW, LOW_MIN = lowOpts.min ?? TRACK.LOW_MIN;
   const joints: (Joint | null)[] = [];
+  let rawConf: number | null = null;
+  let low = false, autoLow = false;
   let conf: number[] = [];
   let ref: { c: number[]; size: number; t: number } | null = null; // the body we are following
   let jumpSince: number | null = null;
@@ -84,10 +103,20 @@ export function createLandmarkFilter(aspect: () => number) {
       if (raw) conf = raw.map((m, i) => (conf[i] ?? m.visibility) + TRACK.CONF_SMOOTHING * (m.visibility - (conf[i] ?? m.visibility)));
       else conf = conf.map((c) => c * (1 - TRACK.CONF_SMOOTHING));
 
+      // Low mode (backlit / dark): the key joints' own confidence, smoothed.
+      if (raw) {
+        const kv = KEY_JOINTS.map((i) => raw[i]?.visibility ?? 0).sort((p, q) => p - q)[Math.floor(KEY_JOINTS.length / 2)];
+        const prev = rawConf ?? TRACK.SEEN; // starts as "normal": low mode needs the confidence to stay low a while
+        rawConf = prev + TRACK.LOW_SMOOTHING * (kv - prev);
+      }
+      const auto = rawConf !== null && rawConf >= LOW_MIN && rawConf < (autoLow ? TRACK.SEEN : TRACK.LOW_ON);
+      autoLow = auto;
+      low = lowLight() || auto;
+      const SEEN = low ? SEEN_LOW : TRACK.SEEN;
       // 1. Whole-pose jump check against the body we follow.
       let holdingJump = false;
       if (raw) {
-        const c = centre(raw, a), size = torso(raw, a);
+        const c = centre(raw, a, SEEN), size = torso(raw, a, SEEN);
         if (ref && c && size && t - ref.t < 1000) {
           const moved = Math.hypot(c[0] - ref.c[0], c[1] - ref.c[1]) / ref.size;
           const ratio = Math.max(size / ref.size, ref.size / size);
@@ -108,7 +137,7 @@ export function createLandmarkFilter(aspect: () => number) {
       for (let i = 0; i < n; i++) {
         const m = stillBody ? raw![i] : null;
         let j = joints[i] ?? null;
-        const seen = m && m.visibility >= TRACK.SEEN;
+        const seen = m && m.visibility >= SEEN;
         if (seen && j) {
           // 2. One joint teleporting while the rest is steady: hold it back briefly.
           const jump = Math.hypot((m.x - j.x) * a, m.y - j.y) / size;
@@ -134,7 +163,7 @@ export function createLandmarkFilter(aspect: () => number) {
           marks.push(m ? { ...m } : { x: 0, y: 0, z: 0, visibility: 0 });
         }
       }
-      if (!marks.some((m) => m.visibility >= TRACK.SEEN)) { lastOut = null; return { marks: null, inferred: new Set(), conf, holdingJump }; }
+      if (!marks.some((m) => m.visibility >= SEEN)) { lastOut = null; return { marks: null, inferred: new Set(), conf, holdingJump }; }
       // 5. Side-on: fill the hidden far side from the near side.
       const inferred = fillHiddenSide(marks, a);
       lastOut = marks;
@@ -148,6 +177,8 @@ export function createLandmarkFilter(aspect: () => number) {
       }
     },
     get last() { return lastOut; },
+    /** Low mode on (backlit / dark, or the body's confidence low): for the debug view. */
+    get low() { return low; },
   };
 }
 

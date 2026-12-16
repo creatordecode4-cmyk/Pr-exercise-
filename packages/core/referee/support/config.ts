@@ -580,6 +580,65 @@ export const SUPPORT = {
     NOISE: 0.12,
     /** A cycle counts as range-based when the wrists were unseen in at least this share of its frames. */
     RANGE_SHARE: 0.5,
+    /**
+     * Backlit / dark scenes (a silhouette, Dec 2026 real video): MediaPipe still finds the arms but at visibility
+     * ~0.3–0.6, flickering, so a joint rarely stays admitted at VIS_ADMIT and the gate never passed. "Relaxed" = the
+     * lighting check says backlit or too dark, or the shoulders' and elbows' own visibility over LOW_VIS_MS has a median
+     * under LOW_VIS (but at least LOW_VIS_MIN: below that nobody is really seen). Then, for the shoulders, elbows and
+     * wrists only, joints are admitted at RELAX_VIS_ADMIT and dropped under RELAX_VIS_DROP, and the start posture must
+     * hold RELAX_ARM_MS instead of ARM_MS. The walking / drift, identity and tracking-loss checks are NEVER relaxed.
+     */
+    LOW_VIS: 0.6,
+    LOW_VIS_MIN: 0.25,
+    LOW_VIS_MS: 1000,
+    RELAX_VIS_ADMIT: 0.4,
+    RELAX_VIS_DROP: 0.3,
+    RELAX_ARM_MS: 1000,
+    /**
+     * A silhouette's arms flicker (the figure jumps between arms, a trapezoid, a line), so the start posture is flipped
+     * frame by frame. Relaxed only: the posture counts as held when at least POSTURE_SHARE of the frames over
+     * POSTURE_VOTE_MS say so. Always: the baseline wait survives up to POSE_MISS_FRAMES posture misses in a row.
+     */
+    POSTURE_VOTE_MS: 600,
+    POSTURE_SHARE: 0.6,
+    POSE_MISS_FRAMES: 3,
+    /**
+     * The reason shown while not armed is the most frequent one over REASON_MS (one at a time, no flicker between
+     * reasons every frame).
+     */
+    REASON_MS: 1000,
+    /**
+     * "I'm hanging, start counting" is offered after MANUAL_AFTER_MS with the body seen but not armed. Pressing it
+     * waives the start-posture and steady-time checks only; it still arms only on a frame with a shoulder seen, the
+     * body scale in range and the drift under ARM_DRIFT (so someone walking past cannot be armed), and every identity /
+     * tracking-loss check stays on.
+     */
+    MANUAL_AFTER_MS: 5000,
+  },
+  /**
+   * Lighting check (web, every SAMPLE_MS from a SAMPLE_PX wide grey copy of the video frame; support/light.ts). The
+   * person's box (from the landmarks) against the ring around it: backlit when the ring's bright part (its BRIGHT_PCT
+   * percentile) is at least BACKLIT_BG and the person's mean is at most BACKLIT_RATIO of it. Too dark when the whole
+   * frame's mean luminance is under DARK_MEAN. Luminance 0..1. A state turns on after ON_SAMPLES samples in a row and off
+   * after OFF_SAMPLES (so the tip is shown once, not toggled). The lighting tip is the gate's reason for TIP_MS after
+   * the light turns bad, then the next reason (arms, moving...) is shown: a window that cannot be moved must not hide
+   * what else is wrong. It comes back only after the light was fine and turned bad again.
+   * Shadow lift (only fed to the pose model, never shown): out = in^LIFT_GAMMA, then contrast x LIFT_CONTRAST about 0.5.
+   */
+  LIGHT: {
+    SAMPLE_MS: 500,
+    SAMPLE_PX: 96,
+    BOX_PAD: 0.15,
+    RING: 0.5,
+    BRIGHT_PCT: 0.9,
+    BACKLIT_BG: 0.55,
+    BACKLIT_RATIO: 0.4,
+    DARK_MEAN: 0.15,
+    ON_SAMPLES: 2,
+    OFF_SAMPLES: 4,
+    LIFT_GAMMA: 0.55,
+    LIFT_CONTRAST: 1.15,
+    TIP_MS: 4000,
   },
   /** Squats (and later lunges). */
   SQUAT: {

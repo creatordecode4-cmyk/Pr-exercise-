@@ -1,7 +1,7 @@
 import { movingAverage, oneEuro, poseView } from './geometry.ts';
 import { trustedView } from './support/body.ts';
 import { SUPPORT } from './support/config.ts';
-import { createCycleCounter, type CycleCues, type TraceRow } from './support/cycle.ts';
+import { createCycleCounter, type CycleCues, type GateReason, type LightFlags, type TraceRow } from './support/cycle.ts';
 import type { AngleSource, BodyView, Fault, Frame, Exercise, HoldExercise, Measure, Phase, PoseView, RepEvent, RepExercise, SupportSpec } from './types.ts';
 
 /** Options for a counter or session. */
@@ -131,6 +131,14 @@ export type RepCounter = {
   readonly gate: boolean | null;
   /** Cycle counter only: pull-ups counted by the body's range (bar and wrists not seen). false otherwise. */
   readonly rangeBased: boolean;
+  /** Cycle counter only: why the gate is not armed yet (GateReason). null = armed / nothing seen / no such counter. */
+  readonly gateReason: GateReason | null;
+  /** Cycle counter only: offer the manual arm button ("I'm hanging, start counting"). */
+  readonly manualOffered: boolean;
+  /** Cycle counter only: the user pressed the manual arm (posture and steady time waived; walking checks kept). */
+  armNow(): void;
+  /** Cycle counter only: lighting from the web check (backlit / too dark). */
+  setLight(l: LightFlags): void;
   /** Cycle counter only: per-frame trace of the signals and the state (debug view, landmarks file). */
   readonly trace: TraceRow[] | null;
   /** Cycle counter only: per-rep cues for the landmarks file. */
@@ -215,6 +223,10 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepC
     tip: null,
     gate: null,
     rangeBased: false,
+    gateReason: null,
+    manualOffered: false,
+    armNow() { /* only the cycle counter has a gate to arm */ },
+    setLight() { /* only the cycle counter uses the lighting */ },
     trace: null,
     cues: [],
     debug: {},

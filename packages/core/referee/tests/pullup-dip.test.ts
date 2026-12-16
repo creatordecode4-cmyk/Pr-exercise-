@@ -2,7 +2,7 @@
 // not recordings.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PULLUP_READY_TIP, SUPPORT, createCycleCounter, createSession, DIP_FRONT_TIP, DIP_REASONS, DIP_SUPPORT_TIP, dip, HANG_TIP, MIN_REP_MS, PULLUP_REASONS, pullup, TOO_FAST, type CycleModel } from '../index.ts';
+import { GATE_TIPS, PULLUP_READY_TIP, SUPPORT, createCycleCounter, createSession, DIP_FRONT_TIP, DIP_REASONS, DIP_SUPPORT_TIP, dip, MIN_REP_MS, PULLUP_REASONS, pullup, TOO_FAST, type CycleModel } from '../index.ts';
 import { ASPECT, FOUR, run, sequence, show, type Rep } from './cycle-synth.ts';
 
 // ---------- the cause: what the old rules did with 4 clean pull-ups ----------
@@ -138,9 +138,9 @@ test('pull-up: standing under the bar, jumping up and dropping off make no attem
   assert.equal(reps.length, 0, show(reps));
 });
 
-test('pull-up: before hanging, the tip says how to start', () => {
+test('pull-up: before hanging, the tip says why it has not started (arms not up)', () => {
   const { lives } = run('pullup', sequence('pullup', [], { view: 'front' }, { stand: 2 }));
-  assert.ok(lives.slice(10, 50).some((l) => l.tip === HANG_TIP), 'hang tip while standing');
+  assert.ok(lives.slice(10, 50).some((l) => l.tip === GATE_TIPS.armsPullup), 'arms tip while standing');
 });
 
 test('pull-up: a quick full rep is judged, never silently dropped', () => {
