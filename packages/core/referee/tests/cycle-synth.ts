@@ -8,6 +8,7 @@
 // point; "spikes" = single frames where one elbow jumps. Real recordings may differ.
 import { createSession, dip, pullup } from '../index.ts';
 import type { Live } from '../session.ts';
+import type { JudgeOptions } from '../engine.ts';
 import type { Frame, Joint, RepEvent } from '../types.ts';
 
 const FPS = 30, DT = 1000 / FPS, RAD = Math.PI / 180, SCALE = 0.34;
@@ -190,8 +191,8 @@ export function sequence(kind: 'pullup' | 'dip', reps: Rep[], cam: Cam = {}, o: 
 }
 
 export const ASPECT = 16 / 9;
-export function run(kind: 'pullup' | 'dip', frames: Frame[], support = true) {
-  const s = createSession(kind === 'pullup' ? pullup : dip, ASPECT, { support, anyAngle: support });
+export function run(kind: 'pullup' | 'dip', frames: Frame[], support = true, opts: JudgeOptions = {}) {
+  const s = createSession(kind === 'pullup' ? pullup : dip, ASPECT, { support, anyAngle: support, ...opts });
   const lives: Live[] = frames.map((f) => s.push(f));
   const result = s.finish();
   return { reps: result.reps, lives, cues: result.cues ?? [], trace: s.trace };

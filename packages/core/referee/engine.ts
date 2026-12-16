@@ -16,6 +16,13 @@ export type JudgeOptions = {
    * them (Exercise.support). Off by default: the phone app keeps the old rules.
    */
   support?: boolean;
+  /**
+   * Pull-ups and dips: end an attempt only back near the rest level with straight arms (the old rule). Default: config
+   * SUPPORT.TRACK.RETURN_STRICT (off: an attempt ends at RETURN_FRAC of its own peak, so back-to-back reps count).
+   */
+  strictReturn?: boolean;
+  /** Picture width / height (the session sets it): the cycle counter's picture-edge check. */
+  aspect?: number;
 };
 
 /** The exercise's support spec when the caller asked for support checks and the exercise has one. */
@@ -122,6 +129,8 @@ export type RepCounter = {
   readonly tip: string | null;
   /** Cycle counter only: its own position gate (hanging / supported). null = the counter has none. */
   readonly gate: boolean | null;
+  /** Cycle counter only: pull-ups counted by the body's range (bar and wrists not seen). false otherwise. */
+  readonly rangeBased: boolean;
   /** Cycle counter only: per-frame trace of the signals and the state (debug view, landmarks file). */
   readonly trace: TraceRow[] | null;
   /** Cycle counter only: per-rep cues for the landmarks file. */
@@ -136,7 +145,7 @@ export type RepCounter = {
 export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepCounter {
   const sup = supportOf(ex, opts);
   // Pull-ups and dips (support checks on): one attempt per full cycle, see support/cycle.ts.
-  if (sup?.cycle) return createCycleCounter(ex, sup.cycle(), { MIN_REP_MS, TOO_FAST }, (f) => viewFor(f, sup));
+  if (sup?.cycle) return createCycleCounter(ex, sup.cycle(), { MIN_REP_MS, TOO_FAST }, (f) => viewFor(f, sup), { strict: opts.strictReturn, aspect: opts.aspect });
   const { top, start, bottom, hysteresis: H } = ex.primary;
   const any = anyAngleActive(ex, opts) ? ex.anyAngle! : null;
   const faults = faultsOf(ex, opts);
@@ -205,6 +214,7 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepC
     measureOf(id: string): Measure | null { const i = faults.findIndex((f) => f.id === id); return i < 0 ? null : faultMeasures[i]; },
     tip: null,
     gate: null,
+    rangeBased: false,
     trace: null,
     cues: [],
     debug: {},

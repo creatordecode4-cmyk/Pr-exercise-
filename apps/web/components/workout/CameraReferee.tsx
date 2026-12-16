@@ -521,6 +521,8 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
                 {closeMode ? <span className="cam-view close" aria-label="Close mode: counting from your face and shoulders">Close mode</span>
                   : upperMode ? <span className="cam-view close" aria-label="Upper-body view: counting from your head and shoulders, depth is estimated">Upper-body view</span>
                   : view && <span className="cam-view" aria-label={`Judging from the ${view}`}>{VIEW_TEXT[view]}</span>}
+                {/* Pull-ups with the bar and wrists off the picture: counted by the body's own range, not chin-over-bar. */}
+                {stage === 'live' && live?.rangeBased && <span className="cam-view range" role="note">{referee.RANGE_LABEL}</span>}
               </div>
               <div className="cam-count" aria-live="polite" aria-atomic="true" onClick={(e) => { if (e.detail === 3) setDebug((d) => !d); }}>
                 {countdown !== null && stage === 'setup' ? (
