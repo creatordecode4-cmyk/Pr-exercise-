@@ -13,6 +13,7 @@
 import type { Frame, Joint, Vec } from '../types.ts';
 import { SUPPORT } from './config.ts';
 import { createSteady } from './steady.ts';
+import { UPPER_PAIRS, createChirality } from './chirality.ts';
 
 const C = () => SUPPORT.PERSON;
 const DEG = 180 / Math.PI;
@@ -240,6 +241,9 @@ export type TrackOut = {
 export function createBodyTracker() {
   const lock = createPersonLock();
   const steady = createSteady();
+  // Left / right of the upper body kept consistent before smoothing (a back view can flip the labels; the median would
+  // smear a flip). The legs are left alone (they really cross, see UPPER_PAIRS).
+  const chir = createChirality(UPPER_PAIRS);
   let tipShown = false;
   let lastRedetect: number | null = null, badSince: number | null = null;
   return {
@@ -263,12 +267,12 @@ export function createBodyTracker() {
     /** Counting armed: lock onto the person (only engages; the lock lets go by itself after RELEASE_MS lost). */
     arm() { if (!lock.locked) lock.arm(true); },
     /** A new set. */
-    reset() { lock.arm(false); steady.reset(); tipShown = false; lastRedetect = null; badSince = null; },
+    reset() { lock.arm(false); steady.reset(); chir.reset(); tipShown = false; lastRedetect = null; badSince = null; },
     push(cands: readonly Frame[], t: number): TrackOut {
       const i = pickPose(cands, lock);
       const raw = i >= 0 ? cands[i] : { t, j: {} };
       const checked = lock.push({ ...raw, t });
-      const frame = steady.push(checked);
+      const frame = steady.push(checked.j && Object.keys(checked.j).length ? chir.push(checked) : checked);
       const tip = !tipShown && lock.episodes >= C().TIP_AFTER;
       if (tip) tipShown = true;
       return { frame, state: lock.state, picked: i, score: lock.score, message: lock.state === 'lost' ? LOST_MESSAGE : null, tip };

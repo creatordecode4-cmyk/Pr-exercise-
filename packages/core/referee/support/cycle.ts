@@ -32,6 +32,7 @@ import type { AngleSource, BodyView, Decision, Frame, Joint, PoseView, RepEvent,
 import { SUPPORT } from './config.ts';
 import { createBodyScale, createDrift, createRest, createVisFilter } from './track.ts';
 import { plausibleHips } from './visible.ts';
+import { createChirality } from './chirality.ts';
 
 /** Plain-words reasons ("What: how to fix it"). */
 export const PULLUP_REASONS = {
@@ -43,6 +44,11 @@ export const PULLUP_REASONS = {
 } as const;
 /** Small label while pull-ups are counted from the range of movement (bar and hands out of the picture). */
 export const RANGE_LABEL = 'Counted by your range (bar not in view)';
+/**
+ * Seen from behind (phone behind the user, often low) the chin and the bar cannot be judged even when the hands are in
+ * the picture: always counted by the person's own range, and the screen says so. Never claims chin over the bar.
+ */
+export const RANGE_BACK_LABEL = 'Counted by your range (back view, bar position estimated)';
 export const DIP_REASONS = {
   shallow: 'Go lower: bend your elbows to about 90°',
   partial: 'Partial dip (counted): lower until your shoulders reach elbow level',
@@ -109,6 +115,9 @@ export type CycleCues = {
   rest?: number | null;
   rref?: number | null;
   L?: number | null;
+  /** Camera pitch (degrees up from level) and the signals that set the progress (see signalsText). */
+  pitch?: number | null;
+  signals?: string | null;
 };
 
 /** One frame turned into what the counter needs. */
@@ -144,6 +153,14 @@ export type CycleSignals = {
     arm: number | null;
     /** Nose displacement along the axis, SW. */
     nose: number | null;
+    /** Head displacement along the axis, SW: the nose, else the ear midpoint (back view). Signal (b). */
+    head?: number | null;
+    /** Shoulder width against the start, -1..: signal (d), logged only (weight 0). */
+    widthChange?: number | null;
+    /** Camera pitch estimated from the hanging upper arm (3D), degrees up from level. Pull-ups only. */
+    pitch?: number | null;
+    /** Which signals set the progress this frame (debug): 'arm' = shoulders + elbows, 'nose' = shoulders + head, 'shoulders'. */
+    used?: 'arm' | 'nose' | 'shoulders' | null;
     elbow: number | null;
     /** Picture heights per shoulder width. */
     unit: number | null;
@@ -267,9 +284,10 @@ function switchFader() {
 export type CycleModel = { kind: CycleKind; push(p: PoseView, t: number, idle?: boolean, assume?: boolean, relaxed?: boolean): CycleSignals; reset(): void };
 
 /** pair: both elbows seen (their mean is symmetric, so it points along the body's up). */
-type Sample = { t: number; S: V2; e: V2; n: V2 | null; h: V2 | null; ratio: number | null; e3: Vec | null; pair: boolean; p: number | null; d: number | null };
+type Sample = { t: number; S: V2; e: V2; n: V2 | null; q: V2 | null; w: number | null; h: V2 | null; ratio: number | null; e3: Vec | null; pair: boolean; p: number | null; d: number | null };
 /** e3: the 3D shoulder-to-elbow direction at the start (world landmarks), when every sample had it. */
-type Baseline = { S: V2; e: V2; n: V2 | null; h: V2 | null; up: V2; unit: number; e3: Vec | null };
+/** q: the ear midpoint from the shoulders (the head seen from behind); w: the 2D shoulder width at the start. */
+type Baseline = { S: V2; e: V2; n: V2 | null; q: V2 | null; w: number | null; h: V2 | null; up: V2; unit: number; e3: Vec | null };
 
 /**
  * Pull-ups and dips from any camera angle (see the header). Needs the shoulders and the elbows to set the baseline;
@@ -327,16 +345,19 @@ export function createMotionModel(kind: CycleKind): CycleModel {
     const ns = w.filter((s) => s.n).map((s) => s.n!), hs = w.filter((s) => s.h).map((s) => s.h!);
     const n = ns.length * 2 >= w.length ? median2(ns) : null;
     const h = hs.length * 2 >= w.length ? median2(hs) : null;
+    const qs = w.filter((s) => s.q).map((s) => s.q!), ws = w.filter((s) => s.w !== null).map((s) => s.w!);
+    const q = qs.length * 2 >= w.length ? median2(qs) : null;
+    const wd = ws.length * 2 >= w.length ? median(ws) : null;
     const rs = w.filter((s) => s.ratio !== null).map((s) => s.ratio!);
     const ratio = rs.length * 2 >= w.length ? Math.max(c.UA_PER_SW_MIN, Math.min(c.UA_PER_SW_MAX, median(rs))) : c.UA_PER_SW;
-    const up = upOf(e, n, h, w.filter((s) => s.pair).length * 2 >= w.length);
+    const up = upOf(e, n ?? q, h, w.filter((s) => s.pair).length * 2 >= w.length);
     const along = Math.abs(dot2(e, up));
     // The upper arm along the axis is the unit; if it is nearly across the axis (should not happen in the posture), the
     // head height stands in.
     const unit = along > 0.2 * len2(e) ? along / ratio : n ? len2(n) / c.NOSE_PER_SW : len2(e) / ratio;
     const e3s = w.filter((s) => s.e3).map((s) => s.e3!);
     const e3 = e3s.length === w.length ? unit3(e3s.reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]] as Vec, [0, 0, 0] as Vec)) : null;
-    base = { S, e, n, h, up, unit, e3 };
+    base = { S, e, n, q, w: wd, h, up, unit, e3 };
     lastUnit = unit;
     if (!axis || base.up[0] * axis[0] + base.up[1] * axis[1] < Math.cos((c.AXIS_MAX_DEG * Math.PI) / 180)) axis = up;
     sDisp.reset(); sArm.reset(); sNose.reset(); fade = switchFader();
@@ -359,6 +380,10 @@ export function createMotionModel(kind: CycleKind): CycleModel {
     const e = evs.length ? mean2(evs) : null;
     const nosePt = ok('nose');
     const n = nosePt && S ? sub2(nosePt, S) : null;
+    // Ears: the head seen from BEHIND (no face). Their midpoint is symmetric, so swapped labels do not matter.
+    const le = ok('left_ear'), re = ok('right_ear');
+    const earPt = le && re ? mean2([le, re]) : null;
+    const q = earPt && S ? sub2(earPt, S) : null;
     const lh = ok('left_hip'), rh = ok('right_hip');
     const H = lh && rh ? mean2([lh, rh]) : lh ?? rh;
     let h = H && S ? sub2(H, S) : null;
@@ -393,9 +418,9 @@ export function createMotionModel(kind: CycleKind): CycleModel {
     const u0 = base?.unit ?? (e ? len2(e) / c.UA_PER_SW : null);
     const out: CycleSignals = {
       progress: null, full: false, lockout: null, inPosition: null, handsMoved: false,
-      view: view(width2 !== null && u0 ? width2 / u0 : null, !!(ok('nose') ?? ok('left_eye') ?? ok('right_eye'))), source: null, inferred: wr.length === 0, swingX: null,
-      partsSeen: S !== null && (e !== null || (base !== null && n !== null)),
-      nums: { disp: null, top: c.TOP, arm: null, nose: null, elbow, unit: base?.unit ?? null, axis: axis ? deg2(axis) : null, base: base ? [base.S[0], base.S[1]] : null, width: width2 !== null && u0 ? width2 / u0 : null, posture: null },
+      view: view(width2 !== null && u0 ? width2 / u0 : null, !!(nosePt ?? ok('left_eye') ?? ok('right_eye'))), source: null, inferred: wr.length === 0, swingX: null,
+      partsSeen: S !== null && (e !== null || (base !== null && (n !== null || q !== null))),
+      nums: { disp: null, top: c.TOP, arm: null, nose: null, head: null, widthChange: null, pitch: null, elbow, unit: base?.unit ?? null, axis: axis ? deg2(axis) : null, base: base ? [base.S[0], base.S[1]] : null, width: width2 !== null && u0 ? width2 / u0 : null, posture: null },
     };
     if (!S) return out;
 
@@ -423,7 +448,7 @@ export function createMotionModel(kind: CycleKind): CycleModel {
     // Hips are trusted only where a hip can be: below the shoulders by a torso-like distance (a close phone often
     // places invented hips on the belly).
     if (h && base && dot2(h, base.up) > -0.8 * base.unit) h = null;
-    const seenPose = e ? posture(e, n, h) : null;
+    const seenPose = e ? posture(e, n ?? q, h) : null;
     out.nums.posture = seenPose;
     // "I'm hanging, start counting" (manual arm): the user says they are in the start posture; a silhouette's arms may
     // not show it. Only the posture is assumed: the stillness the baseline needs is still checked below.
@@ -434,7 +459,7 @@ export function createMotionModel(kind: CycleKind): CycleModel {
     const skip = poseMiss > 0 && poseMiss <= SUPPORT.TRACK.POSE_MISS_FRAMES;
     // Baseline: the start posture held still for CAL_MS (set again whenever no attempt runs and it is held again).
     if (skip) { /* keep the window as it is */ } else if ((idle || !base) && e && pose === true) {
-      const sample: Sample = { t, S, e, n, h, ratio, e3, pair: evs.length === 2, p: lastProg, d: lastDisp };
+      const sample: Sample = { t, S, e, n, q, w: width2, h, ratio, e3, pair: evs.length === 2, p: lastProg, d: lastDisp };
       win.push(sample);
       // Still: nearly every frame near the window's median (one tracking glitch does not restart the wait); else the
       // oldest frames are dropped until it is.
@@ -464,6 +489,12 @@ export function createMotionModel(kind: CycleKind): CycleModel {
     if (!base) { out.inPosition = pose; return out; }
     const b: Baseline = base;
     out.nums.unit = b.unit; out.nums.base = [b.S[0], b.S[1]];
+    // Camera pitch from the body (degrees up from level): the hanging upper arm is about vertical, so its 3D direction
+    // in camera axes (x right, y down, z away) leans away from the camera by the pitch. Against the picture plane (not
+    // picture-up), so a phone held sideways reads the same. Logged and shown, never counted on.
+    if (kind === 'pullup' && b.e3) out.nums.pitch = Math.round((Math.atan2(b.e3[2], Math.hypot(b.e3[0], b.e3[1])) * 180) / Math.PI);
+    // Signal (d): shoulder width against the start. LOGGED ONLY (weight 0): its sign depends on where the phone is.
+    if (width2 !== null && b.w) out.nums.widthChange = Math.round((width2 / b.w - 1) * 1000) / 1000;
 
     // The dominant motion axis: principal axis of the shoulders' movement, between attempts only.
     hist.push(S);
@@ -505,16 +536,20 @@ export function createMotionModel(kind: CycleKind): CycleModel {
     if (arm === null) sArm.reset();
     out.nums.arm = pa;
     let pn: number | null = null;
-    if (n && b.n) {
-      const nd = (dir * dot2(sub2(sub2(nosePt!, b.S), b.n), A)) / b.unit;
+    // Head: the nose (face seen), else the ear midpoint (seen from behind), each against its own start.
+    const head = n && b.n ? { pt: nosePt!, at: b.n } : q && b.q && !n ? { pt: earPt!, at: b.q } : null;
+    if (head) {
+      const nd = (dir * dot2(sub2(sub2(head.pt, b.S), head.at), A)) / b.unit;
       pn = sNose.push(nd / c.TOP);
-      out.nums.nose = (pn ?? 0) * c.TOP;
+      if (n) out.nums.nose = (pn ?? 0) * c.TOP;
+      out.nums.head = (pn ?? 0) * c.TOP;
     } else sNose.reset();
     if (pd === null) return out;
     // Pull-ups: the shoulder rise sets the depth, the arms need ARM_SHARE of theirs. Dips (2D): the other way round.
     const raw = arm3 !== null && pa !== null ? pa
       : pa !== null ? (kind === 'pullup' ? Math.min(pd, pa / SUPPORT.PULLUP.ARM_SHARE) : Math.min(pd / SUPPORT.DIP.ARM_SHARE, pa)) : pn !== null ? Math.min(pd, pn) : pd;
     out.source = arm3 !== null ? 'world' : pa !== null ? (elbow !== null ? 'blend' : '2d') : 'shoulders';
+    out.nums.used = arm3 !== null ? 'arm' : pa !== null ? 'arm' : pn !== null ? 'nose' : 'shoulders';
     out.progress = fade(pa !== null ? 'arm' : pn !== null ? 'nose' : 'shoulders', Math.max(-0.5, Math.min(1.5, raw)));
     out.full = out.progress >= 1;
     // Straight arms: only when the wrists are seen (never held against the user otherwise).
@@ -597,6 +632,12 @@ export type TraceRow = {
    */
   gateWhy?: GateReason | null; vis?: number | null; relaxed?: boolean; light?: 'backlit' | 'dark' | null;
   drift?: number | null; posture?: boolean | null; steadyMs?: number | null; manual?: boolean;
+  /**
+   * Back / low view: camera pitch (degrees up) and its source, which signals set the progress ('arm', 'nose' =
+   * head, 'shoulders'), the head and shoulder-width signals, and the left/right pairs swapped back this frame.
+   */
+  pitch?: number | null; pitchSrc?: 'sensor' | 'body' | null; used?: 'arm' | 'nose' | 'shoulders' | null;
+  head?: number | null; widthChange?: number | null; swapped?: string | null;
 };
 
 const r3 = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 1000) / 1000);
@@ -633,6 +674,19 @@ export type CycleOptions = {
  * (range-based): counted at COUNT_FRAC of R_ref (the person's own range) and never under COUNT_MIN torso lengths;
  * under NOISE silent; in between one "partial" tip. Fails within MERGE_MS of the last fail merge into it.
  */
+/**
+ * The signals and their weights, for the debug view and the Save landmarks file. Progress = the smaller of the
+ * shoulder rise (a) and the arms (c) (or the head (b) when the elbows are hidden); the shoulder width (d) is logged with
+ * weight 0 (its sign depends on where the phone is).
+ */
+export function signalsText(used: 'arm' | 'nose' | 'shoulders' | null, kind: CycleKind): string | null {
+  if (used === null) return null;
+  const a = 'a shoulders 1', d = 'd width 0 (logged)';
+  if (used === 'arm') return `${a}, c elbows 1 (${kind === 'pullup' ? 'the smaller' : 'arms lead'}), b head 0, ${d}`;
+  if (used === 'nose') return `${a}, b head 1 (the smaller), c elbows hidden, ${d}`;
+  return `${a} only (elbows and head hidden), ${d}`;
+}
+
 export function createCycleCounter(
   ex: RepExercise, model: CycleModel, rules: { MIN_REP_MS: number; TOO_FAST: string }, viewOf: (f: Frame) => PoseView,
   opts: CycleOptions = {},
@@ -652,6 +706,8 @@ export function createCycleCounter(
   // session
   const vis = createVisFilter(opts.aspect ?? null);
   const scale = createBodyScale();
+  // Left / right kept consistent (a detector seeing a back can flip the labels): before anything tracks a joint.
+  const chir = createChirality();
   const drift = createDrift(TR.ARM_MS);
   const rest = createRest();
   const makeEuro = () => oneEuro({ minCutoff: TR.EURO_MIN_CUTOFF, beta: TR.EURO_BETA / PER_L, resetMs: TR.FREEZE_MS });
@@ -659,6 +715,7 @@ export function createCycleCounter(
   let paused = false, armSince: number | null = null, lastSeenT: number | null = null;
   // Backlit / low-visibility relaxing, the reason shown while not armed, the manual arm.
   let light: LightFlags = { backlit: false, dark: false };
+  let sensorPitch: number | null = null;
   let lightSince: number | null = null; // when the light turned bad (the tip is shown for LIGHT.TIP_MS from then)
   let visWin: { t: number; v: number }[] = [];
   let visNow: number | null = null, relaxed = false, driftNow: number | null = null;
@@ -734,6 +791,8 @@ export function createCycleCounter(
     if (kind === 'pullup' && L !== null && sideMax > TR.SIDE_MIN * L && sideMax > TR.SIDE_RATIO * alongMax) { silentWhy = `moved sideways (${(sideMax / L).toFixed(2)} L), not a rep`; return null; }
     if (range) {
       if (!full && amp < TR.NOISE * PER_L) { silentWhy = `under the noise floor (${(amp / PER_L).toFixed(2)} L)`; return null; }
+      // The whole body shifted but the arms did not bend (the phone moved): not a rep. Only when the elbows were seen.
+      if (kind === 'pullup' && Number.isFinite(armMax) && armMax < TR.ARM_AGREE * amp) { silentWhy = `arms did not bend (${(armMax / amp).toFixed(2)} of the travel): picture moved, not a rep`; return null; }
     } else if (!full && amp < K.FAIL_MIN) { silentWhy = `too small (${Math.round(amp * 100)}%)`; return null; }
     let valid: boolean, reason: string | null, score: number;
     const swing = Number.isFinite(swingMax) ? swingMax - swingMin : null;
@@ -775,6 +834,7 @@ export function createCycleCounter(
       swing: r3(swing), axis: r1(sig?.nums.axis), unit: r3(sig?.nums.unit),
       ms: Math.round(t - attemptT),
       rangeBased: range, rest: r3(restNow), rref: r3(rref), L: r3(L),
+      pitch: sensorPitch ?? sig?.nums.pitch ?? null, signals: signalsText(sig?.nums.used ?? null, kind),
     });
     return { rep_no: repNo, valid, reason, form_score: score, angles: ang };
   };
@@ -799,7 +859,9 @@ export function createCycleCounter(
      * Pull-ups counted from the body's own range: the bar and the wrists are not in the picture, so chin-over-bar can't
      * be seen. The screen says so ("Counted by your range (bar not in view)") instead of claiming it.
      */
-    get rangeBased() { return kind === 'pullup' && gate && phase !== 'waiting' && (sig?.inferred ?? false); },
+    get rangeBased() { return kind === 'pullup' && gate && phase !== 'waiting' && ((sig?.inferred ?? false) || sig?.view === 'back'); },
+    /** The label to show while rangeBased: the back-view one when seen from behind. */
+    get rangeLabel(): string { return sig?.view === 'back' ? RANGE_BACK_LABEL : RANGE_LABEL; },
     /** What to do now, before attempts can start (null once ready). */
     get tip(): string | null {
       if (!gate && reasonNow) return reasonNow === 'arms' ? (kind === 'pullup' ? GATE_TIPS.armsPullup : GATE_TIPS.armsDip) : GATE_TIPS[reasonNow];
@@ -819,6 +881,19 @@ export function createCycleCounter(
      * tracking check stays on. Cleared when the session closes.
      */
     armNow() { if (!gate) manual = true; },
+    /**
+     * Optional phone tilt from the motion sensor (degrees up from level; null = none or no permission). Wins over the
+     * estimate from the body. Only shown and logged: never decides a rep.
+     */
+    setCameraPitch(deg: number | null) { sensorPitch = deg === null || !Number.isFinite(deg) ? null : Math.round(deg); },
+    /** Camera pitch (degrees up from level) and where it came from. */
+    get pitch(): { deg: number | null; src: 'sensor' | 'body' | null } {
+      if (sensorPitch !== null) return { deg: sensorPitch, src: 'sensor' };
+      const b = sig?.nums.pitch ?? null;
+      return { deg: b, src: b === null ? null : 'body' };
+    },
+    /** Phone low and tilted up (pitch at or over BACK.LOW_PITCH_DEG). null = can't tell. */
+    get lowCamera(): boolean | null { const d = this.pitch.deg; return d === null ? null : d >= SUPPORT.BACK.LOW_PITCH_DEG; },
     /** The web lighting check: backlit / too dark relaxes the arm-joint thresholds (never the walking checks). */
     setLight(l: LightFlags) { light = { backlit: !!l.backlit, dark: !!l.dark }; },
     /** The position gate (hanging / supported, held about a second). */
@@ -841,15 +916,19 @@ export function createCycleCounter(
         axis_deg: r1(n?.axis), disp_sw: r3(n?.disp), top_sw: n?.top ?? null,
         disp_of_top: n && n.disp !== null ? r3(n.disp / n.top) : null,
         arm: r3(n?.arm), nose_sw: r3(n?.nose), elbow_deg: r1(n?.elbow), unit: r3(n?.unit),
+        view: sig?.view ?? null, pitch_deg: this.pitch.deg, pitch_src: this.pitch.src, low_camera: this.lowCamera,
+        head_sw: r3(n?.head), width_change: r3(n?.widthChange), signals: signalsText(n?.used ?? null, kind),
+        range_based: this.rangeBased, label_swaps: chir.swaps,
       };
     },
     measureOf(_id: string) { return null; },
     reset() {
-      closeSession(false); lastFailT = null; lastSeenT = null; model.reset(); vis.reset(); scale.reset();
+      closeSession(false); lastFailT = null; lastSeenT = null; model.reset(); vis.reset(); scale.reset(); chir.reset();
       visWin = []; reasonWin = []; reasonNow = null; notArmedSince = null;
     },
 
-    push(frame: Frame): RepEvent | null {
+    push(input: Frame): RepEvent | null {
+      const frame = chir.push(input);
       const t = frame.t;
       let why: string | null = null;
       let event: string | null = null;
@@ -1022,7 +1101,7 @@ export function createCycleCounter(
         const hold = K.HOLD_FRAMES;
         if (inAttempt()) {
           if (sig.full) fullFrames++;
-          frames++; if (sig.inferred) wristless++;
+          frames++; if (sig.inferred || sig.view === 'back') wristless++;
           if (sig.swingX !== null) { swingMin = Math.min(swingMin, sig.swingX); swingMax = Math.max(swingMax, sig.swingX); }
           if (sig.nums.disp !== null) dispMax = Math.max(dispMax, sig.nums.disp);
           if (sig.nums.arm !== null) armMax = Math.max(armMax, sig.nums.arm);
@@ -1088,6 +1167,9 @@ export function createCycleCounter(
         L: r3(L), why,
         gateWhy: gate ? null : reasonNow, vis: r3(visNow), relaxed, light: light.backlit ? 'backlit' : light.dark ? 'dark' : null,
         drift: r3(driftNow), posture: sig.nums.posture ?? null, steadyMs: armSince === null || gate ? null : Math.round(t - armSince), manual,
+        pitch: sensorPitch ?? sig.nums.pitch ?? null, pitchSrc: sensorPitch !== null ? 'sensor' : sig.nums.pitch != null ? 'body' : null,
+        used: sig.nums.used ?? null, head: r3(sig.nums.head), widthChange: r3(sig.nums.widthChange),
+        swapped: chir.lastSwapped.length ? chir.lastSwapped.join(',') : null,
       });
       if (trace.length > K.TRACE_FRAMES) trace.shift();
       return rep;

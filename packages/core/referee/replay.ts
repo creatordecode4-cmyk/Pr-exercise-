@@ -30,6 +30,8 @@ export type SessionInfo = {
   decisions?: Decision[];
   counted?: number;
   attempts?: number;
+  /** Phone tilt from the motion sensor at save time (degrees up from level), null = none. Logged only, never judged. */
+  sensorPitch?: number | null;
 };
 
 export type LightEntry = { t: number; on: { backlit: boolean; dark: boolean } };

@@ -19,7 +19,8 @@ import { drawLabels, drawStick } from '../../lib/pose/stickDraw';
 import { cameraError } from '../../lib/pose/names';
 import { createAudio, type Audio } from '../../lib/referee/audio';
 import { createCountGate, gateParts, HOLD_REASON, setupTips } from '../../lib/referee/gate';
-import { AUTO_GUIDE_MS, cantCount, guideKind } from '../../lib/referee/placement';
+import { AUTO_GUIDE_MS, BACK_LOW_TIP, cantCount, guideKind } from '../../lib/referee/placement';
+import { cameraPitch, tiltWithoutAsking } from '../../lib/pose/tilt';
 import { calmBanners, pickMessage } from '../../lib/referee/message';
 import { VARIANTS, type PushupVariant } from '../../lib/referee/variant';
 import { createLandmarkRecorder, downloadText, landmarkFile, landmarkFileName, type LightLog } from '../../lib/pose/landmarkFile';
@@ -41,6 +42,9 @@ const OBJECTS_TIP_MS = 8000;
 const orientationApi = () => (typeof screen !== 'undefined' ? screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> } : undefined);
 const LEVEL_TEXT: Record<referee.FormLevel, string> = { good: 'Good form', warn: 'Check form', bad: 'Fix form' };
 const VIEW_TEXT: Record<referee.BodyView, string> = { front: 'Front view', side: 'Side view', back: 'Back view' };
+/** Seen from behind by a phone low and tilted up (pitch from the sensor, else the body). */
+const BACK_LOW_TEXT = 'Back view, low camera';
+const BACK_LOW_TIP_MS = 6000;
 /** Any-angle judging (3D world landmarks) for every exercise that supports it (push-ups and most variants). */
 // support: loose clothes and support cheats (packages/core/referee/support). Opt-in: the phone app keeps the old rules.
 const JUDGE: referee.JudgeOptions = referee.APP_JUDGE;
@@ -71,6 +75,12 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const audio = useRef<Audio | null>(null);
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
   const facingRef = useRef(facing);
+  // Optional phone tilt (motion sensor) as the camera pitch, pull-ups / dips only. Never asks for permission (iOS):
+  // without it the referee estimates the pitch from the body. Shown and logged only, it never decides a rep.
+  const sensorPitch = useRef<number | null>(null);
+  // "Back view, low camera" tip: shown once per set, for BACK_LOW_TIP_MS from when it is first seen.
+  const [backLowTip, setBackLowTip] = useState(false);
+  const backLowSeen = useRef(false);
   const [barSide, setBarSide] = useState<BarSide>(() => loadBarSide(localStorage));
   const [targetRaw, setTargetRaw] = useState('');
   const [target, setTarget] = useState<number | null>(null);
@@ -113,6 +123,16 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const [debug, setDebug] = useState(() => new URLSearchParams(location.search).has('debug'));
   const debugRef = useRef(debug);
   useEffect(() => { debugRef.current = debug; }, [debug]);
+  // Phone tilt for pull-ups / dips (optional, see sensorPitch). Portrait only; no permission prompt is ever shown.
+  const cycleRule = rule.id === 'pullup' || rule.id === 'dip';
+  useEffect(() => {
+    if (!cycleRule || !tiltWithoutAsking(window as unknown as Record<string, unknown>)) return;
+    const on = (e: DeviceOrientationEvent) => {
+      sensorPitch.current = cameraPitch(e.beta, screen.orientation?.angle ?? 0, facingRef.current);
+    };
+    window.addEventListener('deviceorientation', on);
+    return () => { window.removeEventListener('deviceorientation', on); sensorPitch.current = null; };
+  }, [cycleRule]);
   // ?debug=1: the last state changes of the pull-up / dip counter ("attempt starts", "judged: counted"), newest first.
   const [events, setEvents] = useState<string[]>([]);
   const [notCounted, setNotCounted] = useState<string[]>([]);
@@ -217,6 +237,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     const mine = ++attempt.current;
     setTarget(targetCheck?.ok ? targetCheck.value : null);
     setNote(null); setSummary(null); setLive(null); setHint(null); setSave(null); setConfirmEnd(false); setRepResult(null); setChecks(null); setCountdown(null); setReason(null); setView(null); setQuality(null); setTrackMsg(null); setShotNote(null); pending.current = null;
+    backLowSeen.current = false; setBackLowTip(false);
     shots.current = { left: 0, nextAt: 0, saved: 0, failed: 0 };
     landmarks.current.clear(); setLandmarkCount(0); cues.current = () => [];
     finishRef.current = cancel; // hidden tab / leaving the page before the set is live stops the camera, saves nothing
@@ -398,7 +419,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
           else if (mode === 'countdown' && !g.ready) { mode = 'setup'; session = null; } // arms lost during 3-2-1: wait again
           if (mode === 'countdown') session?.push(frame);
           const vw = viewOf ? viewOf(referee.poseView(frame)) : null;
-          draw(referee.drawableFrame(frame, aspect()), now, g.ready ? 'good' : 'warn', [], tracked.conf);
+          draw(referee.drawableFrame(frame, aspect(), false, vw === 'back'), now, g.ready ? 'good' : 'warn', [], tracked.conf);
           let left: number | null = null;
           if (mode === 'countdown') {
             left = countdownLeft(cdStart, now);
@@ -421,9 +442,11 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
           }
         } else {
           const s = session!;
+          s.setCameraPitch(sensorPitch.current);
           const state = s.push(frame);
           if (state.armed) body.arm(); // counting armed: lock onto the person now in view
-          draw(referee.drawableFrame(frame, aspect(), state.mode !== 'normal'), now, state.level, state.mode === 'normal' ? state.badParts : [], tracked.conf);
+          // Seen from behind: no face is drawn (a detector still guesses a nose on the back of the head).
+          draw(referee.drawableFrame(frame, aspect(), state.mode !== 'normal', state.view === 'back'), now, state.level, state.mode === 'normal' ? state.badParts : [], tracked.conf);
           // Progress bar: two style writes per frame, no React render, no canvas work.
           // The bar follows the counter's own angle (a squat from the front is not the 2D side angle).
           const counted = state.mode === 'normal' && rule.kind === 'reps' ? state.debug[rule.primary.name] : null;
@@ -459,6 +482,10 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
             }
             setHint(state.banner);
             setView(state.view);
+            if (!backLowSeen.current && state.view === 'back' && state.debug.low_camera === true) {
+              backLowSeen.current = true; setBackLowTip(true);
+              setTimeout(() => setBackLowTip(false), BACK_LOW_TIP_MS);
+            }
           }
         }
         if (now - lastQ > 200) { // the quality dots and message: 5 times a second is plenty
@@ -554,6 +581,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
       const session = s ? {
         options: JUDGE, version: referee.REFEREE_VERSION, commit: BUILD_COMMIT, warmFrom: log.warmFrom, liveFrom: log.liveFrom, events: log.events,
         decisions: s.decisions, counted: done!.filter((d) => d.kind !== 'not_counted').length, attempts: done!.length,
+        sensorPitch: sensorPitch.current,
       } : null;
       downloadText(landmarkFile(rec.frames(), { exercise: rule.id, aspect, savedAt: when, cues: cues.current(), trace: traceOf.current(), light: lightLog.current, session }, rec.dropped), landmarkFileName(rule.id, when));
       setShotNote(`Saved ${rec.size} frames of landmarks to this phone’s downloads`);
@@ -561,11 +589,12 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     setTimeout(() => setShotNote(null), 4000);
   };
   const closeMode = stage === 'live' && live?.mode === 'close';
+  const lowCam = stage === 'live' && live?.debug.low_camera === true;
   const upperMode = stage === 'live' && live?.mode === 'upper';
   // The ONE message over the video while counting: most important first (lib/referee/message.ts).
   const picked = pickMessage({
     note, rep: repResult, banner: (stage === 'live' ? personMsg : null) ?? hint, track: closeMode || upperMode ? null : trackMsg,
-    tip: shotNote ?? (objectsTip ? referee.OBJECTS_TIP : null) ?? live?.tip ?? null,
+    tip: shotNote ?? (objectsTip ? referee.OBJECTS_TIP : null) ?? (backLowTip ? BACK_LOW_TIP : null) ?? live?.tip ?? null,
     idle: live?.phase === 'waiting' ? (hold ? 'Get into position' : guide.posture === 'standing' ? 'Stand tall, your whole body in view' : 'Get in the start position, arms straight') : 'Good form',
     calm: calmBanners(referee),
   });
@@ -613,9 +642,9 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
                 )}
                 {closeMode ? <span className="cam-view close" aria-label="Close mode: counting from your face and shoulders">Close mode</span>
                   : upperMode ? <span className="cam-view close" aria-label="Upper-body view: counting from your head and shoulders, depth is estimated">Upper-body view</span>
-                  : view && <span className="cam-view" aria-label={`Judging from the ${view}`}>{VIEW_TEXT[view]}</span>}
+                  : view && <span className="cam-view" aria-label={`Judging from the ${view}${lowCam ? ', phone low' : ''}`}>{view === 'back' && lowCam ? BACK_LOW_TEXT : VIEW_TEXT[view]}</span>}
                 {/* Pull-ups with the bar and wrists off the picture: counted by the body's own range, not chin-over-bar. */}
-                {stage === 'live' && live?.rangeBased && <span className="cam-view range" role="note">{referee.RANGE_LABEL}</span>}
+                {stage === 'live' && live?.rangeBased && <span className="cam-view range" role="note">{live.rangeLabel ?? referee.RANGE_LABEL}</span>}
               </div>
               <div className="cam-count" aria-live="polite" aria-atomic="true" onClick={(e) => { if (e.detail === 3) setDebug((d) => !d); }}>
                 {countdown !== null && stage === 'setup' ? (

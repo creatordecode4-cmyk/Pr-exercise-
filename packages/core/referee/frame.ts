@@ -61,8 +61,8 @@ export const REFEREE_JOINTS: readonly Joint[] = ['nose', 'left_shoulder', 'right
  * (MediaPipe camelCase names). x is multiplied by width/height so 1 unit is the same length on both axes.
  * Non-finite values (the detector had no answer) are dropped.
  */
-/** Face points read only when asked (web close mode): fromFlat(..., FACE_JOINTS). */
-export const FACE_JOINTS: readonly Joint[] = ['left_eye', 'right_eye'];
+/** Face points read only when asked (web: close mode reads the eyes, the back view the ears): fromFlat(..., FACE_JOINTS). */
+export const FACE_JOINTS: readonly Joint[] = ['left_eye', 'right_eye', 'left_ear', 'right_ear'];
 
 export function fromFlat(flat: ArrayLike<number>, names: readonly string[], aspect: number, t: number, extra: readonly Joint[] = []): Frame {
   const j: Frame['j'] = {};

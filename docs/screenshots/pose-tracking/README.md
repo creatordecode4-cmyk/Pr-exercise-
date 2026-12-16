@@ -1221,3 +1221,98 @@ re-detection timing, a real-person bone-length regression, and the facing banner
 - 2-pose cost on real phones unknown (see table).
 - Re-making the VIDEO model takes a moment; during it the old one keeps running (the lock guards counting).
 - The "I lost you" message only shows after counting is armed (before that there is no lock).
+
+---
+
+# Pull-ups with the phone BEHIND you, low (floor, tilted up)
+
+The user puts the phone on the floor behind them, pointing up at their back. From there the detector sees no face,
+often labels the body as if it faced the camera (left and right swapped, sometimes flipping for a frame), the
+wrists are at or above the top edge, and the hips may be hidden. Everything below is **SYNTHETIC**: stick bodies through
+a pinhole camera (`packages/core/referee/tests/cycle-cam.ts`, `back-low.ts`). No real back-view video was available.
+
+## What changed
+
+- **Label lock** (`support/chirality.ts`, `SUPPORT.CHIRALITY`): each left/right pair is matched to where its two joints
+  were last seen; when the swapped match is clearly nearer (under half the cost), the labels and world points are
+  swapped back. Pairs whose joints sit on top of each other (side-on) are never swapped. Used by the pull-up / dip
+  counter (all pairs) and by the body tracker before smoothing and drawing (upper body only: legs really cross when
+  side-on, walking or lunging).
+- **Back view = counted by range**: seen from behind the chin and bar cannot be judged, so every attempt is judged by
+  the person's own range (rest baseline, R_ref, peak-relative commit, as for the wristless floor view). The chin reason
+  is never given in the back view. Label: **"Counted by your range (back view, bar position estimated)"**. XP rules
+  unchanged; `MIN_REP_MS` unchanged (800).
+- **Arms must agree** (`SUPPORT.TRACK.ARM_AGREE`, range-based pull-ups only): when the elbows are seen, the arm signal
+  must reach 30% of the attempt's shoulder travel. A phone that is moved shifts the whole body in the picture but the
+  arms do not bend (measured: real full and half pulls 0.6+, phone moved 0.13). This removed the one phantom.
+- **Signals** (all symmetric, none depends on a side's name): (a) shoulder midpoint along the axis, weight 1;
+  (c) elbows against the shoulder line, weight 1 (progress = the smaller of a and c); (b) head = nose, else the **ear
+  midpoint** when there is no face, used when the elbows are hidden; (d) shoulder-width change, **logged only, weight 0**
+  (its sign depends on where the phone is).
+- **View and pitch**: back = shoulders wide and no nose / eyes. Pitch = the hanging upper arm's 3D lean out of the
+  picture plane (roll-invariant), or the phone's motion sensor when it gives one (portrait only, never asks iOS for
+  permission). Low camera = pitch 15° or more (`SUPPORT.BACK.LOW_PITCH_DEG`). Shown as **"Back view, low camera"**;
+  pitch is shown and logged, it never decides a rep. Measured on the synthetic cameras: 30°→31-33, 18°→19-21,
+  38°→39-41, 40°→41-43; a phone held sideways no longer reads 90°.
+- **READY**: unchanged rules (shoulders + elbows seen, still, arms up; no nose, hips or wrists needed) and the same
+  "why not ready" reasons and "I'm hanging, start counting" button. Deviation from the request ("shoulders and (elbows
+  or ears)"): the start still needs the elbows; ears alone never set a start, even with the button (a head and shoulders
+  walking past look the same). The placement tip then says to show the elbows. Once started, the head (ears) keeps
+  counting when the elbows leave the picture.
+- **Guide**: pull-ups get a third animated picture, **"Behind you, low"** (the same figure through a low phone tilted
+  up 30°), and a plan from above with the phone behind you. Text: phone on the floor 1.5-2 m behind you, tilted up so the
+  hands on the bar, head and shoulders are in view; light in front of the camera or from above, not a window behind you;
+  whole upper body in frame. A one-time tip shows when back + low is seen.
+- **Stick figure**: seen from behind, the nose / eyes / ears are not drawn (no face on a back); hips are drawn only when
+  genuinely seen (unchanged).
+- **Debug / Save landmarks**: `view`, `pitch_deg`, `pitch_src` (sensor / body), `low_camera`, `head_sw`, `width_change`,
+  `signals` (which signals and weights), `range_based`, `label_swaps`; trace rows add `pitch`, `pitchSrc`, `used`,
+  `head`, `widthChange`, `swapped`; per-rep cues add `pitch` and `signals`; the file's session adds `sensorPitch`. Why
+  a motion was not counted stays in the decision log (e.g. "arms did not bend (0.13 of the travel): picture moved").
+
+## Before -> after (synthetic, `node --experimental-strip-types packages/core/referee/tests/back-low.ts`)
+
+3 back cameras (guide 1.8 m 30°, wrists cut 1.6 m 18°, steep 2.0 m 38°) x 6 variants (clean, ALL labels swapped, labels
+flicker 20% of frames, arm labels flicker, noisy, backlit) x 3 seeds. Wrists cut off or near the top, nose never seen.
+The 4th camera (landscape) is left out of the totals: before, its generator setting cut the elbows off (fixed in the
+generator); now it counts like the others.
+
+| Case | Before: counted / missed / phantom | After: counted / missed / phantom |
+| --- | --- | --- |
+| 4 clean reps | 156 / 60 / 0 | 215 / 1 / 0 |
+| 3 shallow back-to-back | 45 / 117 / 0 | 161 / 1 / 0 |
+| walking about first, then 4 | 148 / 68 / 0 | 213 / 3 / 0 |
+| walking in front (no reps) | 0 / 0 / 0 | 0 / 0 / 0 |
+| someone walks between (no reps) | 0 / 0 / 0 | 0 / 0 / 0 |
+| phone adjusted while hanging (no reps) | 0 / 0 / **1** | 0 / 0 / **0** |
+| getting on and off (no reps) | 0 / 0 / 0 | 0 / 0 / 0 |
+| tracking lost 0.2 s after rep 2 | 156 / 60 / 0 | 215 / 1 / 0 |
+| tracking lost 1 s after rep 2 | 156 / 60 / 0 | 213 / 3 / 0 |
+
+Causes found before the fix: (1) label flips made joints "jump" the shoulder width, so the body-scale glitch check and
+the per-hand check reset the counter (flicker: 0 of 12); (2) with the wrists in view a back view was judged on "chin
+over the bar", which it cannot see, so shallow reps failed; (3) a moved phone looked like shoulder travel.
+
+Every remaining miss is in the flicker or backlit variants (the dimmed-arm runs miss at most 2 of 3 shallow reps in one
+seed). `tests/pullup-back-low.test.ts` asserts: exact for clean / swapped / noisy, at most 1 miss for flicker, 2 for
+backlit, 0 phantom and no attempt at all for the no-rep cases, never the chin reason, the back-view label, pitch within
+5°, the sensor overriding the body estimate, the label lock, no face drawn from behind. Front / side / floor tests
+unchanged and green; one old expectation changed on purpose: the chest-height back camera's 3/4 pull is now counted
+by range (it used to say "chin over the bar", which a back view cannot see).
+
+## Screens (`back-low/`, Chromium, 390 px)
+
+- `guide-behind-you-low.jpg`: the new picture and text. `guide-dialog-390.jpg`: the "How to place the phone" dialog
+  with all three pictures. `dips-guide-unchanged-390.jpg`: dips keep two pictures.
+- `live-debug-390.jpg`: the fake camera (a face clip, NOT a back) with `?debug=1`: no page errors, Save landmarks has
+  the new fields.
+
+## Not tested / risks
+
+- No real back-view video: the label lock, the ear signal and the pitch estimate are checked on synthetic bodies only.
+  A real detector may flip labels in ways the generator does not imitate (e.g. a mirrored world z).
+- The "Back view, low camera" label, the one-time tip and the no-face stick figure were not seen in a browser (the fake
+  camera has no back-view clip); they are unit-tested in core and type-checked in the web app.
+- The motion sensor is used only in portrait and only where no permission prompt is needed (not iOS Safari).
+- Phone too close (1.2 m): a shoulder leaves the picture at the top of the pull and reps are missed (never invented);
+  the guide says 1.5-2 m. A single-shoulder midpoint estimate was not built.

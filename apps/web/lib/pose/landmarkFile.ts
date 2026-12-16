@@ -46,6 +46,8 @@ export type LandmarkMeta = {
   session?: {
     options: referee.JudgeOptions; version: string; commit: string; warmFrom: number | null; liveFrom: number | null;
     events: readonly referee.ReplayEvent[]; decisions?: readonly referee.Decision[]; counted?: number; attempts?: number;
+    /** Phone tilt from the motion sensor, degrees up from level (null = none). Logged only. */
+    sensorPitch?: number | null;
   } | null;
 };
 
@@ -87,6 +89,7 @@ function sessionInfo(meta: LandmarkMeta, t0: number): referee.SessionInfo {
     warmFrom: rel(s.warmFrom), liveFrom: rel(s.liveFrom), events: s.events.map((e) => ({ ...e, t: Math.round(e.t - t0) })),
     ...(s.decisions ? { decisions: [...s.decisions] } : {}),
     ...(s.counted !== undefined ? { counted: s.counted, attempts: s.attempts } : {}),
+    ...(s.sensorPitch !== undefined ? { sensorPitch: s.sensorPitch } : {}),
   };
 }
 

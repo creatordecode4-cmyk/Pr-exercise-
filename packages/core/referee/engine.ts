@@ -131,6 +131,8 @@ export type RepCounter = {
   readonly gate: boolean | null;
   /** Cycle counter only: pull-ups counted by the body's range (bar and wrists not seen). false otherwise. */
   readonly rangeBased: boolean;
+  /** Words for the range label (cycle counters). */
+  readonly rangeLabel?: string;
   /** Cycle counter only: why the gate is not armed yet (GateReason). null = armed / nothing seen / no such counter. */
   readonly gateReason: GateReason | null;
   /** Cycle counter only: offer the manual arm button ("I'm hanging, start counting"). */
@@ -139,6 +141,8 @@ export type RepCounter = {
   armNow(): void;
   /** Cycle counter only: lighting from the web check (backlit / too dark). */
   setLight(l: LightFlags): void;
+  /** Cycle counter only: phone tilt from the motion sensor, degrees up from level (null = none). Shown and logged only. */
+  setCameraPitch?(deg: number | null): void;
   /** Cycle counter only: per-frame trace of the signals and the state (debug view, landmarks file). */
   readonly trace: TraceRow[] | null;
   /** Cycle counter only: per-rep cues for the landmarks file. */
