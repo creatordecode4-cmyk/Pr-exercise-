@@ -191,6 +191,12 @@ export type Shot = {
   worldJitter?: number;
   /** No world landmarks (2D only). */
   no3d?: boolean;
+  /**
+   * Backlit / dark scene (a silhouette): every joint in the picture gets a visibility between lo and hi (random per
+   * frame, so it flickers across the 0.4 / 0.6 thresholds), and with probability `flicker` a frame is garbage: the
+   * arms are thrown about by about `throwBy` picture heights (the figure jumping between arms, a trapezoid, a line).
+   */
+  dim?: { lo: number; hi: number; flicker?: number; throwBy?: number };
 };
 
 /** Projects a body through the camera. Cut-off and hidden points get a low visibility, like the detector. */
@@ -211,6 +217,7 @@ export function shoot(t: number, b: Body, shot: Shot, n: () => number, camShift:
   const j: Frame['j'] = {}, w: Partial<Record<Joint, Vec>> = {};
   // Which side of the body faces the camera (for far-side and face visibility).
   const toCam = norm(sub(pos, hipMid));
+  const garbage = !!shot.dim?.flicker && Math.abs(n()) < shot.dim.flicker * 1.25; // P(|N| < 1.25 f) ~ f for small f
   for (const [name, p] of Object.entries(b) as [Joint, P3][]) {
     const d = sub(p, pos), zc = dot(d, fwd);
     const xn = dot(d, right) / Math.max(zc, 0.05), yn = dot(d, up) / Math.max(zc, 0.05);
@@ -222,7 +229,13 @@ export function shoot(t: number, b: Body, shot: Shot, n: () => number, camShift:
     // Side view: the far side is partly hidden behind the body.
     const across = name.startsWith('left_') ? 1 : name.startsWith('right_') ? -1 : 0;
     if (across && Math.abs(toCam[0]) > 0.7 && Math.sign(toCam[0]) !== across) vis = Math.min(vis, 0.6);
-    j[name] = [x + jit * n(), y + jit * n(), 0, vis];
+    let [px, py] = [x + jit * n(), y + jit * n()];
+    if (shot.dim && inside) {
+      const u = Math.min(1, Math.max(0, 0.5 + 0.3 * n()));
+      vis = Math.min(vis, shot.dim.lo + (shot.dim.hi - shot.dim.lo) * u);
+      if (garbage && /elbow|wrist/.test(name)) { px += (shot.dim.throwBy ?? 0.08) * n(); py += (shot.dim.throwBy ?? 0.08) * n(); }
+    }
+    j[name] = [px, py, 0, vis];
     const rel = sub(p, hipMid);
     w[name] = [dot(rel, right) + wj * n(), -dot(rel, up) + wj * n(), dot(rel, fwd) + wj * n()];
   }

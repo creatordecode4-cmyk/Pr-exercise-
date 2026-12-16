@@ -101,3 +101,19 @@ test('track: facing the camera, nothing is copied across', () => {
   marks[12] = { ...marks[12], x: marks[11].x + 0.15 }; // shoulders far apart: front view
   assert.equal(fillHiddenSide(marks, ASPECT).size, 0);
 });
+
+test('low light: a silhouette (every joint at confidence 0.35) is still a body, not "nobody"', () => {
+  const dim = body().map((m) => ({ ...m, visibility: 0.35 }));
+  const normal = createLandmarkFilter(() => ASPECT);
+  assert.equal(normal.push(dim, 0).marks, null, 'normal mode: nobody');
+  const lit = createLandmarkFilter(() => ASPECT, { light: () => true });
+  assert.ok(lit.push(dim, 0).marks, 'lighting says backlit: a body');
+  // By itself: the key joints' confidence stays low for a while.
+  const auto = createLandmarkFilter(() => ASPECT);
+  let out = null;
+  for (let t = 0; t < 2000; t += 33) out = auto.push(dim, t).marks;
+  assert.ok(out && auto.low, 'auto low mode after a moment');
+  // Nobody really there (confidence ~0.1): still nobody.
+  const none = createLandmarkFilter(() => ASPECT, { light: () => true });
+  assert.equal(none.push(body().map((m) => ({ ...m, visibility: 0.1 })), 0).marks, null);
+});

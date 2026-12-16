@@ -58,6 +58,31 @@ export const DIP_READY_TIP = 'Get ready: hold still at the top for a moment';
 export const PLACE_TIP = 'Move the phone back or up so your shoulders and elbows are in view';
 export const DIP_FRONT_TIP = 'Depth is estimated from the front. For the most exact depth put the phone at your side.';
 
+/**
+ * Why counting has not started (the gate is not armed), one at a time, most important first (the tip shown is the most
+ * frequent over TRACK.REASON_MS, so it does not flicker):
+ *   light  - the lighting check says backlit or too dark (web, support/light.ts)
+ *   parts  - shoulders / elbows not seen well enough to tell the posture
+ *   place  - the body is too small or too big in the picture
+ *   moving - the body drifts (someone walking about) or the hands / picture moved
+ *   arms   - seen, still, but not in the start posture (arms not up on the bar / not supported on the bars)
+ *   steady - all fine: hold still a moment (ARM_MS)
+ */
+export type GateReason = 'light' | 'parts' | 'place' | 'moving' | 'arms' | 'steady';
+export const GATE_TIPS = {
+  light: 'Too dark or backlit: move away from the window or turn a light on',
+  parts: 'I can\u2019t see your shoulders and elbows well',
+  place: PLACE_TIP,
+  moving: 'Person is moving around',
+  armsPullup: 'Arms need to be up on the bar',
+  armsDip: 'Arms need to be straight down on the bars',
+  steady: 'Hold still for a moment',
+} as const;
+/** The manual arm button. */
+export const MANUAL_ARM_LABEL = 'I\u2019m hanging, start counting';
+/** Lighting the counter is told about (web lighting check). */
+export type LightFlags = { backlit: boolean; dark: boolean };
+
 export type CycleKind = 'pullup' | 'dip';
 
 /** One per counted or judged rep, for the "Save landmarks" file. Logged for tuning, never judged again. */
@@ -128,6 +153,8 @@ export type CycleSignals = {
     base: [number, number] | null;
     /** 2D shoulder width / unit (about 1 facing the phone, about 0 side-on). */
     width: number | null;
+    /** The start-posture check this frame (pull-up: elbows up above the shoulders; dip: down). null = can't tell. */
+    posture?: boolean | null;
   };
 };
 
@@ -185,10 +212,11 @@ function handMotion(n: number) {
   let pts: V2[] = [];
   let anchor: V2 | null = null;
   return {
-    push(v: V2 | null, limit: number | null): boolean {
+    /** `wide`: a flickering (backlit) picture: the median over 3n frames, so thrown points do not move it. */
+    push(v: V2 | null, limit: number | null, wide = false): boolean {
       if (v === null || limit === null) return false;
       pts.push(v);
-      if (pts.length > n) pts.shift();
+      while (pts.length > (wide ? 3 * n : n)) pts.shift();
       const m = median2(pts);
       if (anchor === null) { anchor = m; return false; }
       if (len2(sub2(m, anchor)) > limit) { anchor = m; return true; }
@@ -201,12 +229,16 @@ function handMotion(n: number) {
   };
 }
 
-/** Front or side, from 2D shoulder width against the unit, with a few frames' hysteresis. */
+/**
+ * Front, back or side, from 2D shoulder width against the unit (wide = front or back) and whether the face is seen
+ * (nose or an eye: no face with both shoulders wide = the back), with a few frames' hysteresis. Only a label: the
+ * counting signal (shoulder travel along the body's up axis) is the same for every view.
+ */
 function viewTracker(frontWidth: number) {
   let view: BodyView | null = null, cand: BodyView | null = null, n = 0;
-  return (width: number | null): BodyView | null => {
+  return (width: number | null, face = true): BodyView | null => {
     if (width === null) { if (view === null) view = 'side'; return view; } // far shoulder hidden: side-on
-    const v: BodyView = width > frontWidth ? 'front' : 'side';
+    const v: BodyView = width > frontWidth ? (face ? 'front' : 'back') : 'side';
     if (view === null) { view = v; return view; }
     if (v === view) { n = 0; return view; }
     if (v === cand) n++; else { cand = v; n = 1; }
@@ -231,7 +263,8 @@ function switchFader() {
  * Turns frames into signals. `idle` (from the counter): no attempt is running, so the baseline and the axis may be
  * updated.
  */
-export type CycleModel = { kind: CycleKind; push(p: PoseView, t: number, idle?: boolean): CycleSignals; reset(): void };
+/** `assume`: the user said they are in the start posture (manual arm). `relaxed`: backlit / low visibility. */
+export type CycleModel = { kind: CycleKind; push(p: PoseView, t: number, idle?: boolean, assume?: boolean, relaxed?: boolean): CycleSignals; reset(): void };
 
 /** pair: both elbows seen (their mean is symmetric, so it points along the body's up). */
 type Sample = { t: number; S: V2; e: V2; n: V2 | null; h: V2 | null; ratio: number | null; e3: Vec | null; pair: boolean; p: number | null; d: number | null };
@@ -256,6 +289,7 @@ export function createMotionModel(kind: CycleKind): CycleModel {
   let lastUnit: number | null = null;
   // The progress of the previous frame (null when there was none): kept with each calibration sample.
   let lastProg: number | null = null, lastDisp: number | null = null;
+  let poseMiss = 0;
   const sDisp = smoother(C().MEDIAN, C().EMA), sArm = smoother(C().MEDIAN, C().EMA), sNose = smoother(C().MEDIAN, C().EMA);
   // Each hand on its own: one wrist dropping in and out of view must not look like the hands moving.
   const hands = [handMotion(C().STILL_FRAMES), handMotion(C().STILL_FRAMES)];
@@ -308,7 +342,7 @@ export function createMotionModel(kind: CycleKind): CycleModel {
     sDisp.reset(); sArm.reset(); sNose.reset(); fade = switchFader();
   };
 
-  const step = (p: PoseView, t: number, idle: boolean): CycleSignals => {
+  const step = (p: PoseView, t: number, idle: boolean, assume: boolean, relaxed: boolean): CycleSignals => {
     const c = C();
     // Points the camera really sees, not guessed at the picture edge (a cut-off wrist is often placed there).
     const ok = (j: Joint): V2 | null => {
@@ -359,9 +393,9 @@ export function createMotionModel(kind: CycleKind): CycleModel {
     const u0 = base?.unit ?? (e ? len2(e) / c.UA_PER_SW : null);
     const out: CycleSignals = {
       progress: null, full: false, lockout: null, inPosition: null, handsMoved: false,
-      view: view(width2 !== null && u0 ? width2 / u0 : null), source: null, inferred: wr.length === 0, swingX: null,
+      view: view(width2 !== null && u0 ? width2 / u0 : null, !!(ok('nose') ?? ok('left_eye') ?? ok('right_eye'))), source: null, inferred: wr.length === 0, swingX: null,
       partsSeen: S !== null && (e !== null || (base !== null && n !== null)),
-      nums: { disp: null, top: c.TOP, arm: null, nose: null, elbow, unit: base?.unit ?? null, axis: axis ? deg2(axis) : null, base: base ? [base.S[0], base.S[1]] : null, width: width2 !== null && u0 ? width2 / u0 : null },
+      nums: { disp: null, top: c.TOP, arm: null, nose: null, elbow, unit: base?.unit ?? null, axis: axis ? deg2(axis) : null, base: base ? [base.S[0], base.S[1]] : null, width: width2 !== null && u0 ? width2 / u0 : null, posture: null },
     };
     if (!S) return out;
 
@@ -378,7 +412,7 @@ export function createMotionModel(kind: CycleKind): CycleModel {
     if (uj && t - old.t >= c.JOLT_WINDOW_MS / 2 && t - old.t <= 2 * c.JOLT_WINDOW_MS) {
       jolt = len2(sub2(m, old.S)) / uj / ((t - old.t) / 1000) > c.JOLT_SPEED;
     }
-    const moved = hands.map((hm, i) => hm.push(wrs[i], u0 ? c.HAND_SNAP * u0 : null)).some(Boolean);
+    const moved = hands.map((hm, i) => hm.push(wrs[i], u0 ? c.HAND_SNAP * u0 : null, relaxed)).some(Boolean);
     if (jolt || moved) {
       out.handsMoved = true;
       forget(); medHist = [{ S: m, t }]; meds = [m];
@@ -389,10 +423,17 @@ export function createMotionModel(kind: CycleKind): CycleModel {
     // Hips are trusted only where a hip can be: below the shoulders by a torso-like distance (a close phone often
     // places invented hips on the belly).
     if (h && base && dot2(h, base.up) > -0.8 * base.unit) h = null;
-    const pose = e ? posture(e, n, h) : null;
+    const seenPose = e ? posture(e, n, h) : null;
+    out.nums.posture = seenPose;
+    // "I'm hanging, start counting" (manual arm): the user says they are in the start posture; a silhouette's arms may
+    // not show it. Only the posture is assumed: the stillness the baseline needs is still checked below.
+    const pose = e ? (assume ? true : seenPose) : null;
 
+    // A few posture misses in a row (a flickering silhouette) do not restart the baseline wait: the frame is skipped.
+    poseMiss = e && pose === false ? poseMiss + 1 : 0;
+    const skip = poseMiss > 0 && poseMiss <= SUPPORT.TRACK.POSE_MISS_FRAMES;
     // Baseline: the start posture held still for CAL_MS (set again whenever no attempt runs and it is held again).
-    if ((idle || !base) && e && pose === true) {
+    if (skip) { /* keep the window as it is */ } else if ((idle || !base) && e && pose === true) {
       const sample: Sample = { t, S, e, n, h, ratio, e3, pair: evs.length === 2, p: lastProg, d: lastDisp };
       win.push(sample);
       // Still: nearly every frame near the window's median (one tracking glitch does not restart the wait); else the
@@ -491,8 +532,8 @@ export function createMotionModel(kind: CycleKind): CycleModel {
   return {
     kind,
     reset() { forget(); hands.forEach((h) => h.reset()); view = viewTracker(C().FRONT_WIDTH); },
-    push(p, t, idle = true) {
-      const out = step(p, t, idle);
+    push(p, t, idle = true, assume = false, relaxed = false) {
+      const out = step(p, t, idle, assume, relaxed);
       lastProg = out.progress;
       lastDisp = out.nums.disp === null || out.progress === null ? null : out.nums.disp / out.nums.top;
       return out;
@@ -549,6 +590,13 @@ export type TraceRow = {
   view: BodyView | null; event: string | null;
   sess: SessionState; rest: number | null; e: number | null; peak: number | null; rref: number | null;
   countAt: number | null; commitAt: number | null; L: number | null; why: string | null;
+  /**
+   * Arming (while the gate is closed): the reason shown, the median raw visibility of the shoulders and elbows, whether
+   * the relaxed (backlit / low visibility) thresholds are on, the lighting flag, the drift (L), the posture check, how
+   * long the start posture has been held (ms), and whether the user pressed the manual arm.
+   */
+  gateWhy?: GateReason | null; vis?: number | null; relaxed?: boolean; light?: 'backlit' | 'dark' | null;
+  drift?: number | null; posture?: boolean | null; steadyMs?: number | null; manual?: boolean;
 };
 
 const r3 = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 1000) / 1000);
@@ -609,6 +657,15 @@ export function createCycleCounter(
   const makeEuro = () => oneEuro({ minCutoff: TR.EURO_MIN_CUTOFF, beta: TR.EURO_BETA / PER_L, resetMs: TR.FREEZE_MS });
   let euro = makeEuro();
   let paused = false, armSince: number | null = null, lastSeenT: number | null = null;
+  // Backlit / low-visibility relaxing, the reason shown while not armed, the manual arm.
+  let light: LightFlags = { backlit: false, dark: false };
+  let lightSince: number | null = null; // when the light turned bad (the tip is shown for LIGHT.TIP_MS from then)
+  let visWin: { t: number; v: number }[] = [];
+  let visNow: number | null = null, relaxed = false, driftNow: number | null = null;
+  let reasonWin: { t: number; r: GateReason }[] = [];
+  let reasonNow: GateReason | null = null;
+  let manual = false, notArmedSince: number | null = null, lastT = 0;
+  let postureWin: { t: number; p: boolean }[] = [];
   let eNow: number | null = null, restNow: number | null = null, L: number | null = null;
   let rref = TR.RANGE_PRIOR * PER_L;
   // Identity checks within COUNTING: the axis at READY, the shoulders at the attempt's start (along / sideways travel),
@@ -652,6 +709,9 @@ export function createCycleCounter(
   /** Back to IDLE (or PAUSED): the open cycle, the baseline, the filter and the rest level are all forgotten. */
   const closeSession = (pause: boolean) => {
     dropAttempt(); sizeAt = [null, null]; gate = false; lostSince = null; armSince = null; readySince = null;
+    // A manual arm is for this hang only: anything that closes the session (other than a short tracking pause) needs a
+    // new press, so a later walk-in or getting off and on again is never armed by an old press.
+    if (!pause) manual = false;
     paused = pause; euro = makeEuro(); rest.reset(); drift.reset();
   };
 
@@ -735,11 +795,25 @@ export function createCycleCounter(
     get rangeBased() { return kind === 'pullup' && gate && phase !== 'waiting' && (sig?.inferred ?? false); },
     /** What to do now, before attempts can start (null once ready). */
     get tip(): string | null {
+      if (!gate && reasonNow) return reasonNow === 'arms' ? (kind === 'pullup' ? GATE_TIPS.armsPullup : GATE_TIPS.armsDip) : GATE_TIPS[reasonNow];
       if (!gate && sig && !sig.partsSeen) return PLACE_TIP;
       if (!gate) return kind === 'pullup' ? HANG_TIP : DIP_SUPPORT_TIP;
       if (phase === 'waiting') return kind === 'pullup' ? PULLUP_READY_TIP : DIP_READY_TIP;
       return null;
     },
+    /** Why the gate is not armed (null when armed or nothing seen yet). */
+    get gateReason(): GateReason | null { return gate ? null : reasonNow; },
+    /** Offer "I'm hanging, start counting": not armed for MANUAL_AFTER_MS with the body seen, not pressed yet. */
+    get manualOffered(): boolean { return !gate && !manual && notArmedSince !== null && lastT - notArmedSince >= TR.MANUAL_AFTER_MS; },
+    get manual(): boolean { return manual; },
+    /**
+     * The user says they are hanging (supported). Waives the start-posture and steady-time checks only: the gate still
+     * opens only on a frame with a shoulder seen, the body scale in range and no drift (walking), and every identity /
+     * tracking check stays on. Cleared when the session closes.
+     */
+    armNow() { if (!gate) manual = true; },
+    /** The web lighting check: backlit / too dark relaxes the arm-joint thresholds (never the walking checks). */
+    setLight(l: LightFlags) { light = { backlit: !!l.backlit, dark: !!l.dark }; },
     /** The position gate (hanging / supported, held about a second). */
     get gate(): boolean | null { return sig?.inPosition === null && !gate ? null : gate; },
     get trace(): TraceRow[] { return trace.map((r) => ({ ...r })); },
@@ -753,6 +827,9 @@ export function createCycleCounter(
         rest: r3(restNow), e: r3(eNow), cycle_peak: Number.isFinite(peak) ? r3(peak) : null, r_ref: r3(rref),
         count_at: kind === 'pullup' ? r3(countAt()) : null, commit_at: Number.isFinite(peak) && !strict ? r3(TR.RETURN_FRAC * peak) : null,
         return_mode: strict ? 'strict' : 'generous', torso_L: r3(L), why: last?.why ?? null,
+        gate_reason: gate ? null : reasonNow, arm_vis: r3(visNow), relaxed, gate_light: light.backlit ? 'backlit' : light.dark ? 'dark' : 'ok',
+        drift_L: r3(driftNow), overhead: sig?.nums.posture ?? null, steady_ms: armSince === null || gate ? null : Math.round(lastT - armSince),
+        manual,
         baseline: n?.base ? `${r3(n.base[0])}, ${r3(n.base[1])}` : null,
         axis_deg: r1(n?.axis), disp_sw: r3(n?.disp), top_sw: n?.top ?? null,
         disp_of_top: n && n.disp !== null ? r3(n.disp / n.top) : null,
@@ -762,14 +839,23 @@ export function createCycleCounter(
     measureOf(_id: string) { return null; },
     reset() {
       closeSession(false); lastFailT = null; lastSeenT = null; model.reset(); vis.reset(); scale.reset();
+      visWin = []; reasonWin = []; reasonNow = null; notArmedSince = null;
     },
 
     push(frame: Frame): RepEvent | null {
       const t = frame.t;
       let why: string | null = null;
       let event: string | null = null;
+      lastT = t;
+      // Backlit / low visibility: the shoulders' and elbows' own visibility (raw, in the picture) over LOW_VIS_MS, or the
+      // lighting check. Relaxed = lower admission for the arm joints and a longer hold (never the walking checks).
+      const armVis = (['left_shoulder', 'right_shoulder', 'left_elbow', 'right_elbow'] as const).map((k) => frame.j[k]?.[3]).filter((v): v is number => v !== undefined);
+      if (armVis.length) visWin.push({ t, v: med(armVis) });
+      while (visWin.length && t - visWin[0].t > TR.LOW_VIS_MS) visWin.shift();
+      visNow = visWin.length ? med(visWin.map((w) => w.v)) : null;
+      relaxed = light.backlit || light.dark || (visNow !== null && visNow < TR.LOW_VIS && visNow >= TR.LOW_VIS_MIN);
       // Visibility with hysteresis, edge guesses removed; then the body scale and the glitch check.
-      const f = vis.push(frame);
+      const f = vis.push(frame, relaxed);
       const body = scale.push(plausibleHips(seenOnly(f)));
       L = body.L;
       const ls = f.j.left_shoulder, rs = f.j.right_shoulder;
@@ -783,7 +869,7 @@ export function createCycleCounter(
         if (inAttempt()) event = 'glitch: attempt dropped';
         closeSession(false); model.reset();
       }
-      sig = model.push(viewOf(f), t, phase === 'waiting' || phase === 'up');
+      sig = model.push(viewOf(f), t, phase === 'waiting' || phase === 'up', manual, relaxed);
       if (sig.handsMoved && gate) { why ??= 'hands or picture moved: start again'; if (inAttempt()) event = 'gate lost: attempt dropped'; closeSession(false); }
       const x = sig.progress;
       if (x !== null) lastSeenT = t;
@@ -843,15 +929,47 @@ export function createCycleCounter(
       // Arming: the start posture, a shoulder admitted, the body scale in range and not drifting (walking), for ARM_MS
       // (REARM_MS after a pause). In: out of the posture for LOST ms closes it again.
       const d = drift.push(body.anchor, t, body.L);
+      driftNow = d;
+      if (light.backlit || light.dark) lightSince ??= t; else lightSince = null;
       if (!gate) {
         const shoulder = vis.has('left_shoulder') || vis.has('right_shoulder');
-        const ok = sig.inPosition === true && !sig.handsMoved && shoulder && body.scaleOk && d !== null && d <= TR.ARM_DRIFT;
+        // Manual arm: the posture is taken as said (the model assumes it too); stillness and no walking are not.
+        // Relaxed (backlit): the posture by vote over POSTURE_VOTE_MS (a flickering figure), else this frame's.
+        if (sig.inPosition !== null) postureWin.push({ t, p: sig.inPosition });
+        while (postureWin.length && t - postureWin[0].t > TR.POSTURE_VOTE_MS) postureWin.shift();
+        const voted = postureWin.length >= 3 && postureWin.filter((w) => w.p).length >= TR.POSTURE_SHARE * postureWin.length;
+        const posed = manual ? sig.inPosition !== false : relaxed ? voted : sig.inPosition === true;
+        const still = !sig.handsMoved && !body.glitch && d !== null && d <= TR.ARM_DRIFT;
+        const ok = posed && shoulder && body.scaleOk && still;
+        // A shoulder and an elbow placed by the model at all (even at low confidence): then it is "can't see well"
+        // (light, clothes), not "move the phone".
+        const placed = (k: Joint) => (frame.j[k]?.[3] ?? 0) >= TR.LOW_VIS_MIN;
+        const placedArms = (placed('left_shoulder') || placed('right_shoulder')) && (placed('left_elbow') || placed('right_elbow'));
+        // The one reason, in order (see GateReason).
+        const lightTip = lightSince !== null && t - lightSince < SUPPORT.LIGHT.TIP_MS;
+        const code: GateReason = lightTip ? 'light'
+          : !sig.partsSeen || !shoulder || (sig.inPosition === null && !manual) ? (placedArms ? 'parts' : 'place')
+          : !body.scaleOk ? 'place'
+          : !still ? 'moving'
+          : !posed ? 'arms' : 'steady';
+        if (S0 || sig.partsSeen) {
+          reasonWin.push({ t, r: code });
+          notArmedSince ??= t;
+        }
+        while (reasonWin.length && t - reasonWin[0].t > TR.REASON_MS) reasonWin.shift();
+        if (reasonWin.length) {
+          const n: Partial<Record<GateReason, number>> = {};
+          for (const w of reasonWin) n[w.r] = (n[w.r] ?? 0) + 1;
+          // The most frequent; a tie goes to the latest.
+          reasonNow = [...reasonWin].reverse().reduce((b, w) => ((n[w.r] ?? 0) > (n[b] ?? 0) ? w.r : b), reasonWin[reasonWin.length - 1].r);
+        }
         if (ok) {
           armSince ??= t;
-          if (t - armSince >= (paused ? TR.REARM_MS : TR.ARM_MS)) { gate = true; paused = false; lostSince = null; }
+          const need = manual ? 0 : paused ? TR.REARM_MS : relaxed ? TR.RELAX_ARM_MS : TR.ARM_MS;
+          if (t - armSince >= need) { gate = true; paused = false; lostSince = null; reasonWin = []; reasonNow = null; notArmedSince = null; if (manual) why ??= 'armed by hand (I\u2019m hanging)'; }
         } else {
           armSince = null;
-          if (sig.inPosition === true && !why) {
+          if (!why && (sig.inPosition === true || manual)) {
             why = !shoulder ? 'not armed: shoulders not seen' : !body.scaleOk ? 'not armed: body too small or too big in the picture'
               : d !== null && d > TR.ARM_DRIFT ? `not armed: moving (${d.toFixed(2)} L)` : null;
           }
@@ -956,6 +1074,8 @@ export function createCycleCounter(
         sess: session(), rest: r3(restNow), e: r3(e), peak: inAttempt() ? r3(peak) : null, rref: r3(rref),
         countAt: kind === 'pullup' ? r3(countAt()) : null, commitAt: inAttempt() && !strict ? r3(TR.RETURN_FRAC * peak) : null,
         L: r3(L), why,
+        gateWhy: gate ? null : reasonNow, vis: r3(visNow), relaxed, light: light.backlit ? 'backlit' : light.dark ? 'dark' : null,
+        drift: r3(driftNow), posture: sig.nums.posture ?? null, steadyMs: armSince === null || gate ? null : Math.round(t - armSince), manual,
       });
       if (trace.length > K.TRACE_FRAMES) trace.shift();
       return rep;

@@ -22,7 +22,7 @@ import { createCountGate, gateParts, HOLD_REASON, setupTips } from '../../lib/re
 import { AUTO_GUIDE_MS, cantCount, guideKind } from '../../lib/referee/placement';
 import { calmBanners, pickMessage } from '../../lib/referee/message';
 import { VARIANTS, type PushupVariant } from '../../lib/referee/variant';
-import { createLandmarkRecorder, downloadText, landmarkFile, landmarkFileName } from '../../lib/pose/landmarkFile';
+import { createLandmarkRecorder, downloadText, landmarkFile, landmarkFileName, type LightLog } from '../../lib/pose/landmarkFile';
 import {
   addPending, countdownLeft, loadAudioPrefs, loadBarSide, removePending, repCue, repHeadline, repLine, repSubline, saveAudioPrefs, saveBarSide, shortCue,
   type AudioPrefs, type BarSide, type PendingSet,
@@ -38,7 +38,7 @@ type Save = { state: 'saving' } | { state: 'saved'; xp: number | null; capped: b
 const SETUP_BUFFER_MS = referee.SETUP.WINDOW_MS * 1.2;
 const orientationApi = () => (typeof screen !== 'undefined' ? screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> } : undefined);
 const LEVEL_TEXT: Record<referee.FormLevel, string> = { good: 'Good form', warn: 'Check form', bad: 'Fix form' };
-const VIEW_TEXT: Record<referee.BodyView, string> = { front: 'Front view', side: 'Side view' };
+const VIEW_TEXT: Record<referee.BodyView, string> = { front: 'Front view', side: 'Side view', back: 'Back view' };
 /** Any-angle judging (3D world landmarks) for every exercise that supports it (push-ups and most variants). */
 // support: loose clothes and support cheats (packages/core/referee/support). Opt-in: the phone app keeps the old rules.
 const JUDGE: referee.JudgeOptions = { anyAngle: true, support: true };
@@ -95,6 +95,10 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const cues = useRef<() => readonly referee.RepCues[]>(() => []);
   // Pull-ups and dips: the counter's per-frame trace (signals + state), for ?debug=1 and the landmarks file.
   const traceOf = useRef<() => readonly referee.TraceRow[] | null>(() => null);
+  // Lighting check (every ~500 ms) and the live session, for the manual arm button.
+  const lightLog = useRef<LightLog[]>([]);
+  const [light, setLight] = useState<LightLog | null>(null);
+  const sessionRef = useRef<ReturnType<typeof referee.createSession> | null>(null);
   const [landmarkCount, setLandmarkCount] = useState(0);
   const [avatar, setAvatar] = useState(false);
   const avatarRef = useRef(avatar);
@@ -269,11 +273,20 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     let barLevel = '', barIdle: boolean | null = null;
     let lastRep: referee.RepEvent | null = null, lastUi = 0, lastT = 0, lastBanner: string | null = null;
     let frames = 0, fpsAt = 0, lastQ = 0, fpsNow = 0;
+    // Lighting: sampled every SAMPLE_MS; backlit / dark turns the shadow lift on (?lift=1 / ?lift=0 force it).
+    const lightState = referee.createLightState();
+    let lightBadAt: number | null = null; // when the setup screen's light turned bad (the tip is shown once)
+    const liftParam = new URLSearchParams(location.search).get('lift');
+    const liftForce = liftParam === '1' ? true : liftParam === '0' ? false : null;
+    let lastLight = -Infinity;
+    lightLog.current = [];
 
     const goLive = (sessionId: string | null) => {
       mode = 'live';
       session = referee.createSession(rule, aspect(), JUDGE);
       { const s = session; cues.current = () => s.cues; traceOf.current = () => s.trace; }
+      sessionRef.current = session;
+      session.setLight(lightState.value);
       bar = referee.createRepBar(rule, referee.faultsOf(rule, JUDGE));
       setChecks(null); setCountdown(null); setReason(null); setStage('live');
       audio.current?.say('Go');
@@ -320,8 +333,23 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
         lastT = now;
         frames++;
         fpsAt ||= now;
-        const { frame, tracked } = r.pose!.detect(v, now);
+        const lowNow = lightState.value.backlit || lightState.value.dark;
+        const lift = liftForce ?? lowNow;
+        const { frame, tracked } = r.pose!.detect(v, now, { lift });
         landmarks.current.push(frame);
+        if (now - lastLight >= referee.SUPPORT.LIGHT.SAMPLE_MS) {
+          lastLight = now;
+          const sample = r.pose!.lightSample(v, Object.keys(frame.j).length ? frame : null);
+          if (sample) {
+            const st = lightState.push(sample);
+            r.pose!.setLowLight(st.backlit || st.dark);
+            session?.setLight(st);
+            const entry: LightLog = { ...sample, t: now, on: { backlit: st.backlit, dark: st.dark }, lift };
+            lightLog.current.push(entry);
+            if (lightLog.current.length > 1200) lightLog.current.shift(); // 10 minutes
+            setLight(entry);
+          }
+        }
 
         if (mode !== 'live') {
           recent.push(frame);
@@ -349,7 +377,12 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
           }
           if (now - lastUi > 100) {
             lastUi = now;
-            setChecks(cs); setCountdown(mode === 'countdown' ? left : null); setReason(mode === 'countdown' ? null : g.reason); setView(vw);
+            // Backlit / dark: the reason to give first (the parts are unclear because of it), for LIGHT.TIP_MS after
+            // the light turned bad; then the setup's own reason (a window that cannot be moved must not hide it).
+            const bad = lightState.value.backlit || lightState.value.dark;
+            lightBadAt = bad ? lightBadAt ?? now : null;
+            const lightBad = bad && !g.ready && now - lightBadAt! < referee.SUPPORT.LIGHT.TIP_MS;
+            setChecks(cs); setCountdown(mode === 'countdown' ? left : null); setReason(mode === 'countdown' ? null : lightBad ? referee.GATE_TIPS.light : g.reason); setView(vw);
           }
         } else {
           const s = session!;
@@ -446,7 +479,8 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const debugRows = {
     ...(live?.debug ?? {}), fps,
     ...Object.fromEntries(events.map((e, i) => [`event${i + 1}`, e])),
-    ...(poseStats ? { model: poseStats.tier + (poseStats.switching ? ' → lite' : ''), delegate: poseStats.delegate, turn: `${poseStats.rotation}°`, ms: poseStats.frameMs } : {}),
+    ...(poseStats ? { model: poseStats.tier + (poseStats.switching ? ' → lite' : ''), delegate: poseStats.delegate, turn: `${poseStats.rotation}°`, ms: poseStats.frameMs, lift: poseStats.lifted, low_conf_mode: poseStats.low } : {}),
+    ...(light ? { light_person: light.person, light_bg: light.ring, light_contrast: light.contrast, light_mean: light.mean, light_state: light.on.backlit ? 'backlit' : light.on.dark ? 'dark' : 'ok' } : {}),
     ...(checks ? Object.fromEntries(checks.map((c) => [c.id, c.ok ? 'ok' : 'no'])) : {}) };
   const toggleAvatar = () => { avatarRef.current = !avatarRef.current; setAvatar(avatarRef.current); };
   const toggleLabels = () => { labelsRef.current = !labelsRef.current; setLabels(labelsRef.current); };
@@ -463,7 +497,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     const v = video.current;
     const aspect = v && v.videoWidth ? v.videoWidth / v.videoHeight : 0;
     try {
-      downloadText(landmarkFile(rec.frames(), { exercise: rule.id, aspect, savedAt: when, cues: cues.current(), trace: traceOf.current() }, rec.dropped), landmarkFileName(rule.id, when));
+      downloadText(landmarkFile(rec.frames(), { exercise: rule.id, aspect, savedAt: when, cues: cues.current(), trace: traceOf.current(), light: lightLog.current }, rec.dropped), landmarkFileName(rule.id, when));
       setShotNote(`Saved ${rec.size} frames of landmarks to this phone’s downloads`);
     } catch { setShotNote('Could not save the landmarks on this browser'); }
     setTimeout(() => setShotNote(null), 4000);
@@ -582,6 +616,11 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
               {stage === 'live' && (
                 // ONE short message at a time (never stacked banners): the most important one.
                 <p role="status" className={`cam-hint one ${message.tone}`}>{message.text}</p>
+              )}
+              {stage === 'live' && live?.manualArm && (
+                // Pull-ups / dips not armed for ~5 s (e.g. a backlit silhouette): the user can say they are in position.
+                // Only the posture and steady-time checks are waived; walking and someone else stepping in still count for nothing.
+                <button type="button" className="cam-place" onClick={() => sessionRef.current?.armNow()}>{referee.MANUAL_ARM_LABEL}</button>
               )}
               {confirmEnd ? (
                 <div className="cam-controls" role="group" aria-label="End this set?">

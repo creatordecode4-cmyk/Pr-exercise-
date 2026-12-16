@@ -9,7 +9,7 @@ import { createPositionGate, inPushupPosition } from './support/position.ts';
 import { createStandingCheck } from './support/squat.ts';
 import { CLOSE_TIP, closeSizes, createCloseCounter, HOLD_TOP, LEGS_UNVERIFIED_TIP, looksClose, TOO_CLOSE, UNVERIFIED_VIEW, UPPER_TIP, type ScaleView } from './support/close.ts';
 import { createCueLog, type KneeCues } from './support/cues.ts';
-import type { CycleCues, TraceRow } from './support/cycle.ts';
+import type { CycleCues, GateReason, LightFlags, TraceRow } from './support/cycle.ts';
 
 /** One entry of the landmarks file's `cues`: knee cues (push-ups, close view) or pull-up / dip cues. */
 export type RepCues = KneeCues | CycleCues;
@@ -52,6 +52,10 @@ export type Live = {
    * as a label, so the screen never claims chin-over-bar it could not see.
    */
   rangeBased?: boolean;
+  /** Pull-ups / dips, not armed: why (see GateReason; the tip carries the words). null otherwise. */
+  gateReason?: GateReason | null;
+  /** Pull-ups / dips: show "I'm hanging, start counting" (not armed for a while with the body seen). */
+  manualArm?: boolean;
   /** Numbers for the hidden debug view: primary angle, whether it was inferred, live fault values. */
   debug: Record<string, number | string | boolean | null>;
 };
@@ -147,6 +151,10 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     get cues(): RepCues[] { return [...cueLog.all, ...(repCounter?.cues ?? [])]; },
     /** Pull-ups and dips: the last few hundred frames of signals and counter state (?debug=1 and the landmarks file). */
     get trace(): TraceRow[] | null { return repCounter?.trace ?? null; },
+    /** Pull-ups / dips: the user pressed "I'm hanging, start counting". No-op for other exercises. */
+    armNow() { if (cycle) repCounter!.armNow(); },
+    /** Pull-ups / dips: lighting from the web check (support/light.ts). No-op for other exercises. */
+    setLight(l: LightFlags) { if (cycle) repCounter!.setLight(l); },
 
     push(input: Frame): Live {
       t0 ??= input.t;
@@ -266,6 +274,8 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         mode: 'normal',
         inPosition: inPos,
         rangeBased: cycle ? repCounter!.rangeBased : false,
+        gateReason: cycle ? repCounter!.gateReason : null,
+        manualArm: cycle ? repCounter!.manualOffered : false,
         debug: { ...debug, ...(position ? { position: inPos } : {}) },
       };
       return state;

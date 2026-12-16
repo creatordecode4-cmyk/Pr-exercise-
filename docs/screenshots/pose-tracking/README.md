@@ -866,3 +866,126 @@ Saved landmark files show real per-joint visibility (0.13–0.99), so the 0.6 / 
 - `pullup-live-debug-390.jpg`, `dip-live-debug-390.jpg`: 390 px, `?debug=1` with the new keys (session IDLE, r_ref,
   count_at, return_mode generous, torso_L). No "not counted" from a clip with no exercise.
 - `pullup-live-debug-landscape.jpg`: 844 × 390.
+
+---
+
+# Backlit / silhouette pull-ups: the gate says why (fix/backlit-gate-reasons)
+
+**Report:** a phone on the floor with a bright window behind it, the user seen from the back as a silhouette. The
+figure flickered, the tip said "Hang from the bar to start" for 30 s, and nothing was counted.
+
+## Cause (reproduced synthetically)
+
+The pull-up was run through a back camera with visibility forced to 0.35–0.65 and 15% of frames thrown about. Before
+this fix, 0 reps were counted and the tip switched between "move the phone" and "Hang from the bar".
+
+1. **Web filter.** `TRACK.SEEN = 0.5` dropped every joint of a silhouette (all of them under 0.5), so the referee got
+   empty frames, which means "nobody".
+2. **Core filter.** Joints were admitted only at 0.6, so shoulders and elbows were rarely admitted.
+3. **Flicker.** The posture check flipped every frame, and each miss cleared the calibration window.
+4. **Thrown wrists.** These tripped the "hands moved" check, so the gate never armed. It never said why either:
+   the reason in the trace was "moving".
+
+## What changed
+
+- **One reason at a time.** The reason is the most common one over 1 s, so it does not flicker. In order:
+  1. light (for `LIGHT.TIP_MS` = 4 s after the light turns bad, then the next reason, so a window that cannot be
+     moved does not hide what else is wrong);
+  2. "I can't see your shoulders and elbows well" when the joints are placed but faint, or the old
+     "move the phone" when they are not placed at all;
+  3. "Person is moving around";
+  4. "Arms need to be up on the bar";
+  5. "Hold still for a moment".
+
+  In `?debug=1`: `gate_reason`, `gate_light`, `arm_vis`, `relaxed`, `drift_L`, `overhead`, `steady_ms`, `manual`.
+  Every trace row in Save landmarks carries the same values.
+- **Lighting check, every 500 ms.** It uses a 96 px grey copy of the frame and compares the person's box (from the
+  landmarks) with a ring around it. Backlit = the bright part of the ring ≥ 0.55 and the person ≤ 0.4 × that. Dark =
+  the frame mean < 0.15. The state turns on after 2 samples and off after 4. The numbers go into the landmarks file
+  (`light[]`) and into debug (`light_person`, `light_bg`, `light_contrast`, `light_mean`, `light_state`).
+- **Shadow lift** (gamma 0.55, contrast ×1.15) on the frame sent to MediaPipe only, never on the preview. It turns on
+  by itself when the scene is backlit or dark. `?lift=1` forces it on and `?lift=0` forces it off. Debug shows `lift`.
+- **Relaxed gate** when backlit, dark, or when arm visibility is low (median < 0.6 over 1 s):
+  - arm joints are admitted at 0.4 and dropped at 0.3;
+  - the arm hold is 1 s instead of 0.7 s;
+  - the posture is decided by a vote over 0.6 s;
+  - 3 missed posture frames are tolerated;
+  - "hands moved" uses a wider median.
+
+  **Never relaxed:** the drift (walking) check, the identity checks, tracking loss, and `MIN_REP_MS = 800`. On the
+  web, the landmark filter keeps a silhouette's joints at 0.3 when the light is bad (or when visibility has been low
+  for ~2 s). Below 0.25 a joint is still "nobody".
+- **Manual arm.** The "I'm hanging, start counting" button appears after 5 s without arming. It only lets an unclear
+  posture count as hanging (arms clearly down still blocks it). Stillness, drift, identity and tracking loss stay on, and a full rep is still needed to count.
+- **View label:** front / side / **back**. A wide body with no face is "Back view". Counting does not depend on the
+  view (tested with the left and right labels swapped).
+- All thresholds are in `packages/core/referee/support/config.ts` (`TRACK.LOW_VIS…`, `TRACK.RELAX_…`, `LIGHT.*`).
+
+## Tests (SYNTHETIC ONLY)
+
+- `tests/backlit.test.ts` (22 tests):
+  - backlit silhouette counts 4 of 4 for pull-ups and dips, from back, floor, front and side cameras;
+  - good light still counts 4 of 4 and never relaxes;
+  - each reason is correct, including the light tip shown once and then "arms";
+  - manual arm: 0 before the press and 4 after it;
+  - pressing manual while walking or with passers gives 0 attempts;
+  - backlit with walking, wobble, getting on, or a passer gives 0 attempts;
+  - left/right labels swapped still counts 4.
+- `tests/light.test.ts` (9 tests): backlit, even light, dark, light clothes (not backlit), hysteresis, lift table.
+- `apps/web/lib/pose/track.test.ts`: a silhouette at 0.35 is "nobody" in normal mode and a body in low-light mode.
+- The earlier #28–#30 tests are unchanged and pass. The walk-in sweep is unchanged: 1 known phantom, and 88 of 160
+  cases count all 4.
+
+## Shadow lift: does it help? (honest)
+
+Clips were made with ffmpeg from the upper-body fake-camera clip (`synthetic-backlit-frame.jpg`,
+`synthetic-dark-frame.jpg`). The figure is a still portrait, not a pull-up, so 0 reps is expected. Each clip was run in
+Chromium with the lift on and off, using the real MediaPipe model:
+
+| clip | lift | frames with shoulders | shoulder vis (median) | elbow vis | shoulder-mid jitter, median / p95 (×1e-3) | light check |
+|---|---|---|---|---|---|---|
+| original | off | 99% | 0.998 | 0.626 | 29.0 / 58.8 | ok |
+| original | on | 100% | 0.998 | 0.628 | 17.4 / 77.5 | ok |
+| backlit | off | 100% | 0.994 | 0.589 | 27.6 / 88.7 | backlit 33/34 |
+| backlit | on | 100% | 0.995 | 0.579 | 22.2 / 68.6 | backlit 33/34 |
+| dark | off | 100% | 0.992 | 0.599 | 17.2 / 53.6 | dark 35/36 |
+| dark | on | 100% | 0.994 | 0.610 | 23.6 / 60.2 | dark 34/35 |
+
+**Result: no clear change.** MediaPipe already found this figure at ≥ 0.99 shoulder visibility, even darkened, so
+there was nothing to rescue. Jitter moves both ways, and by about as much as between two runs of the same clip. The
+lighting check itself works on real frames: backlit and dark are flagged, and the original clip is never flagged. The
+lift is kept on automatically because it is cheap (one 256-entry table, ≤ 640 px). Whether it helps a real backlit
+silhouette is **not proven**.
+
+## Silhouette fallback via the segmentation mask: investigated, not built
+
+The pose landmarker can output a person mask (`outputSegmentationMasks: true`), but it is off today. A fallback would
+need:
+
+1. the mask turned on, which adds a GPU→CPU readback of a ~256² float mask every frame (cost on low-end phones not
+   measured);
+2. new signal code: the height of the mask's top edge, or its bounding box, as a pull-up progress signal;
+3. new identity and walking checks for that signal, since a mask has no joints to check drift with;
+4. its own synthetic and real tests.
+
+That is not small, and it would make a second counting path with weaker anti-cheat. It was left out on purpose. If
+real backlit recordings still fail after this PR, it is the next thing to try.
+
+## Known limits
+
+- **Synthetic only.** No real backlit recording has been run yet. Please Save landmarks (`?debug=1`) from the next
+  backlit set. The `light[]` block and the trace's `gateWhy` will show what happened.
+- **Extreme flicker** (60% of frames thrown about by 0.25) still counts 0, even with the manual press, because the
+  stillness check correctly refuses it.
+- The web filter's thresholds (SEEN_LOW 0.3, LOW_MIN 0.25, LOW_ON 0.45) are passed from the core config. The ~2 s
+  auto-low switch-on is only unit-tested.
+- The lighting check measures the person's box from the landmarks. With no landmarks it falls back to the centre of
+  the frame (`box: 'centre'` in the file).
+
+## Screens (`backlit/`, Chromium fake camera, 390 px, `?debug=1`)
+
+- `backlit-pullup-390-debug.jpg`: the darkened backlit clip. `light_state backlit`, `lift true`,
+  `low_conf_mode true`, gate reason "Arms need to be up on the bar" (the light tip came first, for 4 s), and the
+  "I'm hanging, start counting" button.
+- `dark-pullup-390-debug.jpg`: the dim clip. `light_state dark`, reason "I can't see your shoulders and elbows well"
+  (the figure is cropped at the elbows).
