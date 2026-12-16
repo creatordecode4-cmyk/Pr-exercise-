@@ -158,7 +158,8 @@ test('cycle counter: too fast reps follow the server rule (0.8 s between rep end
     kind: 'pullup', reset() {},
     push: () => ({
       progress: x, full: x >= 1, lockout: x <= 0.1, inPosition: true, handsMoved: false, view: 'side', source: '2d',
-      inferred: false, swingX: null, nums: { nose: null, shoulder: null, elbow: null, width: null, L: 1, bar: 0 },
+      inferred: false, swingX: null, partsSeen: true,
+      nums: { disp: null, top: 1, arm: null, nose: null, elbow: null, unit: 1, axis: 0, base: null, width: null },
     }),
   };
   const c = createCycleCounter(pullup, model, { MIN_REP_MS, TOO_FAST }, (f) => f as never);
@@ -178,7 +179,7 @@ test('pull-up: "Save landmarks" cues and trace are filled', () => {
   const { cues, trace } = run('pullup', sequence('pullup', FOUR, { view: 'front' }));
   const pc = cues.filter((c) => 'kind' in c && c.kind === 'pullup');
   assert.equal(pc.length, 4);
-  assert.ok(pc.every((c) => 'noseMin' in c && c.noseMin !== null && c.noseMin <= 0), JSON.stringify(pc));
+  assert.ok(pc.every((c) => 'dispMax' in c && c.dispMax !== null && c.dispMax >= SUPPORT.PULLUP.TOP && c.axis !== null && c.unit !== null), JSON.stringify(pc));
   assert.ok(trace && trace.length > 100 && trace.some((r) => r.event?.startsWith('judged')));
 });
 

@@ -187,12 +187,12 @@ export const GUIDE_TEXT: Record<GuideKind, { distance: string; side: string; fro
     front: 'Your head toward the phone. Works too.',
   },
   pullup: {
-    distance: 'Phone in front or at the side, fixed (not in your hand). Whole body from hands to feet in view if possible',
+    distance: 'Phone in front or at the side, fixed (not in your hand). Phone on the floor looking up works if shoulders and elbows are visible, 1.5-2 m away is best',
     side: 'Your side faces the phone. Best accuracy.',
     front: 'You face the phone, or your back does. Works too: legs may be cut off.',
   },
   dip: {
-    distance: 'Phone fixed at the side of the bars, about 2 m away, hands and shoulders in view',
+    distance: 'Phone fixed at the side of the bars, about 2 m away. Phone on the floor looking up works if shoulders and elbows are visible, 1.5-2 m away is best',
     side: 'Your side faces the phone. Best accuracy.',
     front: 'You face the phone. Works too: depth is estimated.',
   },
@@ -216,6 +216,12 @@ export type StuckInput = {
   outOfFrame: string;
   /** Live: posture gate (standing / push-up position). false = not in position, so no attempts are counted. */
   inPosition: boolean | null;
+  /**
+   * Pull-ups and dips: "not in the start position" is not a camera problem (you are getting on the bar, or the arms
+   * are not straight yet), so only a body that is out of the picture shows the guide. Real video: the guide said
+   * "Can't count yet" over someone hanging in plain view.
+   */
+  onBar?: boolean;
 };
 
 /**
@@ -228,7 +234,7 @@ export function cantCount(s: StuckInput): boolean {
   if (s.stage === 'live') {
     const m = s.message;
     const lost = m !== null && m.tone === 'bad' && (m.text === s.track || m.text === s.outOfFrame);
-    return lost || s.inPosition === false;
+    return lost || (s.inPosition === false && !s.onBar);
   }
   return false;
 }

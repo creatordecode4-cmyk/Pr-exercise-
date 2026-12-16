@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AUTO_GUIDE_MS, cantCount, dipPose, guideKind, keyframes, pose, pullupPose, pushupPose, squatPose, type StuckInput } from './placement.ts';
+import { AUTO_GUIDE_MS, cantCount, GUIDE_TEXT, dipPose, guideKind, keyframes, pose, pullupPose, pushupPose, squatPose, type StuckInput } from './placement.ts';
 
 const RAD = Math.PI / 180;
 const angleAt = (a: number[], b: number[], c: number[]) => {
@@ -88,5 +88,12 @@ test('placement: the guide shows itself only when counting is stuck, never on pr
   assert.equal(cantCount({ ...live, message: { text: 'Good form', tone: 'calm' }, inPosition: false }), true);
   assert.equal(cantCount({ ...live, message: { text: 'Good form', tone: 'calm' }, inPosition: true }), false);
   assert.equal(cantCount({ ...base, stage: 'idle', reason: 'x' }), false);
+  // Pull-ups/dips: hanging in plain view but not "in position" yet is not a camera problem; lost from view still is.
+  assert.equal(cantCount({ ...live, message: { text: 'Hang from the bar', tone: 'calm' }, inPosition: false, onBar: true }), false);
+  assert.equal(cantCount({ ...live, message: { text: 'out', tone: 'bad' }, inPosition: false, onBar: true }), true);
   assert.ok(AUTO_GUIDE_MS >= 3000 && AUTO_GUIDE_MS <= 6000, 'a few seconds');
+});
+
+test('placement: pull-up and dip guides say a floor camera works when shoulders and elbows are seen', () => {
+  for (const k of ['pullup', 'dip'] as const) assert.match(GUIDE_TEXT[k].distance, /floor looking up works if shoulders and elbows are visible, 1\.5-2 m away is best/);
 });

@@ -52,7 +52,7 @@ export const identicalTiming = (repMs: readonly number[]) =>
  * `opts` (upper-body view only; defaults = the normal rules): a problem must last `episodeMs`, and a jump must hold
  * for `jumpFrames` frames (one blurred frame that snaps back is not "tracking jumped").
  */
-export function createIntegrity(ex: Exercise, aspect: number, opts: { episodeMs?: number; jumpFrames?: number } = {}) {
+export function createIntegrity(ex: Exercise, aspect: number, opts: { episodeMs?: number; jumpFrames?: number; nose?: boolean } = {}) {
   const episodeMs = opts.episodeMs ?? INTEGRITY.MIN_EPISODE_MS;
   const jumpFrames = Math.max(1, opts.jumpFrames ?? 1);
   let pending: { from: [number, number]; n: number } | null = null; // a jump waiting to be confirmed
@@ -86,7 +86,7 @@ export function createIntegrity(ex: Exercise, aspect: number, opts: { episodeMs?
 
     /** Feed every frame. Returns a problem the moment it is counted, else null. */
     push(frame: Frame): IntegrityEvent | null {
-      const r = readKeys(ex, frame, aspect);
+      const r = readKeys(ex, frame, aspect, opts.nose ?? true);
       const out = episode('out_of_frame', r.outside.length > 0, frame.t);
       const low = episode('low_confidence', r.outside.length === 0 && r.mean < INTEGRITY.LOW_CONFIDENCE, frame.t);
 

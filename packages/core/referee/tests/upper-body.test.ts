@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  CHEAT_MESSAGES, createCloseCounter, createIntegrity, createSession, drawableFrame, genuineFrame, INTEGRITY_REASONS, lowerBodySeen, LEGS_UNVERIFIED_TIP, pushup, kneePushup, KNEE_PUSHUP_STRICT, summarize, UNVERIFIED_VIEW, UPPER_TIP,
+  CHEAT_MESSAGES, createCloseCounter, createIntegrity, createSession, drawableFrame, genuineFrame, plausibleHips, INTEGRITY_REASONS, lowerBodySeen, LEGS_UNVERIFIED_TIP, pushup, kneePushup, KNEE_PUSHUP_STRICT, summarize, UNVERIFIED_VIEW, UPPER_TIP,
 } from '../index.ts';
 import type { Frame, Joint, Landmark } from '../types.ts';
 
@@ -217,6 +217,24 @@ test('stick figure: never draws invented joints; upper-body figure when the lowe
   // Once the session counts in the upper-body view, one frame with plausible-looking legs does not bring a torso back.
   const held = drawableFrame(full, ASPECT, true);
   assert.ok(held.j.left_shoulder && !held.j.left_hip && !held.j.left_ankle);
+});
+
+test('stick figure: confident hips on the belly (phone close, Dec 2026 video) are not drawn, nor the legs from them', () => {
+  const j = (x: number, y: number): Landmark => [x, y, 0, 0.95];
+  // Upper arm 0.12 long; "hips" 0.07 under the shoulders: on the belly.
+  const belly: Frame = { t: 0, j: {
+    left_shoulder: j(0.4, 0.3), right_shoulder: j(0.2, 0.3), left_elbow: j(0.45, 0.18), right_elbow: j(0.15, 0.18),
+    left_hip: j(0.38, 0.37), right_hip: j(0.22, 0.37), left_knee: j(0.38, 0.6), left_ankle: j(0.38, 0.85),
+  } };
+  const d = plausibleHips(belly);
+  assert.ok(!d.j.left_hip && !d.j.right_hip && !d.j.left_knee && !d.j.left_ankle, JSON.stringify(Object.keys(d.j)));
+  assert.ok(d.j.left_shoulder && d.j.left_elbow);
+  // A real torso (0.25 long, about two upper arms) stays.
+  const real: Frame = { t: 0, j: { ...belly.j, left_hip: j(0.37, 0.55), right_hip: j(0.23, 0.55) } };
+  assert.ok(plausibleHips(real).j.left_hip && plausibleHips(real).j.left_knee);
+  // No elbow seen: shoulder width is the measure.
+  const noElbows: Frame = { t: 0, j: { left_shoulder: j(0.4, 0.3), right_shoulder: j(0.2, 0.3), left_hip: j(0.38, 0.38) } };
+  assert.ok(!plausibleHips(noElbows).j.left_hip);
 });
 
 test('upper-body view: the baseline taken mid-movement (view switched on low down) moves up to the real top', () => {

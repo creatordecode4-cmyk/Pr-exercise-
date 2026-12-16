@@ -5,12 +5,16 @@ import type { Exercise, Frame, Joint, Landmark } from './types.ts';
 /** Kept away from the image edge: landmarks this close are usually cut off or guessed. Image heights. */
 export const EDGE_MARGIN = 0.02;
 
-/** The body parts an exercise reads, on one side (the side the camera sees best), plus the nose. */
-export function keyJoints(ex: Exercise, frame: Frame): Joint[] {
+/**
+ * The body parts an exercise reads, on one side (the side the camera sees best), plus the nose (unless `nose` is false:
+ * pull-ups and dips, where the head leaves the top of the picture when filmed from below and is never seen from behind).
+ */
+export function keyJoints(ex: Exercise, frame: Frame, nose = true): Joint[] {
   const parts = [...new Set(ex.joints.map((j) => j.replace(/^(left|right)_/, '')))];
   const vis = (s: string) => parts.reduce((sum, p) => sum + (frame.j[`${s}_${p}` as Joint]?.[3] ?? 0), 0);
   const side = vis('left') >= vis('right') ? 'left' : 'right';
-  return ['nose', ...parts.map((p) => `${side}_${p}` as Joint)];
+  const own = parts.map((p) => `${side}_${p}` as Joint);
+  return nose ? ['nose', ...own] : own;
 }
 
 /** Inside the image, away from the edges. `aspect` = image width / height (x runs 0..aspect). */
@@ -18,8 +22,8 @@ export const inFrame = (l: Landmark, aspect: number) =>
   l[0] >= EDGE_MARGIN && l[0] <= aspect - EDGE_MARGIN && l[1] >= EDGE_MARGIN && l[1] <= 1 - EDGE_MARGIN;
 
 /** Key landmarks of a frame, split by what is wrong with them. */
-export function readKeys(ex: Exercise, frame: Frame, aspect: number) {
-  const keys = keyJoints(ex, frame);
+export function readKeys(ex: Exercise, frame: Frame, aspect: number, nose = true) {
+  const keys = keyJoints(ex, frame, nose);
   const marks = keys.map((k) => frame.j[k]);
   const outside = keys.filter((_, i) => !marks[i] || !inFrame(marks[i]!, aspect));
   const unclear = keys.filter((_, i) => marks[i] && inFrame(marks[i]!, aspect) && marks[i]![3] < MIN_VISIBILITY);

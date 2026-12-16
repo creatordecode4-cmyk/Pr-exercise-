@@ -31,12 +31,17 @@ function rng(seed: number) {
 /** Shoulder-to-hand distance for an elbow angle. */
 const reach = (elbowDeg: number) => Math.sqrt(U * U + F * F - 2 * U * F * Math.cos(elbowDeg * RAD));
 
-/** Elbow point of a 2-link arm from shoulder s to hand w, bent toward `out` (+1 / -1 across). */
+/**
+ * Elbow point of a 2-link arm from shoulder s to hand w, bent toward `out` (+1 / -1 across): of the two solutions, the
+ * one further toward `out`. (Until the any-angle fix this picked by the sign of the rise instead, which in the front and
+ * back views bent the elbows up above the bar at the top of a pull-up: a pose a body cannot make.)
+ */
 function elbowAt(s: P2, w: P2, out: number): P2 {
   const dx = w[0] - s[0], dy = w[1] - s[1], d = Math.hypot(dx, dy);
   const a = (U * U - F * F + d * d) / (2 * d), h = Math.sqrt(Math.max(0, U * U - a * a));
   const mx = s[0] + (a * dx) / d, my = s[1] + (a * dy) / d;
-  return [mx + out * (h * -dy) / d * Math.sign(dy || 1), my + out * (h * dx) / d * Math.sign(dy || 1)];
+  const p1: P2 = [mx - (h * dy) / d, my + (h * dx) / d], p2: P2 = [mx + (h * dy) / d, my - (h * dx) / d];
+  return out * (p1[0] - p2[0]) >= 0 ? p1 : p2;
 }
 
 /** Hang / pull at an elbow angle. `swing` moves the hips and legs sideways (m). `standing`: arms down, on the floor. */

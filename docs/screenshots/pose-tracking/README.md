@@ -729,3 +729,57 @@ The Cardio and Mobility groups had only manual exercises, so they no longer show
 - `portrait-pullup-live-debug`: `?debug=1` shows `state NOT_READY` and the hang tip; the trace had 0 NOT_COUNTED.
 - `landscape-dip-live-debug`: the dip counter on an upper-body clip; the trace was NOT_READY, one READY frame, one
   SILENT, and 0 NOT_COUNTED.
+
+# Pull-ups and dips from any camera angle (web only; mobile unchanged)
+
+Real video: phone on the floor about 1 m away looking up, bar and wrists cut off. The screen said "Hang from the bar
+with straight arms to start" for 20 s, 0 reps, 0 attempts. Cause (reproduced in `tests/pullup-any-angle.test.ts`):
+READY needed the wrists and straight arms, and the signal was a picture-up shoulder rise in fixed units, which a
+floor camera shrinks or tilts.
+
+## What changed
+
+- **READY** = shoulders + (elbows or nose) seen, still about 0.7 s (`CAL_MS`), in posture. No wrist or straight-arm
+  requirement.
+- **Baseline** taken automatically from that still posture, in body-scale units (upper arm / shoulder width), and
+  taken again only while idle, steady and not deeper than the start.
+- **View-invariant signals**: shoulder displacement along the body's own up axis (from the elbows, refined by PCA
+  while idle), divided by the body scale; the 3D upper-arm angle when world landmarks exist (dips); nose secondary.
+  Hysteresis, one attempt per cycle. `MIN_REP_MS` unchanged (800).
+- **Partials**: 60–100 % of the target → one "not counted" with a tip; under 60 % silent.
+- **Placement**: elbows/shoulders not seen → "Move the phone back or up so your shoulders and elbows are in view".
+  No "Can't count yet" guide while someone is on the bar and in view (only when the body is out of the picture).
+  The guide adds "Phone on the floor looking up works if shoulders and elbows are visible, 1.5-2 m away is best".
+- **Honest stick figure**: hips drawn only when plausible (not on the belly: shoulder–hip ≥ 1 upper arm, else
+  0.8 shoulder width; legs dropped with them). Shoulders lost → the figure holds still, then disappears after
+  250 ms. The whole body jumping (someone walking past) → every joint snaps together instead of tearing apart.
+- `?debug=1` and "Save landmarks" include baseline, axis_deg, disp_sw, top_sw, disp_of_top and state.
+
+## Thresholds (`packages/core/referee/support/config.ts`)
+
+PULLUP: `TOP` 0.8 (was 0.9), `ARM_SHARE` 0.45, `STEADY_POS` 0.25, `STEADY_ARM` 0.35, `STEADY_SHARE` 0.8,
+`JOLT_WINDOW_MS` 200. DIP: `ARM_SHARE` 0.6, `ARM3_TARGET` 0.25, same steady/jolt values. Shared: `HIP_MIN` 1.0,
+`HIP_MIN_SW` 0.8.
+
+## Tests (synthetic only: a 3D stick body seen through a pinhole camera, `tests/cycle-cam.ts`)
+
+- Cameras: floor looking up, front, side, rotated, back, close. Pull-ups and dips, seeds 1–3: 4 clean → exactly 4.
+- #28 phantom plans (settle, wobble, walking, stand + quick move, phone moved, phone knocked): 0 reps, no "not counted".
+- Partials: a pull-up stopping short of the bar → "Chin over the bar", a small one silent; dip to 115° → "Go lower", 145° silent.
+- READY in under 3.5 s; elbows hidden → the placement tip.
+- Fixed a bug in the old synthetic generator (`tests/cycle-synth.ts` `elbowAt`): front/back views bent the elbows
+  above the bar.
+
+## Known limits
+
+- **Everything is synthetic.** The original floor video was not available as a file; no real phone video was replayed.
+- Dips from a floor camera need the 3D world landmarks (the web passes them). 2D only → 0 reps there (never a phantom).
+- Close-camera dips: a 115° dip stays silent instead of "Go lower".
+- Dips still reach READY while standing still with arms down (no attempt is created; same as before).
+
+## Screens (`any-angle/`, 390 px, Chromium fake camera: a face clip and an upper-body photo clip, no one exercising)
+
+- `portrait-pullup-placement-tip`: only a face in view → the new "Move the phone back or up..." tip, 0 attempts.
+- `portrait-pullup-guide-floor-text`: the guide with the floor-camera line.
+- `portrait-dip-live-debug`, `landscape-dip-live-debug`: `?debug=1` with baseline, axis, displacement/top and state;
+  the trace had 0 NOT_COUNTED.
