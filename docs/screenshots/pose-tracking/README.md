@@ -783,3 +783,86 @@ PULLUP: `TOP` 0.8 (was 0.9), `ARM_SHARE` 0.45, `STEADY_POS` 0.25, `STEADY_ARM` 0
 - `portrait-pullup-guide-floor-text`: the guide with the floor-camera line.
 - `portrait-dip-live-debug`, `landscape-dip-live-debug`: `?debug=1` with baseline, axis, displacement/top and state;
   the trace had 0 NOT_COUNTED.
+
+# Pull-ups and dips: shallow back-to-back reps, walk-ins, drop-outs (Dec 2026)
+
+Real report: phone on the floor ~1 m away looking up. 2–3 moderate, back-to-back pull-ups were counted as 1, and a
+person walking in front at the start made a phantom "not counted".
+
+## Cause (repro on synthetic frames, main before this fix)
+
+- **Merged reps.** An attempt only ended when the body went all the way back to the start (full hang / lock-out). A
+  rep that turned around at elbow ~125° never "ended", so the next rep was the same attempt. From the floor, moderate
+  reps (elbow 80–89° at the top) were all "Chin over the bar", not counted, because chin-over-bar was judged with the
+  bar out of the picture.
+- **Phantoms.** Counting started as soon as a body looked like the start position for a moment. A passer nearer the
+  phone (bigger, arms up or a tracker sliding onto them) could start and end an attempt: 11 of 160 synthetic walk-past
+  cases on main.
+
+## What changed (`packages/core/referee/support/cycle.ts`, new `support/track.ts`)
+
+| # | Change |
+|---|---|
+| 1 | An attempt is judged when the signal comes back to `RETURN_FRAC` (50%) of that cycle's own peak, not to the full hang. `RETURN_STRICT` (off) keeps the old rule. |
+| 2 | Rest level = low percentile (`REST_PCT`) of slow samples over the last 15 s, re-estimated every frame. |
+| 3 | Range rule (pull-ups with the bar and wrists out of the picture): counted at ≥ 40% of the person's own reference range `R_ref` and ≥ 0.15 torso; under `NOISE` silent; in between "Partial pull". `R_ref` starts at a prior and follows counted reps (EMA, capped). |
+| 4 | Torso scale L: running median of max(torso, shoulder width), changes > 30% rejected; fall-backs when hips are hidden. |
+| 5 | Median then 1 Euro filter on the position signal (the old EMA is off for pull-ups/dips). Counting uses position only. |
+| 6 | Session IDLE → ARMED → COUNTING (+ PAUSED). Needs 0.7 s steady in the start posture (visibility, scale in range, low drift). |
+| 7 | Identity switch (scale jump or a joint/shoulders jumping > 0.3 L, held 2 frames) → drop, reset, IDLE. |
+| 8 | Drop-outs: ≤ 0.3 s hold, ≤ 1.5 s freeze, longer → PAUSED, cycle dropped, re-arm 0.5 s. Visibility hysteresis 0.6 / 0.4, 2% edge = extrapolated. |
+| 10 | Label "Counted by your range (bar not in view)" on the camera screen when counting by range. |
+| 11 | Same machine for dips (judged by depth, not by range). |
+| 12 | `?debug=1` and "Save landmarks" carry session, rest, e, cycle_peak, r_ref, count_at, commit_at, torso_L, why. |
+
+All thresholds: `SUPPORT.TRACK` in `support/config.ts`. `MIN_REP_MS` (800) unchanged.
+
+## Tests (SYNTHETIC only: `tests/pullup-shallow.test.ts`, `tests/track.test.ts`)
+
+Counts and phantoms are separate assertions.
+
+| Case | Before (main) | After |
+|---|---|---|
+| (a) floor, 3 back-to-back moderate pull-ups | 0 counted, 3 "Chin over the bar" | 3 counted |
+| (a) front/side/rotated, full pulls, no re-lock (elbow 125°) | 2 attempts for 3 reps | 3 counted |
+| (a) dips not locked out at the top (140°) | not measured | 3 counted |
+| (b) mixed full + moderate; a 5° twitch | – | 4 counted; twitch = no attempt |
+| (c) walk-past sweep, 160 cases (scratch script) | 11 phantom cases | 1 phantom case (see limits) |
+| (c) passer then 3 reps, 3 cameras × 2 exercises | – | 0 phantoms, 3 counted |
+| (d) drop-outs 0.2 / 1 / 3 s, 3 s at the top | – | 4 / 4 counted; PAUSED then 3; top cycle dropped, 0 "not counted" |
+| (e) floor, wrists cut off | – | counted, every rep `rangeBased`, label on |
+| (g) ±8° wobble 6 s, every camera | – | 0 attempts |
+
+The #28/#29 tests stay green; three lock-out tests now run with `strictReturn: true` (the old rule), and the floor
+"partial" test now expects the range rule.
+
+## MediaPipe version (item 9)
+
+`@mediapipe/tasks-vision` 1.4.0 (package.json ^1.4.0, lockfile 1.4.0), well past 0.10.9; wasm self-hosted at `/pose`.
+Saved landmark files show real per-joint visibility (0.13–0.99), so the 0.6 / 0.4 hysteresis has real values to use.
+
+## Deviations from the spec (on purpose)
+
+- Glitch rule narrowed: a jump must hold for 2 frames and needs the shoulder midpoint or ≥ 3 joints (one elbow spike
+  is absorbed by the median filter; resetting on it broke clean sets).
+- `R_ref` is kept in progress units (converted with L), not raw torso lengths.
+- Dips are judged by depth, not by range (the wrists are on the bars and usually in view).
+- Extra identity guards: axis turn > 10°, size drift > 30% since the attempt started, sideways travel (pull-ups only).
+
+## Known limits (honest)
+
+- **Synthetic only.** No real recording of shallow reps or a walk-in has been run through this yet. Please save
+  landmarks (`?debug=1` → Save landmarks) from the next real set.
+- **Re-arm cost.** After someone walks past, the athlete must be steady ~0.7–1.5 s again before reps count; in the
+  sweep (reps start ~1 s after the passer leaves) all 4 reps counted in 88 of 160 cases, against 139 on main (which
+  also made the 11 phantoms).
+- **One phantom left** in the sweep: dip, close camera, passer 0.3 m from the phone, half out of the picture, tracker
+  sliding onto them over 0.6 s: their shoulders slide down like a dip and one rep is counted.
+- The range label is checked in unit tests (`Live.rangeBased`); the browser screens below have no one exercising, so
+  the label itself is not in a screenshot.
+
+## Screens (`shallow-reps/`, Chromium fake camera, a face clip and an upper-body clip, no one exercising)
+
+- `pullup-live-debug-390.jpg`, `dip-live-debug-390.jpg`: 390 px, `?debug=1` with the new keys (session IDLE, r_ref,
+  count_at, return_mode generous, torso_L). No "not counted" from a clip with no exercise.
+- `pullup-live-debug-landscape.jpg`: 844 × 390.

@@ -29,6 +29,7 @@ test('landmark file: pull-up / dip cues and the counter trace are saved; no trac
   const row = {
     t: 1200, state: 'MOVING' as const, phase: 'goingDown' as const, gate: true, progress: 0.5, full: false, lockout: null,
     disp: 0.4, top: 0.8, arm: 0.6, nose: 0.3, elbow: null, base: [0.5, 0.3] as [number, number], axis: 2.5, unit: 0.12, view: 'front' as const, event: 'attempt starts',
+    sess: 'COUNTING' as const, rest: 0.02, e: 0.48, peak: 0.5, rref: 1.14, countAt: 0.455, commitAt: 0.25, L: 0.21, why: null,
   };
   const out = JSON.parse(landmarkFile([], { exercise: 'pullup', aspect: 1, savedAt: at, cues: [cue], trace: [row] }));
   assert.deepEqual(out.cues, [cue]);

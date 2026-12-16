@@ -97,9 +97,9 @@ test('pull-up: no attempt starts before READY (still at the hang ~1 s): the tip 
   assert.ok(firstReady > 0 && trace!.slice(0, firstReady).every((r) => r.state === 'NOT_READY' || r.state === 'SILENT'));
 });
 
-test('pull-up: top reached but no full hang between reps = not counted "Go all the way down", one attempt each', () => {
+test('pull-up, STRICT return: top reached but no full hang between reps = not counted "Go all the way down", one attempt each', () => {
   // Rep 2 comes down only to elbow 115° and pulls again: rep 2 is "go all the way down", rep 3 counts.
-  const { reps } = run('pullup', sequence('pullup', [{}, { bottom: 115 }, {}]));
+  const { reps } = run('pullup', sequence('pullup', [{}, { bottom: 115 }, {}]), true, { strictReturn: true });
   assert.equal(reps.length, 3, show(reps));
   assert.deepEqual(reps.map((r) => r.valid), [true, false, true], show(reps));
   assert.equal(reps[1].reason, PULLUP_REASONS.hang);
@@ -127,8 +127,8 @@ test('pull-up: a long jittery hold at the top stays one attempt', () => {
   }
 });
 
-test('pull-up: half return, then a short pull right after = ONE "not counted" (fails within 1.5 s merge)', () => {
-  const { reps, trace } = run('pullup', sequence('pullup', [{}, { bottom: 140, rest: 0.1, down: 0.5 }, { top: 60, up: 0.3, down: 1 }, {}]));
+test('pull-up, STRICT return: half return, then a short pull right after = ONE "not counted" (fails within 1.5 s merge)', () => {
+  const { reps, trace } = run('pullup', sequence('pullup', [{}, { bottom: 140, rest: 0.1, down: 0.5 }, { top: 60, up: 0.3, down: 1 }, {}]), true, { strictReturn: true });
   assert.deepEqual(reps.map((r) => r.reason), [null, PULLUP_REASONS.hang, null], show(reps));
   assert.ok(trace!.some((r) => r.event === 'silent: merged with the last fail'));
 });
@@ -165,7 +165,9 @@ test('cycle counter: too fast reps follow the server rule (0.8 s between rep end
   const c = createCycleCounter(pullup, model, { MIN_REP_MS, TOO_FAST }, (f) => f as never);
   const evs: { valid: boolean; reason: string | null }[] = [];
   let t = 0;
-  const step = (v: number, ms: number) => { for (let k = 0; k < ms; k += 33) { x = v; const e = c.push({ t, j: {} } as never); if (e) evs.push(e); t += 33; } };
+  // A still body in the picture (shoulders, hips): the session's arming needs a seen, steady body of sensible size.
+  const j = { left_shoulder: [0.4, 0.3, 0, 0.95], right_shoulder: [0.6, 0.3, 0, 0.95], left_hip: [0.42, 0.6, 0, 0.95], right_hip: [0.58, 0.6, 0, 0.95] };
+  const step = (v: number, ms: number) => { for (let k = 0; k < ms; k += 33) { x = v; const e = c.push({ t, j } as never); if (e) evs.push(e); t += 33; } };
   step(0, 1500); // hang: gate opens, start position
   const cycle = (ms: number, rest: number) => { step(0.6, ms * 0.25); step(1.1, ms * 0.25); step(0.6, ms * 0.25); step(0, ms * 0.25); step(0, rest); };
   // Rep 2 ends about 0.65 s after rep 1 (too fast); rep 3 comes after a normal rest.
@@ -216,8 +218,8 @@ test('dip: depth rules (partial 60-90% not counted, gray zone counted with a tip
   assert.equal(reps[2].reason, DIP_REASONS.shallow);
 });
 
-test('dip: no lockout between dips = not counted "Lock out", one attempt each', () => {
-  const { reps } = run('dip', sequence('dip', [{}, { bottom: 130 }, {}]));
+test('dip, STRICT return: no lockout between dips = not counted "Lock out", one attempt each', () => {
+  const { reps } = run('dip', sequence('dip', [{}, { bottom: 130 }, {}]), true, { strictReturn: true });
   assert.equal(reps.length, 3, show(reps));
   assert.deepEqual(reps.map((r) => r.valid), [true, false, true], show(reps));
   assert.equal(reps[1].reason, DIP_REASONS.lockout);
@@ -249,4 +251,24 @@ test('without support checks (phone app) pull-up and dip keep the old elbow-angl
   const s = createSession(dip, ASPECT);
   for (const f of frames) s.push(f);
   assert.equal(s.trace, null, 'no cycle counter');
+});
+
+// ---------- GENEROUS return (the default): the same sequences ----------
+
+test('pull-up, generous return (default): no full hang between reps still counts each rep once', () => {
+  assert.equal(SUPPORT.TRACK.RETURN_STRICT, false, 'generous is the default');
+  const { reps } = run('pullup', sequence('pullup', [{}, { bottom: 115 }, {}]));
+  assert.deepEqual(reps.map((r) => r.valid), [true, true, true], show(reps));
+});
+
+test('pull-up, generous return: half return then a short pull = the full rep counts, the short pull is ONE "not counted" at most', () => {
+  const { reps } = run('pullup', sequence('pullup', [{}, { bottom: 140, rest: 0.1, down: 0.5 }, { top: 60, up: 0.3, down: 1 }, {}]));
+  assert.ok(reps.length >= 3 && reps.length <= 4, show(reps));
+  assert.ok(reps.filter((r) => !r.valid).length <= 1, show(reps));
+  assert.deepEqual([reps[0].valid, reps[1].valid, reps.at(-1)!.valid], [true, true, true], show(reps));
+});
+
+test('dip, generous return (default): no full lockout between dips still counts each dip once', () => {
+  const { reps } = run('dip', sequence('dip', [{}, { bottom: 130 }, {}]));
+  assert.deepEqual(reps.map((r) => r.valid), [true, true, true], show(reps));
 });

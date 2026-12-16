@@ -159,6 +159,29 @@ function dipBody(elbowDeg: number): Body {
   return b;
 }
 
+/**
+ * Someone walking across between the phone and the athlete (standing, arms swinging), halfway to the camera, so their
+ * body is bigger in the picture. `s` seconds into a crossing of `dur` seconds.
+ */
+function passerBody(s: number, dur: number, cam: CamPose, o: { armsUp?: boolean; dist?: number; cross?: number } = {}): Body {
+  const b = standing(), k = s / dur;
+  // Arms up (reaching for the bar, stretching): elbows above the shoulders, like a hang.
+  if (o.armsUp) for (const z of [1, -1]) {
+    const side = z > 0 ? 'left' : 'right';
+    b[`${side}_elbow`] = [0.24 * z, 1.73, 0.02];
+    b[`${side}_wrist`] = [0.27 * z, 2.0, 0.04];
+  }
+  // Part of the way to the phone (o.dist, default halfway), crossing o.cross metres (default 1.2) of the picture.
+  const f = o.dist ?? 0.5;
+  const z = cam.pos[2] * f, x = cam.pos[0] * f + (k - 0.5) * (o.cross ?? 1.2);
+  const sw = o.armsUp ? 0 : 0.35 * Math.sin(s * 6);
+  for (const key of Object.keys(b) as Joint[]) {
+    const p = b[key]!;
+    b[key] = [p[0] + x, p[1], p[2] + z + (key.includes('wrist') || key.includes('elbow') ? sw * (key.startsWith('left') ? 1 : -1) * 0.5 : 0)];
+  }
+  return b;
+}
+
 export type Shot = {
   cam: CamPose;
   seed?: number;
@@ -206,7 +229,13 @@ export function shoot(t: number, b: Body, shot: Shot, n: () => number, camShift:
   return shot.no3d ? { t: Math.round(t), j } : { t: Math.round(t), j, w };
 }
 
-export type Rep = { top?: number; bottom?: number; up?: number; hold?: number; down?: number; rest?: number; swing?: number };
+export type Rep = {
+  top?: number; bottom?: number; up?: number; hold?: number; down?: number; rest?: number; swing?: number;
+  /** Seconds with no detection at all (empty frames) at the start of the rest after this rep. */
+  lost?: number;
+  /** Seconds with no detection at the top of this rep (inside the hold). */
+  lostTop?: number;
+};
 
 export type Plan = {
   /** Seconds walking about in front of the phone first. */
@@ -220,6 +249,11 @@ export type Plan = {
   /** At this second after mounting, the phone is moved (knocked or adjusted) by `phoneShift` metres. */
   phoneAt?: number;
   phoneShift?: P3;
+  /**
+   * Another person walks between the phone and the athlete, `at` seconds into the settle, for `dur` seconds: the
+   * detector follows them instead (one pose only), then the athlete again. Their body is nearer the phone (bigger).
+   */
+  passer?: { at: number; dur: number; armsUp?: boolean; dist?: number; cross?: number; slide?: number };
 };
 
 /** A set: (walk), stand, get on, hold the start, reps, get off, stand. */
@@ -227,9 +261,22 @@ export function cameraSet(kind: 'pullup' | 'dip', reps: Rep[], shot: Shot, plan:
   const n = rng(shot.seed ?? 3), m = rng((shot.seed ?? 3) + 7);
   const out: Frame[] = [];
   let t = 0, shift: P3 = [0, 0, 0], mountedAt = -1;
+  let dark = 0;
   const push = (b: Body) => {
     if (plan.phoneAt !== undefined && mountedAt >= 0 && t - mountedAt >= plan.phoneAt * 1000) shift = plan.phoneShift ?? [0.15, 0.1, 0];
-    out.push(shoot(t, b, shot, n, shift)); t += DT;
+    const p = plan.passer;
+    const since = mountedAt >= 0 ? (t - mountedAt) / 1000 : -1;
+    if (dark > 0) { out.push({ t: Math.round(t), j: {} }); dark -= DT; }
+    else if (p && since >= p.at && since < p.at + p.dur) {
+      // slide: the tracker does not jump to the passer, it drifts onto them over `slide` seconds and back (VIDEO mode).
+      const u = since - p.at, w = p.slide ? Math.min(1, u / p.slide, (p.dur - u) / p.slide) : 1;
+      const q = passerBody(u, p.dur, shot.cam, p);
+      const m: Body = {};
+      for (const k of Object.keys(b) as Joint[]) m[k] = q[k] ? [b[k]![0] * (1 - w) + q[k]![0] * w, b[k]![1] * (1 - w) + q[k]![1] * w, b[k]![2] * (1 - w) + q[k]![2] * w] : b[k];
+      out.push(shoot(t, m, shot, n, shift));
+    }
+    else out.push(shoot(t, b, shot, n, shift));
+    t += DT;
   };
   const rest = 170;
   const body = (e: number, swing = 0) => (kind === 'pullup' ? pullBody(e, swing) : dipBody(e));
@@ -259,9 +306,11 @@ export function cameraSet(kind: 'pullup' | 'dip', reps: Rep[], shot: Shot, plan:
       for (let k = 1; k <= f; k++) push(body(a + (b - a) * ((1 - Math.cos(Math.PI * (k / f))) / 2), (r.swing ?? 0) * Math.sin(2 * Math.PI * (t / 1000) * 0.9)));
     };
     ease(from, target, r.up ?? 1.0);
-    for (let k = 0; k < (r.hold ?? 0.25) * FPS; k++) push(body(target, (r.swing ?? 0) * Math.sin(2 * Math.PI * (t / 1000) * 0.9)));
+    if (r.lostTop) dark = r.lostTop * 1000;
+    for (let k = 0; k < ((r.hold ?? 0.25) + (r.lostTop ?? 0)) * FPS; k++) push(body(target, (r.swing ?? 0) * Math.sin(2 * Math.PI * (t / 1000) * 0.9)));
     ease(target, back, r.down ?? 1.2);
-    for (let k = 0; k < (r.rest ?? 0.6) * FPS; k++) push(body(back + wob(), (r.swing ?? 0) * Math.sin(2 * Math.PI * (t / 1000) * 0.9)));
+    if (r.lost) dark = r.lost * 1000;
+    for (let k = 0; k < ((r.rest ?? 0.6) + (r.lost ?? 0)) * FPS; k++) push(body(back + wob(), (r.swing ?? 0) * Math.sin(2 * Math.PI * (t / 1000) * 0.9)));
     from = back;
   }
   for (let k = 1; k <= mount; k++) push(blend(body(from), standing(), k / mount));

@@ -394,9 +394,12 @@ export const SUPPORT = {
     LOCK_ELBOW: 150,
     /** Frames a new state must hold before the counter believes it (start, top, rest). */
     HOLD_FRAMES: 3,
-    /** Median filter length on each signal, then an EMA with this weight on the newest value. */
+    /**
+     * Median filter length on each signal, then an EMA with this weight on the newest value. EMA 1 = off: the counter
+     * runs a 1 Euro filter on the progress instead (TRACK.EURO_*), so median -> 1 Euro, with no extra lag (was 0.5).
+     */
     MEDIAN: 5,
-    EMA: 0.5,
+    EMA: 1,
     /** Hips (or shoulders when the hips are not seen) moving sideways more than this (SW, over the rep) = swinging: a tip only. */
     SWING: 0.75,
     SWING_SCORE: 0.8,
@@ -479,7 +482,7 @@ export const SUPPORT = {
     LOCK_ELBOW: 150,
     HOLD_FRAMES: 3,
     MEDIAN: 5,
-    EMA: 0.5,
+    EMA: 1,
     FULL_FRAMES: 2,
     MIN_ATTEMPT_MS: 700,
     READY_MS: 300,
@@ -492,6 +495,92 @@ export const SUPPORT = {
     TRACE_FRAMES: 300,
   },
 
+  /**
+   * Pull-up / dip tracking and the counting session (support/track.ts, support/cycle.ts). Real phone video after PR #29:
+   * shallow back-to-back pull-ups merged into one, and a person walking past the phone made a phantom attempt.
+   * L = torso length in the picture (see createBodyScale). SYNTHETIC tuning only so far.
+   */
+  TRACK: {
+    /** Joint visibility hysteresis: admitted at or above VIS_ADMIT, dropped below VIS_DROP. */
+    VIS_ADMIT: 0.6,
+    VIS_DROP: 0.4,
+    /** Within this share of the picture's edge (or outside it) a landmark is the detector's guess, not seen. */
+    EDGE_FRAC: 0.02,
+    /** Running median of this many frames for L; a frame changing L by more than L_REJECT is not added. */
+    L_FRAMES: 30,
+    L_REJECT: 0.3,
+    /** Hips lost before L exists: shoulder width x this (torso length is about 1.4 shoulder widths)... */
+    TORSO_PER_SW: 1.4,
+    /** ...or the upper arm x this (torso 0.5 m, upper arm 0.3 m), whichever is larger (side-on the width is near 0). */
+    TORSO_PER_UA: 1.67,
+    /** L must be within this range (picture heights) to arm: not a speck in the distance, not a body over the lens. */
+    L_MIN: 0.05,
+    L_MAX: 0.9,
+    /** Identity switch / glitch: torso or shoulder width changing by more than this in one frame... */
+    GLITCH_SCALE: 0.35,
+    /** ...or a key joint jumping more than this x L in one frame (one frame = GLITCH_FRAME_MS; slower frames allow more). */
+    GLITCH_JUMP: 0.3,
+    GLITCH_FRAME_MS: 66,
+    /** The glitch check compares with the median of this many earlier frames (and needs 2 frames in a row). */
+    GLITCH_REF: 5,
+    /** ARMED: the start posture, shoulders admitted, L in range and drift under ARM_DRIFT (x L) for ARM_MS. */
+    ARM_MS: 700,
+    ARM_DRIFT: 0.25,
+    /** Drift is measured on the median of this many frames' anchor points (one noisy frame is not a step). */
+    DRIFT_MEDIAN: 5,
+    /** After a PAUSE (tracking lost), the hang / support must be held this long again. */
+    REARM_MS: 500,
+    /** Tracking loss tiers: up to HOLD_GAP_MS hold the last value; up to FREEZE_MS freeze the cycle; then PAUSED. */
+    HOLD_GAP_MS: 300,
+    FREEZE_MS: 1500,
+    /**
+     * Not a rep, dropped silently (a tracker sliding onto someone walking past, the synthetic repro of the real phantom):
+     * the motion axis turning more than AXIS_JUMP_DEG from where it was at READY; the shoulders travelling sideways
+     * more than SIDE_MIN x L AND more than SIDE_RATIO x their travel along the axis; or, after a freeze, the body back
+     * more than RESUME_JUMP x L away or RESUME_SCALE bigger / smaller than before the gap; or, during an attempt, the
+     * body's own size (median of a few frames) more than SCALE_DRIFT away from L (someone nearer the lens). The sideways
+     * rule is for pull-ups only: in a dip the shoulders really do travel forward about as much as down.
+     */
+    AXIS_JUMP_DEG: 10,
+    SIDE_MIN: 0.35,
+    SIDE_RATIO: 1.0,
+    RESUME_JUMP: 0.5,
+    RESUME_SCALE: 0.3,
+    SCALE_DRIFT: 0.3,
+    /** Rest level: the REST_PCT percentile of slow samples (|speed| < REST_SPEED progress/s) over REST_WINDOW_MS. */
+    REST_PCT: 0.2,
+    REST_SPEED: 0.6,
+    REST_WINDOW_MS: 15000,
+    REST_MIN: 10,
+    REST_LO: -0.25,
+    REST_HI: 0.5,
+    /** 1 Euro filter on the progress signal (after the model's median): min cutoff Hz, beta in torso lengths / s. */
+    EURO_MIN_CUTOFF: 1,
+    EURO_BETA: 4,
+    /**
+     * STRICT return (the #28 rule): an attempt ends only back near the rest level with straight arms. Off by default:
+     * GENEROUS return ends it when the signal falls to RETURN_FRAC of this cycle's own peak, so back-to-back shallow
+     * reps count one by one without a full re-lock. The next attempt needs a rise of NEXT_RISE above the low point.
+     */
+    RETURN_STRICT: false,
+    RETURN_FRAC: 0.5,
+    NEXT_RISE: 0.2,
+    /**
+     * Range-based pull-ups (the bar and wrists out of the picture, chin-over-bar can't be seen): R_ref is the expected
+     * full range, seeded with RANGE_PRIOR torso lengths and then an EMA (RANGE_EMA) of counted peaks, kept between
+     * RANGE_MIN and RANGE_MAX (a run of partial reps cannot drag it down). Counted at COUNT_FRAC of R_ref and always at
+     * least COUNT_MIN torso lengths; below NOISE silent; in between one merged "partial" tip.
+     */
+    RANGE_PRIOR: 0.65,
+    RANGE_EMA: 0.25,
+    RANGE_MIN: 0.45,
+    RANGE_MAX: 1.0,
+    COUNT_FRAC: 0.4,
+    COUNT_MIN: 0.15,
+    NOISE: 0.12,
+    /** A cycle counts as range-based when the wrists were unseen in at least this share of its frames. */
+    RANGE_SHARE: 0.5,
+  },
   /** Squats (and later lunges). */
   SQUAT: {
     /**

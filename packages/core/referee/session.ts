@@ -47,6 +47,11 @@ export type Live = {
   mode: 'normal' | ScaleView;
   /** Support checks with a posture gate: in a push-up position long enough for rep attempts to count. */
   inPosition: boolean | null;
+  /**
+   * Pull-ups counted by the body's own range because the bar and wrists are not in the picture (RANGE_LABEL). Shown
+   * as a label, so the screen never claims chin-over-bar it could not see.
+   */
+  rangeBased?: boolean;
   /** Numbers for the hidden debug view: primary angle, whether it was inferred, live fault values. */
   debug: Record<string, number | string | boolean | null>;
 };
@@ -68,7 +73,7 @@ export type SetResult = {
 };
 
 export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions = {}) {
-  const counter = ex.kind === 'reps' ? createRepCounter(ex, opts) : createHoldCounter(ex, opts);
+  const counter = ex.kind === 'reps' ? createRepCounter(ex, { ...opts, aspect }) : createHoldCounter(ex, opts);
   const phaseNow = (): Phase | 'hold' => ('phase' in counter ? counter.phase as Phase : 'hold');
   // Any angle: the camera may face the person, so "turn sideways" is not a warning, the 3D fault measures are used,
   // and the anti-cheat watches the joints that stay in view from the front (the feet hide behind the body).
@@ -260,6 +265,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         tip: (cycle ? repCounter!.tip : null) ?? supLive?.tip ?? (notStanding && !SUPPORT.ENFORCE ? NOT_STANDING : null) ?? (view === 'front' && sup?.frontTip ? sup.frontTip : null),
         mode: 'normal',
         inPosition: inPos,
+        rangeBased: cycle ? repCounter!.rangeBased : false,
         debug: { ...debug, ...(position ? { position: inPos } : {}) },
       };
       return state;

@@ -66,7 +66,19 @@ for (const kind of KINDS) {
 
 // ---------- partials ----------
 
-for (const cam of Object.keys(CAMS)) {
+// Floor camera: the bar and the wrists are out of the picture, so pull-ups are counted by the person's own range
+// (TRACK.COUNT_FRAC of R_ref): a 3/4 pull counts there, a smaller one gets ONE "partial" tip, a tiny one is silent.
+test('pull-up, floor camera (bar not in view, range-based): 3/4 pull counts, a smaller one = ONE "partial" tip, tiny = silent', () => {
+  for (const seed of [1, 2, 3]) {
+    assert.equal(showReps(go('pullup', 'floor', [{}, { top: PULL_TOP + 25 }, {}], seed).reps), JSON.stringify([[true, null], [true, null], [true, null]]), `seed ${seed}`);
+    assert.equal(showReps(go('pullup', 'floor', [{}, { top: PULL_TOP + 75 }, {}], seed).reps), JSON.stringify([[true, null], [true, null]]), `seed ${seed}`);
+  }
+  for (const seed of [1, 3]) {
+    assert.equal(showReps(go('pullup', 'floor', [{}, { top: PULL_TOP + 55 }, {}], seed).reps), JSON.stringify([[true, null], [false, PULLUP_REASONS.partial], [true, null]]), `seed ${seed}`);
+  }
+});
+
+for (const cam of Object.keys(CAMS).filter((c) => c !== 'floor')) {
   test(`pull-up, ${cam} camera: a partial pull = ONE "not counted" with the tip; a small one is silent`, () => {
     // Elbow 25° short of the top: about 3/4 of the way.
     const partial = go('pullup', cam, [{}, { top: PULL_TOP + 25 }, {}], 2).reps;
