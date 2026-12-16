@@ -50,6 +50,11 @@ export function createPositionGate() {
   let active = false, since: number | null = null, lostSince: number | null = null;
   return {
     get active() { return active; },
+    /**
+     * Not armed yet, but in position (never out of it since) for HOLD_MS by `t`: it would have armed if the posture
+     * had been readable meanwhile (during a squat it reads "unknown"). The session counts a first rep ending then.
+     */
+    due(t: number): boolean { return !active && since !== null && t - since >= P.HOLD_MS; },
     push(v: boolean | null, t: number): boolean {
       if (v === true) {
         lostSince = null;

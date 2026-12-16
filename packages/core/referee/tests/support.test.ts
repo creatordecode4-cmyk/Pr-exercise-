@@ -365,9 +365,10 @@ test('support, squat: leaning on something between reps is caught [ENFORCE on]',
   const { reps } = run(squat, squatSet([40, 40, 40], { per: (i) => ({ lean: i === 1 ? 42 : 5 }) }));
   assert.equal(reps[0].valid, true, reasons(reps));
   assert.equal(reps[1].reason, CHEAT_MESSAGES.lean.strong, reasons(reps));
-  // Leaning at the top closes the standing gate (support/squat.ts): the next squat, started less than a second after
-  // standing straight again, is not attempted at all.
-  assert.equal(reps.length, 2, reasons(reps));
+  // Leaning at the top closes the standing gate (support/squat.ts). Since #32 the next squat, started right after
+  // standing straight again, is counted (no dead time after a rejected rep; retroactive first rep).
+  assert.equal(reps.length, 3, reasons(reps));
+  assert.equal(reps[2].valid, true, reasons(reps));
 });
 
 test('support, squat: noisy hidden joints never reject clean reps (5 seeds)', () => {

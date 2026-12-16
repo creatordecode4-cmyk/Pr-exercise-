@@ -241,3 +241,24 @@ export type RepEvent = {
 };
 
 export type Phase = 'waiting' | 'up' | 'goingDown' | 'bottom' | 'goingUp';
+
+/**
+ * One judged or ignored movement, for the decision log (?debug=1, Save landmarks, the replay tool). Every attempt the
+ * counter saw ends in exactly one of these:
+ *   counted      a valid rep;
+ *   partial      counted with a tip (e.g. not fully locked out, partial depth);
+ *   not_counted  judged and rejected ("not counted": too fast, not deep enough, camera problem...);
+ *   silent       a movement ignored without a "not counted" (below the attempt threshold, too short, a spike);
+ *   dropped      an attempt in progress thrown away (out of position, tracking lost, the gate not armed yet).
+ */
+export type Decision = {
+  /** ms since the set's first frame. */
+  at_ms: number;
+  kind: 'counted' | 'partial' | 'not_counted' | 'silent' | 'dropped';
+  /** The exact reason in plain words (for counted reps: the tip, or null). */
+  reason: string | null;
+  /** How far the movement went (degrees of the main angle, or progress for pull-ups / dips), if known. */
+  excursion?: number | null;
+  /** The threshold it was judged against, in words (e.g. "attempt needs 35° from the top"). */
+  need?: string | null;
+};
