@@ -54,6 +54,8 @@ const PULL_NOTE = 'Best effort: counts reps from your elbow angle and checks chi
 const DIP_NOTE = 'Best effort: counts reps from your elbow angle and checks depth. Cannot check your shoulders or the support you use.';
 
 type Row = Omit<CatalogExercise, 'camera' | 'referee' | 'cameraNote' | 'dbId' | 'unit'> & Partial<CatalogExercise>;
+/** Lunges: what the camera does (support/lunge.ts). */
+const LUNGE_NOTE = 'Best effort: counts each leg\'s rep from how far your hips come down, any camera angle. Tuned on generated data only.';
 const manual = (r: Row): CatalogExercise => ({ unit: 'reps', camera: 'none', referee: null, cameraNote: NO_CAMERA, dbId: null, ...r });
 
 export const CATALOG: readonly CatalogExercise[] = [
@@ -158,13 +160,21 @@ export const CATALOG: readonly CatalogExercise[] = [
   manual({ id: 'reverse_lunge', name: 'Reverse lunge', category: 'legs', equipment: 'none', difficulty: 'Medium', muscles: ['glutes', 'quads', 'hamstrings'],
     howTo: 'Step one foot back, lower until the back knee nearly touches the floor, push back up, switch legs.',
     cues: ['Front knee over the ankle', 'Torso upright', 'Back knee toward the floor'],
-    camera: 'basic', referee: 'reverse_lunge', cameraNote: 'Best effort: counts reps and checks depth and lean. Tuned on generated data only.', dbId: 'reverse_lunge' }),
+    camera: 'basic', referee: 'reverse_lunge', cameraNote: LUNGE_NOTE, dbId: 'reverse_lunge' }),
+  // Same lunge referee (it measures the hips coming down towards the feet, whichever way the step goes); no database
+  // row, so counted on screen only.
   manual({ id: 'forward_lunge', name: 'Forward lunge', category: 'legs', equipment: 'none', difficulty: 'Medium', muscles: ['quads', 'glutes'],
     howTo: 'Step forward, lower until both knees are at about 90°, push back to standing, switch legs.',
-    cues: ['Big enough step that the front knee stays over the ankle', 'Torso upright', 'Push through the front heel'] }),
+    cues: ['Big enough step that the front knee stays over the ankle', 'Torso upright', 'Push through the front heel'],
+    camera: 'basic', referee: 'reverse_lunge', cameraNote: LUNGE_NOTE }),
+  manual({ id: 'walking_lunge', name: 'Walking lunge', category: 'legs', equipment: 'none', difficulty: 'Medium', muscles: ['quads', 'glutes', 'hamstrings'],
+    howTo: 'Lunge forward, bring the back foot through to the next step and lunge again, walking across the room.',
+    cues: ['Phone at your side, far enough that the whole walk fits', 'Torso upright', 'Back knee toward the floor'],
+    camera: 'basic', referee: 'reverse_lunge', cameraNote: LUNGE_NOTE }),
   manual({ id: 'split_squat', name: 'Bulgarian split squat', category: 'legs', equipment: 'chair', difficulty: 'Hard', muscles: ['quads', 'glutes'],
     howTo: 'Back foot on a chair behind you, lower on the front leg until the thigh is about level, stand up.',
-    cues: ['Most weight on the front leg', 'Chair against a wall', 'Go down straight, not forward'] }),
+    cues: ['Most weight on the front leg', 'Chair against a wall', 'Go down straight, not forward'],
+    camera: 'basic', referee: 'reverse_lunge', cameraNote: LUNGE_NOTE + ' Rear foot on the chair: not tested yet.' }),
   manual({ id: 'glute_bridge', name: 'Glute bridge', category: 'legs', equipment: 'none', difficulty: 'Easy', muscles: ['glutes', 'hamstrings', 'lower back'],
     howTo: 'Lie on your back, knees bent, feet flat, lift your hips until your body is straight from knees to shoulders, lower.',
     cues: ['Squeeze your glutes at the top', 'Don’t arch your lower back', 'Push through your heels'] }),

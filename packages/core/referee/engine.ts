@@ -196,7 +196,8 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepC
   let stallA = -Infinity, stallT = 0;
   const log: Decision[] = [];
   const note = (t: number, kind: Decision['kind'], reason: string | null, need: string | null = null) => {
-    log.push({ at_ms: t, kind, reason, excursion: Number.isFinite(low) && Number.isFinite(topA) ? round(topA - low) : null, need });
+    const leg = 'lead' in measure ? (measure as { lead: 'left' | 'right' | null }).lead : undefined;
+    log.push({ at_ms: t, kind, reason, excursion: Number.isFinite(low) && Number.isFinite(topA) ? round(topA - low) : null, need, ...(leg !== undefined ? { leg } : {}) });
     if (log.length > 400) log.shift();
   };
   /** Back up by RETURN_FRAC of this rep's own excursion and at least at the attempt's start angle. */

@@ -22,8 +22,9 @@ const FRAME: Record<GuideKind, { w: number; h: number; at: Record<GuideView, [nu
   pushup: { w: 160, h: 96, at: { side: [128, 84], front: [80, 84] }, scale: { side: 82, front: 105 } },
   pullup: { w: 100, h: 150, at: { side: [50, 142], front: [50, 142] }, scale: { side: 58, front: 58 } },
   dip: { w: 100, h: 150, at: { side: [50, 142], front: [50, 142] }, scale: { side: 68, front: 68 } },
+  lunge: { w: 100, h: 150, at: { side: [50, 138], front: [50, 138] }, scale: { side: 70, front: 76 } },
 };
-const DOING: Record<GuideKind, string> = { squat: 'squatting', pushup: 'doing push-ups', pullup: 'doing pull-ups', dip: 'doing dips' };
+const DOING: Record<GuideKind, string> = { squat: 'squatting', pushup: 'doing push-ups', pullup: 'doing pull-ups', dip: 'doing dips', lunge: 'lunging' };
 
 function Figure({ kind, view, still }: { kind: GuideKind; view: GuideView; still: boolean }) {
   const f = FRAME[kind];

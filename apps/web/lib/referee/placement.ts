@@ -3,8 +3,8 @@
 // Body (metres, y UP): thigh 0.45, shin 0.45, torso 0.5, upper arm 0.3, forearm 0.28 (same stick body as the
 // referee's synthetic tests). One figure is drawn as a few polylines: legs, torso, arms, plus a head circle.
 
-/** Which animated guide an exercise has. null = none yet (lunges, rows, planks). */
-export type GuideKind = 'squat' | 'pushup' | 'pullup' | 'dip';
+/** Which animated guide an exercise has. null = none yet (rows, planks). */
+export type GuideKind = 'squat' | 'pushup' | 'pullup' | 'dip' | 'lunge';
 export type GuideView = 'side' | 'front';
 
 const PUSHUP_IDS = new Set(['pushup', 'knee_pushup', 'diamond_pushup', 'wide_pushup', 'knuckle_pushup', 'incline_pushup', 'decline_pushup']);
@@ -15,6 +15,7 @@ const BAR_DIPS = new Set(['dip', 'parallel_dips', 'assisted_dips']);
 /** `exerciseId`: the referee rule's id; `catalogId`: the exercise picked (several share one rule). */
 export function guideKind(exerciseId: string, catalogId: string = exerciseId): GuideKind | null {
   if (exerciseId === 'squat') return 'squat';
+  if (exerciseId === 'reverse_lunge') return 'lunge'; // forward, reverse, walking lunges and split squats share it
   if (PUSHUP_IDS.has(exerciseId)) return 'pushup';
   if (exerciseId === 'pullup') return 'pullup';
   if (exerciseId === 'dip') return BAR_DIPS.has(catalogId) ? 'dip' : null;
@@ -144,11 +145,52 @@ export function dipPose(elbowDeg: number, view: GuideView): Pose {
   return { lines: out, head: [0, sy + 0.2] };
 }
 
+/** The knee of a two-link leg from hip H to ankle A (equal links), bent toward +x (forward). */
+function kneeOf(H: Pt, A: Pt): Pt {
+  const dx = A[0] - H[0], dy = A[1] - H[1], d = Math.min(THIGH + SHIN - 1e-6, Math.hypot(dx, dy));
+  const off = Math.sqrt(Math.max(0, THIGH * THIGH - (d / 2) ** 2));
+  let px = -dy / d, py = dx / d;
+  if (px < 0) { px = -px; py = -py; }
+  return [(H[0] + A[0]) / 2 + off * px, (H[1] + A[1]) / 2 + off * py];
+}
+
+/**
+ * Lunge, t 0 standing -> 1 at the bottom: the front foot steps out first (by t = 0.3), then the hips go down until the
+ * back knee is near the floor. Side: profile facing right. Front: facing the phone, the back leg goes away from it.
+ */
+export function lungePose(t: number, view: GuideView): Pose {
+  const step = Math.min(1, t / 0.3), down = Math.max(0, (t - 0.3) / 0.7);
+  const S = 0.8 * step;
+  const hipY = Math.min(0.98 - 0.45 * down, Math.sqrt(Math.max(0, 0.898 ** 2 - (0.45 * S) ** 2)) + 0.08);
+  if (view === 'side') {
+    const H: Pt = [0, hipY], Af: Pt = [0.45 * S, 0.08], Ar: Pt = [-0.45 * S, 0.08 + 0.07 * step];
+    const Sh: Pt = [0.02, hipY + TORSO], E: Pt = [0.06, Sh[1] - UPPER], W: Pt = [0.1, Sh[1] - UPPER - FORE];
+    return {
+      lines: [[[Af[0] + 0.15, 0.02], Af, kneeOf(H, Af), H], [[Ar[0] + 0.12, 0.02], Ar, kneeOf(H, Ar), H], [H, Sh], [Sh, E, W]],
+      head: [Sh[0] + 0.06, Sh[1] + 0.17],
+    };
+  }
+  // Front: the legs go toward / away from the phone, so they look short; the front knee bends out over the foot and
+  // the back knee drops toward the floor between the feet.
+  const kf: Pt = [0.16, hipY - 0.45 * (1 - 0.35 * down)], kr: Pt = [-0.1, Math.max(0.12, hipY - 0.45)];
+  return {
+    lines: [
+      [[0.2, 0.0], [0.18, 0.06], kf, [0.12, hipY]],
+      [[-0.1, 0.12 * step], [-0.11, 0.1 + 0.08 * step], kr, [-0.12, hipY]],
+      [[0.12, hipY], [-0.12, hipY]], [[0, hipY], [0, hipY + TORSO]], [[0.2, hipY + TORSO], [-0.2, hipY + TORSO]],
+      [[0.2, hipY + TORSO], [0.24, hipY + TORSO - UPPER], [0.25, hipY + TORSO - UPPER - FORE]],
+      [[-0.2, hipY + TORSO], [-0.24, hipY + TORSO - UPPER], [-0.25, hipY + TORSO - UPPER - FORE]],
+    ],
+    head: [0, hipY + TORSO + 0.17],
+  };
+}
+
 /** t: 0 = top, 1 = bottom of the movement (pull-ups: 0 = dead hang, 1 = chin over the bar). */
 export const pose = (kind: GuideKind, view: GuideView, t: number): Pose =>
   kind === 'squat' ? squatPose(178 - 108 * t, view)
     : kind === 'pushup' ? pushupPose(170 - 85 * t, view)
     : kind === 'pullup' ? pullupPose(170 - 130 * t, view)
+    : kind === 'lunge' ? lungePose(t, view)
     : dipPose(170 - 80 * t, view);
 
 /** Metres -> picture units: x right, y DOWN, origin at `at` (the floor point under the figure), `scale` units per m. */
@@ -190,6 +232,11 @@ export const GUIDE_TEXT: Record<GuideKind, { distance: string; side: string; fro
     distance: 'Phone in front or at the side, fixed (not in your hand). Phone on the floor looking up works if shoulders and elbows are visible, 1.5-2 m away is best',
     side: 'Your side faces the phone. Best accuracy.',
     front: 'You face the phone, or your back does. Works too: legs may be cut off.',
+  },
+  lunge: {
+    distance: 'Side view, whole body in frame, 2 m away (walking lunges: further back, so the whole walk fits)',
+    side: 'Your side faces the phone. Best accuracy.',
+    front: 'Front view works too: depth is estimated from your hips.',
   },
   dip: {
     distance: 'Phone fixed at the side of the bars, about 2 m away. Phone on the floor looking up works if shoulders and elbows are visible, 1.5-2 m away is best',

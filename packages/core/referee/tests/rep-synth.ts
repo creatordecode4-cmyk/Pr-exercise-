@@ -67,6 +67,36 @@ export function squatBody(kneeDeg: number, x0 = 0): Body {
   return bothSides({ shoulder: S, elbow: along(S, W, 0.5), wrist: W, hip: H, knee: K, ankle: A, heel: add(A, [-0.05, -0.06]), foot_index: add(A, [0.15, -0.06]), nose: add(S, [0.08, 0.2]) });
 }
 
+/**
+ * Lunge, side view (#33: before this the lunge used the squat body, with no stride). `kneeDeg` = the front knee at
+ * this point of the rep (178 standing, ~88 at the bottom): the feet step apart (front foot forward, rear foot back on
+ * its toes) as the hips come down from 0.98 m to 0.53 m; two-link legs, knees bending forward, torso upright.
+ */
+export function lungeBody(kneeDeg: number, x0 = 0): Body {
+  const u = Math.max(0, Math.min(1.1, (178 - kneeDeg) / 90));
+  const S = 0.85 * Math.min(1, u / 0.15); // stride: the step comes first, then the hips go down
+  const fA: P = [x0 + 0.55 * S, 0.08], rA: P = [x0 - 0.45 * S, 0.08 + 0.07 * Math.min(1, S / 0.4)];
+  const reach = (a: P) => Math.sqrt(Math.max(0, (THIGH + SHIN - 0.002) ** 2 - (a[0] - x0) ** 2)) + a[1];
+  const H: P = [x0, Math.min(0.98 - 0.45 * Math.min(1, u), reach(fA), reach(rA))];
+  const knee = (a: P): P => {
+    const dx = a[0] - H[0], dy = a[1] - H[1], d = Math.min(THIGH + SHIN - 1e-6, Math.hypot(dx, dy));
+    const off = Math.sqrt(Math.max(0, THIGH * THIGH - (d / 2) ** 2));
+    let px = -dy / d, py = dx / d;
+    if (px < 0) { px = -px; py = -py; } // knees bend forward (+x)
+    return [(H[0] + a[0]) / 2 + off * px, (H[1] + a[1]) / 2 + off * py];
+  };
+  const S2 = add(H, [0.02, TORSO]), W = add(S2, [0.04, -(UPPER + FORE)]);
+  const legs = (a: P, front: boolean) => ({ knee: knee(a), ankle: a, heel: add(a, [-0.05, front ? -0.06 : -0.01]), foot_index: add(a, [0.15, -0.06]) });
+  const fl = legs(fA, true), rl = legs(rA, false);
+  const out: Body = { nose: add(S2, [0.08, 0.2]) };
+  for (const s of ['left', 'right'] as const) {
+    const l = s === 'left' ? fl : rl;
+    out[`${s}_shoulder`] = S2; out[`${s}_elbow`] = along(S2, W, 0.5); out[`${s}_wrist`] = W; out[`${s}_hip`] = H;
+    out[`${s}_knee`] = l.knee; out[`${s}_ankle`] = l.ankle; out[`${s}_heel`] = l.heel; out[`${s}_foot_index`] = l.foot_index;
+  }
+  return out;
+}
+
 /** Standing with the arms down by the sides, side view (walking in, before getting down for push-ups). */
 export function standBody(x0 = 0, swing = 0): Body {
   const A: P = [x0, 0.08], K = add(A, [0, SHIN]), H = add(K, [0, THIGH]), S = add(H, [0, TORSO]);
@@ -83,7 +113,7 @@ function lerpBody(a: Body, b: Body, u: number): Body {
 export type Kind = 'push' | 'knee_push' | 'raised_push' | 'squat' | 'lunge';
 /** The body for an angle of this kind at the top / at an angle. */
 export function bodyOf(kind: Kind, a: number): Body {
-  return kind === 'squat' || kind === 'lunge' ? squatBody(a) : pushBody(a, { knees: kind === 'knee_push', hands: kind === 'raised_push' ? 0.45 : 0 });
+  return kind === 'lunge' ? lungeBody(a) : kind === 'squat' ? squatBody(a) : pushBody(a, { knees: kind === 'knee_push', hands: kind === 'raised_push' ? 0.45 : 0 });
 }
 export const TOP: Record<Kind, number> = { push: 170, knee_push: 170, raised_push: 170, squat: 178, lunge: 178 };
 
@@ -128,7 +158,7 @@ export function scenario(kind: Kind, segs: Seg[], cam: { seed?: number; legs?: '
       const m = frames(s.getIn);
       if (standing) {
         // walk in from the left and stop where the reps happen
-        for (let k = 1; k <= m; k++) { const u = k / m; emit(squatBody(top, -1.2 * (1 - u))); }
+        for (let k = 1; k <= m; k++) { const u = k / m; emit(kind === 'lunge' ? lungeBody(top, -1.2 * (1 - u)) : squatBody(top, -1.2 * (1 - u))); }
       } else {
         const a = standBody(-0.2), b = bodyOf(kind, top);
         for (let k = 1; k <= m; k++) emit(lerpBody(a, b, k / m));

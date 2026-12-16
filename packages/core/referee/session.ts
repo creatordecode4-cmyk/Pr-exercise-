@@ -121,7 +121,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   };
   const position = sup?.position ? createPositionGate() : null;
   // Standing exercises (squat): standing in view, not walking. Push-ups: in a push-up position.
-  const standing = sup?.position === 'standing' ? createStandingCheck() : null;
+  const standing = sup?.position === 'standing' ? createStandingCheck({ travels: sup.travels }) : null;
   const live = faultsOf(ex, opts).filter((f) => f.live);
   const liveMeasure = live.map((f) => counter.measureOf(f.id) ?? f.measure);
   const smoothLive = live.map(() => movingAverage(SMOOTHING_WINDOW));
@@ -165,7 +165,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     const out = taint ? { ...timed, valid: false, reason: INTEGRITY_REASONS[taint] } : timed;
     taint = null;
     reps.push(out);
-    decide({ at_ms: t, kind: !out.valid ? 'not_counted' : out.reason ? 'partial' : 'counted', reason: out.reason, excursion: c?.excursion ?? null, need: c?.need ?? null });
+    decide({ at_ms: t, kind: !out.valid ? 'not_counted' : out.reason ? 'partial' : 'counted', reason: out.reason, excursion: c?.excursion ?? null, need: c?.need ?? null, ...(c?.leg !== undefined ? { leg: c.leg } : {}) });
     return out;
   };
 
@@ -279,7 +279,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       syncDecisions();
 
       const ratio = facingRatio(p);
-      const facing = !any && !cycle && ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
+      const facing = !any && !cycle && !sup?.anyView && ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
       const reps_ = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
       const view = reps_?.view ?? null;
       let failing = false;

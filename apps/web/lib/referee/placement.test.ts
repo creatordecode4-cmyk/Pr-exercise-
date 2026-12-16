@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AUTO_GUIDE_MS, cantCount, GUIDE_TEXT, dipPose, guideKind, keyframes, pose, pullupPose, pushupPose, squatPose, type StuckInput } from './placement.ts';
+import { AUTO_GUIDE_MS, cantCount, GUIDE_TEXT, dipPose, guideKind, keyframes, lungePose, pose, pullupPose, pushupPose, squatPose, type StuckInput } from './placement.ts';
 
 const RAD = Math.PI / 180;
 const angleAt = (a: number[], b: number[], c: number[]) => {
@@ -8,14 +8,16 @@ const angleAt = (a: number[], b: number[], c: number[]) => {
   return Math.acos((u[0] * v[0] + u[1] * v[1]) / (Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]))) / RAD;
 };
 
-test('placement: squats, push-ups, pull-ups and dips have an animated guide; the rest none yet', () => {
+test('placement: squats, push-ups, pull-ups, dips and lunges have an animated guide; the rest none yet', () => {
+  assert.equal(guideKind('reverse_lunge', 'forward_lunge'), 'lunge');
+  assert.equal(guideKind('reverse_lunge', 'walking_lunge'), 'lunge');
   assert.equal(guideKind('squat'), 'squat');
   for (const id of ['pushup', 'knee_pushup', 'wide_pushup', 'diamond_pushup']) assert.equal(guideKind(id), 'pushup', id);
   assert.equal(guideKind('pullup'), 'pullup');
   assert.equal(guideKind('dip'), 'dip');
   assert.equal(guideKind('dip', 'parallel_dips'), 'dip');
   for (const id of ['bench_dips', 'chair_dips']) assert.equal(guideKind('dip', id), null, `${id}: hands behind, not the bars picture`);
-  for (const id of ['reverse_lunge', 'plank', 'pike_pushup']) assert.equal(guideKind(id), null, id);
+  for (const id of ['plank', 'pike_pushup']) assert.equal(guideKind(id), null, id);
 });
 
 test('placement: pull-up and dip figures keep the hands on the bar and have the elbow angle drawn', () => {
@@ -59,7 +61,7 @@ test('placement: from the front the hips go down and the thighs look shorter at 
 });
 
 test('placement: every keyframe of a line has the same number of points (SVG can only tween those)', () => {
-  for (const kind of ['squat', 'pushup', 'pullup', 'dip'] as const) {
+  for (const kind of ['squat', 'pushup', 'pullup', 'dip', 'lunge'] as const) {
     for (const view of ['side', 'front'] as const) {
       const k = keyframes(kind, view, [50, 140], 80);
       assert.equal(k.lines.length, pose(kind, view, 0).lines.length);
@@ -96,4 +98,14 @@ test('placement: the guide shows itself only when counting is stuck, never on pr
 
 test('placement: pull-up and dip guides say a floor camera works when shoulders and elbows are seen', () => {
   for (const k of ['pullup', 'dip'] as const) assert.match(GUIDE_TEXT[k].distance, /floor looking up works if shoulders and elbows are visible, 1\.5-2 m away is best/);
+});
+
+test('placement: the lunge guide steps out first, then the hips go down; text says side view, 2 m, front works too', () => {
+  const top = lungePose(0, 'side'), mid = lungePose(0.3, 'side'), low = lungePose(1, 'side');
+  const feet = (p: ReturnType<typeof lungePose>) => p.lines[0][1][0] - p.lines[1][1][0]; // front ankle x - back ankle x
+  assert.ok(feet(top) < 0.01 && feet(mid) > 0.7, `${feet(top)} ${feet(mid)}`);
+  assert.ok(low.lines[0][3][1] < 0.6 && top.lines[0][3][1] > 0.95, 'hips from about 1 m down to about knee height');
+  assert.ok(lungePose(1, 'front').head[1] < lungePose(0, 'front').head[1] - 0.3);
+  assert.match(GUIDE_TEXT.lunge.distance, /Side view, whole body in frame, 2 m away/);
+  assert.match(GUIDE_TEXT.lunge.front, /Front view works too/);
 });

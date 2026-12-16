@@ -7,6 +7,11 @@
 //  - GPU (WebGL) first, CPU if the browser refuses it;
 //  - lower detection / presence / tracking thresholds, so a lying body is not dropped;
 //  - a lying body is also tried with the picture turned 90° each way (rotate.ts), keeping the best turn;
+//  - up to SUPPORT.PERSON.NUM_POSES bodies are found (2 by default, ?poses=1 for one); the caller picks the person
+//    (core person lock), so a fridge or table taken for a body is not followed;
+//  - when the caller asks (core body tracker: every few seconds, or when the pose looks wrong), a fresh
+//    full-picture detection (IMAGE mode, no tracking box) is added as more candidates; if one of those wins, the
+//    VIDEO model is made again so its tracking box starts on the person;
 //  - the points are cleaned over time (track.ts) before the referee sees them.
 import type { PoseLandmarker, PoseLandmarkerResult } from '@mediapipe/tasks-vision';
 import { referee } from '@pr/core';
@@ -30,6 +35,19 @@ const WARMUP_FRAMES = 10;
 const TIMED_FRAMES = 40;
 /** A turned picture is drawn with its long side at most this many px: plenty for the model (it reads ~256 px). */
 const TURNED_MAX_PX = 640;
+/** A re-detected body whose centre is within this many torso lengths of a tracked one is the same body. */
+const SAME_BODY = 0.3;
+/** Torso length used when the hips are not seen (upper body only), picture heights. */
+const NO_TORSO_SIZE = 0.25;
+
+/** Where a pose is: its torso centre and length, or (no torso seen) the centre of its seen joints. [x, y, size]. */
+function centreOf(f: referee.Frame): [number, number, number] | null {
+  const p = referee.bodyPlace(f);
+  if (p) return [p.c[0], p.c[1], p.size];
+  const seen = Object.values(f.j).filter((l) => l && l[3] >= 0.5);
+  if (!seen.length) return null;
+  return [seen.reduce((a, l) => a + l![0], 0) / seen.length, seen.reduce((a, l) => a + l![1], 0) / seen.length, NO_TORSO_SIZE];
+}
 
 export type PoseStats = {
   tier: Tier; delegate: Delegate; rotation: Rot; frameMs: number; switching: boolean;
@@ -37,19 +55,34 @@ export type PoseStats = {
   lifted: boolean;
   /** The landmark filter's low-light mode (silhouette confidence accepted). */
   low: boolean;
+  /** Poses asked from the model per frame (SUPPORT.PERSON.NUM_POSES, or 1 with ?poses=1). */
+  numPoses: number;
+  /** Re-detections run, and how many of them moved the tracking onto another pose. */
+  redetects: number;
+  retracks: number;
 };
 
 /**
  * `lift`: give the model a shadow-lifted copy of the frame (gamma + light contrast, core config SUPPORT.LIGHT), never
  * the preview. The caller turns it on only when the lighting check says backlit / dark (or ?lift=1 forces it).
  */
-export type DetectOptions = { lift?: boolean };
+export type DetectOptions = {
+  lift?: boolean;
+  /** Picks the person among the candidate poses (index, -1 = none of them). Default: the first. */
+  choose?: (cands: referee.Frame[]) => number;
+  /** Also run a fresh full-picture detection this frame and offer its poses as candidates. */
+  redetect?: boolean;
+};
 
 export type DetectResult = {
   /** For the referee (cleaned points). `j` is empty when nobody is seen. */
   frame: referee.Frame;
   /** Cleaned points with what was filled in, and the raw confidence for the quality dots. */
   tracked: Tracked;
+  /** Candidate poses this frame (tracking + re-detection), the one used (-1 none), and whether it came from re-detection. */
+  poses: number;
+  picked: number;
+  fromRedetect: boolean;
 };
 
 export type Pose = {
@@ -64,13 +97,22 @@ export type Pose = {
 
 type Models = { main: PoseLandmarker; probe: PoseLandmarker; tier: Tier; delegate: Delegate };
 
-async function loadModels(tier: Tier): Promise<Models> {
+/** Poses per frame: the core config, or 1 with ?poses=1 (to compare cost and behaviour). */
+function posesWanted(): number {
+  const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('poses');
+  const n = q ? Number(q) : referee.SUPPORT.PERSON.NUM_POSES;
+  return Number.isInteger(n) && n >= 1 && n <= 4 ? n : referee.SUPPORT.PERSON.NUM_POSES;
+}
+
+async function loadModels(tier: Tier, numPoses: number): Promise<Models> {
   const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision');
   const files = await FilesetResolver.forVisionTasks('/pose');
   const make = (delegate: Delegate, runningMode: 'VIDEO' | 'IMAGE') => PoseLandmarker.createFromOptions(files, {
     baseOptions: { modelAssetPath: MODEL_FILE[tier], delegate },
     runningMode,
-    numPoses: 1, // one person: a second body in view is a pose jump for the anti-cheat, not a second athlete
+    // More than one body: the person lock in core picks the athlete; a fridge or table the model takes for a body
+    // is then a second candidate, not the only one. ~1 more pose's landmark pass per frame (see the README).
+    numPoses,
     ...THRESHOLDS,
   });
   // `main` follows the body frame to frame (VIDEO mode keeps a tracking box). `probe` looks at single turned
@@ -83,8 +125,8 @@ async function loadModels(tier: Tier): Promise<Models> {
   try { return await pair('GPU'); } catch { return await pair('CPU'); }
 }
 
-const toMarks = (res: PoseLandmarkerResult, rot: Rot, aspect: number): Mark[] | null => {
-  const m = res.landmarks[0];
+const toMarks = (res: PoseLandmarkerResult, rot: Rot, aspect: number, i = 0): Mark[] | null => {
+  const m = res.landmarks[i];
   if (!m) return null;
   return m.map((p) => unrotate({ x: p.x, y: p.y, z: p.z, visibility: p.visibility ?? 0 }, rot, aspect));
 };
@@ -93,8 +135,8 @@ const toMarks = (res: PoseLandmarkerResult, rot: Rot, aspect: number): Mark[] | 
  * The model's 3D world landmarks (metres, hips at 0), turned back to the original camera's axes, keyed by referee
  * joint name. They let the referee judge a push-up from any camera angle (front view included). null = none.
  */
-const toWorld = (res: PoseLandmarkerResult, rot: Rot, t: number): referee.Frame['w'] | undefined => {
-  const m = res.worldLandmarks?.[0];
+const toWorld = (res: PoseLandmarkerResult, rot: Rot, t: number, i = 0): referee.Frame['w'] | undefined => {
+  const m = res.worldLandmarks?.[i];
   if (!m) return undefined;
   const flat = flatten(m.map((p) => ({ ...unrotateWorld({ x: p.x, y: p.y, z: p.z }, rot), visibility: 1 })));
   const j = referee.fromFlat(flat, BLAZEPOSE_NAMES, 1, t, referee.FACE_JOINTS).j;
@@ -105,13 +147,17 @@ const toWorld = (res: PoseLandmarkerResult, rot: Rot, t: number): referee.Frame[
 
 /** Loads FULL (LITE if FULL will not load). The slow-phone switch to LITE happens later, while running. */
 export async function loadPose(): Promise<Pose> {
+  const numPoses = posesWanted();
   let models: Models;
-  try { models = await loadModels('full'); } catch { models = await loadModels('lite'); }
+  try { models = await loadModels('full', numPoses); } catch { models = await loadModels('lite', numPoses); }
+  let redetects = 0, retracks = 0;
+  let remaking: Promise<void> | null = null;
 
   const chooser = createRotationChooser();
   let aspect = 4 / 3;
   let lowLight = false, lastLifted = false;
-  const filter = createLandmarkFilter(() => aspect, { light: () => lowLight, seen: referee.SUPPORT.TRACK.RELAX_VIS_DROP, min: referee.SUPPORT.TRACK.LOW_VIS_MIN });
+  // smooth: false — core's steady filter (body tracker) smooths every joint once, after the person is picked.
+  const filter = createLandmarkFilter(() => aspect, { light: () => lowLight, seen: referee.SUPPORT.TRACK.RELAX_VIS_DROP, min: referee.SUPPORT.TRACK.LOW_VIS_MIN, smooth: false });
   const lut = referee.liftTable();
   let liftCanvas: HTMLCanvasElement | null = null, sampleCanvas: HTMLCanvasElement | null = null;
   /** A shadow-lifted copy of `src` (at most TURNED_MAX_PX on its long side), for the model only. */
@@ -153,12 +199,29 @@ export async function loadPose(): Promise<Pose> {
   };
 
   const switchToLite = () => {
-    switching = loadModels('lite').then((lite) => {
+    switching = loadModels('lite', numPoses).then((lite) => {
       if (closed) { lite.main.close(); lite.probe.close(); return; }
       const old = models;
       models = lite;
       old.main.close(); old.probe.close();
     }).catch(() => { /* keep FULL: slow is better than nothing */ }).finally(() => { switching = null; });
+  };
+
+  /**
+   * The VIDEO model kept following something that is not the person (a re-detection found them elsewhere): make a
+   * fresh VIDEO model of the same tier, so its tracking box starts again from a full-picture search.
+   */
+  const remakeMain = () => {
+    if (remaking || switching) return;
+    const { tier, delegate } = models;
+    remaking = import('@mediapipe/tasks-vision').then(async ({ FilesetResolver, PoseLandmarker }) => {
+      const files = await FilesetResolver.forVisionTasks('/pose');
+      const fresh = await PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL_FILE[tier], delegate }, runningMode: 'VIDEO', numPoses, ...THRESHOLDS });
+      if (closed || models.tier !== tier) { fresh.close(); return; }
+      const old = models.main;
+      models = { ...models, main: fresh };
+      old.close();
+    }).catch(() => { /* keep the old one: the person lock still guards what is counted */ }).finally(() => { remaking = null; });
   };
 
   return {
@@ -170,7 +233,42 @@ export async function loadPose(): Promise<Pose> {
       const input = opts.lift ? lifted(turned) : turned;
       lastLifted = !!opts.lift;
       const res = models.main.detectForVideo(input, t);
-      const marks = toMarks(res, rot, aspect);
+      // Candidates: every pose the tracking model found, then (when asked) every pose of a fresh full-picture search.
+      const sources: { res: PoseLandmarkerResult; i: number; fresh: boolean }[] = res.landmarks.map((_, i) => ({ res, i, fresh: false }));
+      const probeFree = probeQueue.length === 0; // the probe model is not busy with a turn check this frame
+      if (opts.redetect && probeFree) {
+        try {
+          const again = models.probe.detect(input);
+          redetects++;
+          again.landmarks.forEach((_, i) => sources.push({ res: again, i, fresh: true }));
+        } catch { /* no extra candidates this time */ }
+      }
+      const cands = sources.map(({ res: r, i }) => {
+        const m = toMarks(r, rot, aspect, i)!;
+        const f = referee.fromFlat(flatten(m), BLAZEPOSE_NAMES, aspect, t, referee.FACE_JOINTS);
+        const w = toWorld(r, rot, t, i);
+        return w ? { ...f, w } : f;
+      });
+      let picked = cands.length ? 0 : -1;
+      if (opts.choose && cands.length) picked = opts.choose(cands);
+      // A re-detection that found the same body the tracking model already follows: keep the tracked one (no
+      // re-tracking). Only a body somewhere else (the tracking box was on an object) moves the tracking.
+      if (picked >= 0 && sources[picked].fresh) {
+        const at = centreOf(cands[picked]);
+        const same = at ? sources.findIndex((s, i) => {
+          const p = s.fresh ? null : centreOf(cands[i]);
+          return !!p && Math.hypot(p[0] - at[0], p[1] - at[1]) < SAME_BODY * at[2];
+        }) : -1;
+        if (same >= 0) picked = same;
+      }
+      const src = picked >= 0 ? sources[picked] : null;
+      const marks = src ? toMarks(src.res, rot, aspect, src.i) : null;
+      if (src?.fresh) {
+        // The person was found by the full-picture search, not where the tracking box was: start the box again.
+        const tracked0 = res.landmarks.length > 0;
+        if (tracked0) { retracks++; remakeMain(); }
+        filter.reset(); // take the new place at once (not held as a pose jump)
+      }
       const took = performance.now() - start;
 
       // Speed check, once: FULL too slow on this phone -> LITE.
@@ -197,14 +295,14 @@ export async function loadPose(): Promise<Pose> {
       const tracked = filter.push(marks, t);
       const frame: referee.Frame = tracked.marks ? referee.fromFlat(flatten(tracked.marks), BLAZEPOSE_NAMES, aspect, t, referee.FACE_JOINTS) : { t, j: {} }; // eyes: close mode
       // World points only for a body the model really sees this frame (not one held over a pose jump).
-      if (tracked.marks && marks && !tracked.holdingJump) {
-        const w = toWorld(res, rot, t);
+      if (tracked.marks && marks && src && !tracked.holdingJump) {
+        const w = toWorld(src.res, rot, t, src.i);
         if (w) frame.w = w;
       }
-      return { frame, tracked };
+      return { frame, tracked, poses: cands.length, picked, fromRedetect: !!src?.fresh };
     },
     get stats() {
-      return { tier: models.tier, delegate: models.delegate, rotation: chooser.current, frameMs: Math.round(avgMs), switching: switching !== null, lifted: lastLifted, low: filter.low };
+      return { tier: models.tier, delegate: models.delegate, rotation: chooser.current, frameMs: Math.round(avgMs), switching: switching !== null, lifted: lastLifted, low: filter.low, numPoses, redetects, retracks };
     },
     lightSample(video, frame) {
       const vw = video.videoWidth, vh = video.videoHeight;

@@ -36,6 +36,8 @@ type Stage = 'idle' | 'starting' | 'setup' | 'live' | 'done' | 'error';
 type Save = { state: 'saving' } | { state: 'saved'; xp: number | null; capped: boolean } | { state: 'failed'; error: string } | { state: 'practice'; why: string };
 /** Setup checks look at this much recent camera time (plus a little slack for frame timing). */
 const SETUP_BUFFER_MS = referee.SETUP.WINDOW_MS * 1.2;
+/** The tip about objects in the picture shows this long, once per set (core: after TIP_AFTER lost / not-a-person episodes). */
+const OBJECTS_TIP_MS = 8000;
 const orientationApi = () => (typeof screen !== 'undefined' ? screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> } : undefined);
 const LEVEL_TEXT: Record<referee.FormLevel, string> = { good: 'Good form', warn: 'Check form', bad: 'Fix form' };
 const VIEW_TEXT: Record<referee.BodyView, string> = { front: 'Front view', side: 'Side view', back: 'Back view' };
@@ -119,6 +121,10 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const [quality, setQuality] = useState<PartQuality[] | null>(null);
   const [trackMsg, setTrackMsg] = useState<string | null>(null);
   const [poseStats, setPoseStats] = useState<PoseStats | null>(null);
+  // Core body tracker (person lock): "I lost you" while the lock is lost; the objects tip once per set; debug rows.
+  const [personMsg, setPersonMsg] = useState<string | null>(null);
+  const [objectsTip, setObjectsTip] = useState(false);
+  const [lockInfo, setLockInfo] = useState<Record<string, string | number> | null>(null);
   const [labels, setLabels] = useState(false);
   const labelsRef = useRef(labels);
   // "Save test frames": only when tapped, TEST_FRAMES pictures with the skeleton go to this phone's downloads.
@@ -275,6 +281,10 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
       startCameraSet(db()!, ex.dbId!).then((id) => { s.state = 'ok'; s.id = id; }, (e) => { s.state = 'err'; s.err = friendly(e, navigator.onLine); });
     };
     let session: ReturnType<typeof referee.createSession> | null = null;
+    // Picks the person among the model's poses, rejects a pose that jumps onto an object, steadies the joints.
+    const body = referee.createBodyTracker();
+    let lastPersonMsg: string | null = null;
+    setPersonMsg(null); setObjectsTip(false); setLockInfo(null);
     let bar: ReturnType<typeof referee.createRepBar> | null = null;
     let barLevel = '', barIdle: boolean | null = null;
     let lastRep: referee.RepEvent | null = null, lastUi = 0, lastT = 0, lastBanner: string | null = null;
@@ -292,6 +302,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     // Rep times still start at "Go" (the server's clock). Back to setup = that session is thrown away.
     const warmUp = (now: number) => {
       session = referee.createSession(rule, aspect(), JUDGE);
+      body.reset(); // a new set: let go of the last lock (it locks again when counting is armed)
       session.warmUp();
       session.setLight(lightState.value);
       sessionLog.current = { warmFrom: now, liveFrom: null, events: [] };
@@ -351,7 +362,14 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
         fpsAt ||= now;
         const lowNow = lightState.value.backlit || lightState.value.dark;
         const lift = liftForce ?? lowNow;
-        const { frame, tracked } = r.pose!.detect(v, now, { lift });
+        const det = r.pose!.detect(v, now, { lift, choose: (c) => referee.pickPose(c, body.lock), redetect: body.wantRedetect(now) });
+        const { tracked } = det;
+        // The person, or an empty frame when the pose is not them (an object, a jump, lost): then nothing is counted.
+        const person = body.push([det.frame], now);
+        const frame = person.frame;
+        if (person.tip) { setObjectsTip(true); setTimeout(() => setObjectsTip(false), OBJECTS_TIP_MS); } // once per set
+        if (person.message !== lastPersonMsg) { lastPersonMsg = person.message; setPersonMsg(person.message); }
+        // Saved landmarks = what the referee saw (steadied, after the person lock), so a replay gives the same reps.
         landmarks.current.push(frame);
         if (now - lastLight >= referee.SUPPORT.LIGHT.SAMPLE_MS) {
           lastLight = now;
@@ -404,6 +422,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
         } else {
           const s = session!;
           const state = s.push(frame);
+          if (state.armed) body.arm(); // counting armed: lock onto the person now in view
           draw(referee.drawableFrame(frame, aspect(), state.mode !== 'normal'), now, state.level, state.mode === 'normal' ? state.badParts : [], tracked.conf);
           // Progress bar: two style writes per frame, no React render, no canvas work.
           // The bar follows the counter's own angle (a squat from the front is not the 2D side angle).
@@ -447,6 +466,14 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
           setQuality(partQuality(tracked.conf));
           setTrackMsg(qualityMessage(tracked.conf, msgParts));
           setPoseStats(r.pose!.stats);
+          if (debugRef.current) {
+            const sc = body.lock.score, st = body.steady.info;
+            setLockInfo({
+              lock: body.lock.state, person_score: sc.score, person_why: sc.why.slice(0, 2).join('; ') || '-',
+              poses: det.poses, picked: det.picked + (det.fromRedetect ? ' (re-detect)' : ''),
+              held: [...st.boneHeld.map((j) => `${j} (bone)`), ...st.gapHeld.map((j) => `${j} (gap)`)].slice(0, 3).join(', ') || '-',
+            });
+          }
           setLandmarkCount(landmarks.current.size);
         }
         if (now - fpsAt >= 1000) { fpsNow = Math.round((frames * 1000) / (now - fpsAt)); setFps(fpsNow); frames = 0; fpsAt = now; }
@@ -503,7 +530,8 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     ...Object.fromEntries(events.map((e, i) => [`event${i + 1}`, e])),
     ...(stage === 'live' ? { armed: live?.armed ? 'yes' : 'no' } : {}),
     ...Object.fromEntries(notCounted.map((e, i) => [`not_counted${i + 1}`, e])),
-    ...(poseStats ? { model: poseStats.tier + (poseStats.switching ? ' → lite' : ''), delegate: poseStats.delegate, turn: `${poseStats.rotation}°`, ms: poseStats.frameMs, lift: poseStats.lifted, low_conf_mode: poseStats.low } : {}),
+    ...(poseStats ? { model: poseStats.tier + (poseStats.switching ? ' → lite' : ''), delegate: poseStats.delegate, turn: `${poseStats.rotation}°`, ms: poseStats.frameMs, lift: poseStats.lifted, low_conf_mode: poseStats.low, num_poses: poseStats.numPoses, redetects: `${poseStats.redetects} (${poseStats.retracks} moved)` } : {}),
+    ...(lockInfo ?? {}),
     ...(light ? { light_person: light.person, light_bg: light.ring, light_contrast: light.contrast, light_mean: light.mean, light_state: light.on.backlit ? 'backlit' : light.on.dark ? 'dark' : 'ok' } : {}),
     ...(checks ? Object.fromEntries(checks.map((c) => [c.id, c.ok ? 'ok' : 'no'])) : {}) };
   const toggleAvatar = () => { avatarRef.current = !avatarRef.current; setAvatar(avatarRef.current); };
@@ -536,7 +564,8 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const upperMode = stage === 'live' && live?.mode === 'upper';
   // The ONE message over the video while counting: most important first (lib/referee/message.ts).
   const picked = pickMessage({
-    note, rep: repResult, banner: hint, track: closeMode || upperMode ? null : trackMsg, tip: shotNote ?? live?.tip ?? null,
+    note, rep: repResult, banner: (stage === 'live' ? personMsg : null) ?? hint, track: closeMode || upperMode ? null : trackMsg,
+    tip: shotNote ?? (objectsTip ? referee.OBJECTS_TIP : null) ?? live?.tip ?? null,
     idle: live?.phase === 'waiting' ? (hold ? 'Get into position' : guide.posture === 'standing' ? 'Stand tall, your whole body in view' : 'Get in the start position, arms straight') : 'Good form',
     calm: calmBanners(referee),
   });
