@@ -38,6 +38,15 @@ export type LandmarkMeta = {
    * after hysteresis) and whether the frame went to the model shadow-lifted.
    */
   light?: readonly LightLog[];
+  /**
+   * What `npm run replay` needs to judge the frames exactly as the app did (format 2): the options, the referee version
+   * and build commit, when the session was created (3-2-1) and went live ("Go"), the "I'm hanging" presses, and the
+   * live session's own decision log and totals. Times here are absolute (performance.now), like the frames.
+   */
+  session?: {
+    options: referee.JudgeOptions; version: string; commit: string; warmFrom: number | null; liveFrom: number | null;
+    events: readonly referee.ReplayEvent[]; decisions?: readonly referee.Decision[]; counted?: number; attempts?: number;
+  } | null;
 };
 
 export type LightLog = referee.LightSample & { t: number; on: { backlit: boolean; dark: boolean }; lift: boolean };
@@ -51,7 +60,7 @@ export function landmarkFile(frames: readonly referee.Frame[], meta: LandmarkMet
   const round = <T extends readonly number[]>(v: T) => v.map(r4);
   return JSON.stringify({
     app: 'PR Exercise camera referee',
-    format: 1,
+    format: 2,
     exercise: meta.exercise,
     aspect: r4(meta.aspect),
     savedAt: meta.savedAt.toISOString(),
@@ -61,12 +70,24 @@ export function landmarkFile(frames: readonly referee.Frame[], meta: LandmarkMet
     cues: meta.cues ?? [],
     ...(meta.trace?.length ? { trace: meta.trace } : {}),
     ...(meta.light?.length ? { light: meta.light.map((l) => ({ ...l, t: Math.round(l.t - t0) })) } : {}),
+    ...(meta.session ? { session: sessionInfo(meta, t0) } : {}),
     frames: frames.map((f) => ({
       t: Math.round(f.t - t0),
       j: Object.fromEntries(Object.entries(f.j).map(([k, v]) => [k, round(v!)])),
       ...(f.w ? { w: Object.fromEntries(Object.entries(f.w).map(([k, v]) => [k, round(v!)])) } : {}),
     })),
   });
+}
+
+function sessionInfo(meta: LandmarkMeta, t0: number): referee.SessionInfo {
+  const s = meta.session!;
+  const rel = (t: number | null) => (t === null ? null : Math.round(t - t0));
+  return {
+    exercise: meta.exercise, aspect: r4(meta.aspect), options: s.options, version: s.version, commit: s.commit,
+    warmFrom: rel(s.warmFrom), liveFrom: rel(s.liveFrom), events: s.events.map((e) => ({ ...e, t: Math.round(e.t - t0) })),
+    ...(s.decisions ? { decisions: [...s.decisions] } : {}),
+    ...(s.counted !== undefined ? { counted: s.counted, attempts: s.attempts } : {}),
+  };
 }
 
 export const landmarkFileName = (exercise: string, when: Date) =>

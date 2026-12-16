@@ -14,7 +14,7 @@ import type { CycleCues, GateReason, LightFlags, TraceRow } from './support/cycl
 /** One entry of the landmarks file's `cues`: knee cues (push-ups, close view) or pull-up / dip cues. */
 export type RepCues = KneeCues | CycleCues;
 import { SUPPORT } from './support/config.ts';
-import type { BodyView, Exercise, Frame, Joint, Phase, RepEvent, SidePart } from './types.ts';
+import type { BodyView, Decision, Exercise, Frame, Joint, Phase, RepEvent, SidePart } from './types.ts';
 
 export const FACING_WARNING = 'Turn sideways: the referee needs to see your side';
 
@@ -56,6 +56,11 @@ export type Live = {
   gateReason?: GateReason | null;
   /** Pull-ups / dips: show "I'm hanging, start counting" (not armed for a while with the body seen). */
   manualArm?: boolean;
+  /**
+   * Counting is active: a rep started now would be counted (in position long enough and the counter past its start
+   * wait; pull-ups / dips: the gate armed and READY). Before that a rep already under way when it arms still counts.
+   */
+  armed?: boolean;
   /** Numbers for the hidden debug view: primary angle, whether it was inferred, live fault values. */
   debug: Record<string, number | string | boolean | null>;
 };
@@ -87,8 +92,9 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   const supJudge = sup ? createSupportJudge(ex, sup) : null;
   const neededJoints = sup ? sup.needed.flatMap((part) => [`left_${part}`, `right_${part}`] as Joint[]) : null;
   // Pull-ups and dips: the nose is optional (out of the top of the picture when filmed from below, unseen from behind).
+  // Support checks: "tracking jumped" only when the jump holds REP.JUMP_FRAMES frames (one blurred frame never voids a rep).
   const integrity = createIntegrity(neededJoints ? { ...ex, joints: neededJoints } : any ? { ...ex, joints: any.joints } : ex, aspect,
-    { nose: sup?.cycle === undefined });
+    { nose: sup?.cycle === undefined, jumpFrames: opts.support ? SUPPORT.REP.JUMP_FRAMES : 1 });
   // Phone close under the face: its own counter and its own frame check (only head and shoulders are in view).
   const repCounter = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
   // Pull-ups and dips: the cycle counter keeps its own position gate (hanging / supported) and judges from the front too.
@@ -131,14 +137,35 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   const CLEAN_TOP_FRAMES = 5;
   let state: Live = { count: 0, valid: 0, formPct: null, phase: 'waiting', banner: null, badParts: [], facingCamera: false, lastRep: null, level: 'good', view: null, tip: null, mode: 'normal', inPosition: null, debug: {} };
 
-  let t0: number | null = null; // first frame of the set: rep times are measured from here
-  const record = (judged: RepEvent, t: number, judgeSupport = true): RepEvent => {
+  let t0: number | null = null; // first frame of the set ("Go"): rep times are measured from here
+  // Warm-up (the web's 3-2-1): frames are judged so the gate and baselines are ready at "Go", but reps finished before
+  // it are dropped. A rep still under way at "Go" counts when it ends.
+  let warming = false;
+  let tFirst: number | null = null;
+  // The decision log: frame times (converted to ms since "Go" when read).
+  const log: Decision[] = [];
+  let seenDec = 0;
+  const decide = (d: Decision) => { log.push(d); if (log.length > 2000) log.shift(); };
+  /** Copy the counter's silent / dropped decisions (judged reps are logged by record, with the session's final word). */
+  const syncDecisions = () => {
+    const ds = repCounter?.decisions ?? [];
+    for (; seenDec < ds.length; seenDec++) if (ds[seenDec].kind === 'silent' || ds[seenDec].kind === 'dropped') decide(ds[seenDec]);
+  };
+  const lastCounterDecision = (t: number) => { const ds = repCounter?.decisions; const d = ds?.[ds.length - 1]; return d && d.at_ms === t ? d : null; };
+  const record = (judged: RepEvent, t: number, judgeSupport = true): RepEvent | null => {
     const rep = supJudge && judgeSupport ? supJudge.endRep(judged) : judged;
+    const c = lastCounterDecision(t);
+    if (warming) {
+      decide({ at_ms: t, kind: 'dropped', reason: 'before "Go": finished during the countdown', excursion: c?.excursion ?? null, need: null });
+      taint = null;
+      return null;
+    }
     // Numbered by the session: reps can come from the normal or the close-mode counter.
     const timed = { ...rep, rep_no: reps.length + 1, at_ms: Math.max(0, Math.round(t - (t0 ?? t))) };
     const out = taint ? { ...timed, valid: false, reason: INTEGRITY_REASONS[taint] } : timed;
     taint = null;
     reps.push(out);
+    decide({ at_ms: t, kind: !out.valid ? 'not_counted' : out.reason ? 'partial' : 'counted', reason: out.reason, excursion: c?.excursion ?? null, need: c?.need ?? null });
     return out;
   };
 
@@ -155,9 +182,19 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     armNow() { if (cycle) repCounter!.armNow(); },
     /** Pull-ups / dips: lighting from the web check (support/light.ts). No-op for other exercises. */
     setLight(l: LightFlags) { if (cycle) repCounter!.setLight(l); },
+    /**
+     * Warm-up: judge frames (gate, baselines) without recording reps, until goLive(). The web calls it at the start of
+     * the 3-2-1 so counting is already armed at "Go".
+     */
+    warmUp() { warming = true; },
+    /** "Go": rep times are measured from the next frame; reps from now on are recorded. */
+    goLive() { if (warming) { warming = false; t0 = null; } },
+    /** Every attempt's outcome so far (see Decision), `at_ms` in ms since "Go" (negative = during the warm-up). */
+    get decisions(): Decision[] { const base = t0 ?? tFirst ?? 0; return log.map((d) => ({ ...d, at_ms: Math.round(d.at_ms - base) })); },
 
     push(input: Frame): Live {
-      t0 ??= input.t;
+      tFirst ??= input.t;
+      if (!warming) t0 ??= input.t;
       // Support checks: only genuinely seen points (inside the picture, legs confident). Invented ones are missing.
       const frame = sup ? genuineFrame(input, aspect, sup.upperEdge) : input;
       // The lower body genuinely in the picture (not invented): the strict knee check runs only then.
@@ -195,13 +232,29 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       // Posture gate: no rep attempts unless in position (push-up position, or standing in view) held about a
       // second. Lost = start over (a rep in progress is dropped, the squat's standing baseline is taken again).
       let inPos: boolean | null = null;
+      // This frame clearly out of position (standing up from push-ups, walking): the counter is not fed.
+      let outNow = false;
       if (position && repCounter) {
         const inRep = repCounter.phase === 'goingDown' || repCounter.phase === 'bottom' || repCounter.phase === 'goingUp';
         const was = position.active;
-        inPos = position.push(standing ? standing.push(p, frame.t, inRep) : inPushupPosition(p, sup!.position as 'prone' | 'pike'), frame.t);
-        if (!inPos && (repCounter.phase !== 'waiting' || (was && standing))) repCounter.reset();
+        const v = standing ? standing.push(p, frame.t, inRep) : inPushupPosition(p, sup!.position as 'prone' | 'pike');
+        inPos = position.push(v, frame.t);
+        // Armed: a frame out of position is handled by the gate's own LOST_MS (a dropout or one odd frame never drops
+        // the rep). Not armed yet: an out-of-position frame ends the shadow attempt.
+        outNow = !inPos && v === false;
+        // Web: before the gate has armed the counter runs in the shadow (fed while in position, not out of it), so a rep
+        // already under way when the gate arms (the first rep, started right after getting into position) still counts.
+        // Out of position (or the gate lost) = the attempt in progress is dropped, as before.
+        const shadow = opts.support === true;
+        if (shadow ? (outNow && repCounter.phase !== 'waiting') || (was && !inPos) : !inPos && (repCounter.phase !== 'waiting' || (was && standing))) repCounter.reset();
+        if (!shadow && !inPos) outNow = true;
       }
-      let rep = inPos === false ? null : counter.push(frame);
+      let rep = outNow ? null : counter.push(frame);
+      // Ended before the gate armed (shadow counter): not a rep, logged with the reason.
+      if (rep && position && inPos === false && !position.due(frame.t)) {
+        decide({ at_ms: frame.t, kind: 'dropped', reason: 'position gate not armed yet (get into position and hold still)', excursion: lastCounterDecision(frame.t)?.excursion ?? null, need: `${SUPPORT.POSITION.HOLD_MS} ms in position` });
+        rep = null;
+      }
       if (cycle) inPos = repCounter!.gate;
       if (cycle && inPos === false) rep = null;
       const after = phaseNow();
@@ -220,9 +273,10 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       if (rep) {
         done = record(rep, frame.t);
         // only full reps (down and back to lockout) say anything about rhythm
-        if (repStart !== null && after === 'up') repMs.push(frame.t - repStart);
+        if (done && repStart !== null && after === 'up') repMs.push(frame.t - repStart);
         repStart = after === 'goingDown' ? frame.t : null;
       }
+      syncDecisions();
 
       const ratio = facingRatio(p);
       const facing = !any && !cycle && ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
@@ -262,7 +316,8 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         count: reps.length,
         valid: valid.length,
         formPct: reps.length ? Math.round((reps.reduce((s, r) => s + r.form_score, 0) / reps.length) * 100) : null,
-        phase: after,
+        // Not in position yet: the shadow counter's phase is not an attempt, so the screen says "waiting".
+        phase: inPos === false ? 'waiting' : after,
         banner: facing ? FACING_WARNING : camera ?? support ?? active[0]?.message ?? null,
         badParts: [...new Set(active.flatMap((f) => f.parts))],
         facingCamera: facing,
@@ -276,6 +331,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         rangeBased: cycle ? repCounter!.rangeBased : false,
         gateReason: cycle ? repCounter!.gateReason : null,
         manualArm: cycle ? repCounter!.manualOffered : false,
+        armed: repCounter ? repCounter.armed && inPos !== false : ex.kind === 'hold',
         debug: { ...debug, ...(position ? { position: inPos } : {}) },
       };
       return state;
@@ -305,9 +361,11 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     let done: RepEvent | null = null;
     if (rep) {
       done = record(rep, frame.t, false);
-      cueLog.take(done.rep_no, scaleView);
-      if (strictKnees) unverified = true;
-      if (repStart !== null) repMs.push(frame.t - repStart);
+      if (done) {
+        cueLog.take(done.rep_no, scaleView);
+        if (strictKnees) unverified = true;
+        if (repStart !== null) repMs.push(frame.t - repStart);
+      }
       repStart = null;
     }
     const noBase = !c.hasBaseline && frame.t - closeSince >= SUPPORT.CLOSE.BASELINE_TIMEOUT_MS;
@@ -328,6 +386,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       tip: strictKnees ? LEGS_UNVERIFIED_TIP : scaleView === 'close' ? CLOSE_TIP : UPPER_TIP,
       mode: scaleView,
       inPosition: null,
+      armed: c.hasBaseline,
       debug: {
         mode: scaleView, baseline: c.hasBaseline, phase: c.phase, handsUp,
         size: c.ratio === null ? null : Math.round(c.ratio * 100) / 100, drop: c.drop === null ? null : Math.round(c.drop * 100) / 100,

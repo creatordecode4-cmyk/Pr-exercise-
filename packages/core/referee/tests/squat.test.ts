@@ -254,10 +254,12 @@ test('squat: faster than one rep per 0.8 s is not counted (the server rule)', ()
 
 // ---------- posture gate ----------
 
-test('squat: no attempt before standing still about a second; the tip says how to start', () => {
-  // Squatting straight away: the first squat starts before the gate opens.
+test('squat: squatting straight away still counts the first squat (retroactive first rep); the tip says how to start', () => {
+  // Squatting straight away: the first squat starts before the gate opens (HOLD_MS). Before #32 it was lost; now the
+  // gate arms during it (in position, never out of it) and it counts when it ends.
   const { reps, lives } = run(set([70, 70], {}, { stand: 0.3 }));
-  assert.equal(reps.length, 1, reasons(reps));
+  assert.equal(reps.length, 2, reasons(reps));
+  assert.ok(reps.every((r) => r.valid), reasons(reps));
   assert.ok(lives.slice(0, 5).some((l) => l.tip === NOT_STANDING || l.inPosition === false));
 });
 

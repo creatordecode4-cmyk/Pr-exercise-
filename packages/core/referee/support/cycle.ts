@@ -28,7 +28,7 @@
 //   - Hysteresis, smoothing, READY, silence below FAIL_MIN and merging: as in #28 (createCycleCounter).
 // Synthetic data only so far: check with real recordings ("Save landmarks" writes the trace and per-rep cues).
 import { angle, dist, oneEuro } from '../geometry.ts';
-import type { AngleSource, BodyView, Frame, Joint, PoseView, RepEvent, RepExercise, Phase, Vec } from '../types.ts';
+import type { AngleSource, BodyView, Decision, Frame, Joint, PoseView, RepEvent, RepExercise, Phase, Vec } from '../types.ts';
 import { SUPPORT } from './config.ts';
 import { createBodyScale, createDrift, createRest, createVisFilter } from './track.ts';
 import { plausibleHips } from './visible.ts';
@@ -694,6 +694,11 @@ export function createCycleCounter(
   let swingMin = Infinity, swingMax = -Infinity, dispMax = -Infinity, armMax = -Infinity, elbowMin = Infinity;
   let trace: TraceRow[] = [];
   const cues: CycleCues[] = [];
+  const decisions: Decision[] = [];
+  const decide = (t: number, kind: Decision['kind'], reason: string | null, excursion: number | null) => {
+    decisions.push({ at_ms: t, kind, reason, excursion, need: kind === 'silent' || kind === 'not_counted' ? `${kind === 'silent' ? 'attempt' : 'count'} needs ${Math.round((kind === 'silent' ? K.FAIL_MIN : 1) * 100)}% of the way` : null });
+    if (decisions.length > 400) decisions.shift();
+  };
 
   const toAngle = (x: number) => top - Math.max(-0.3, Math.min(1.3, x)) * (top - bottom);
   const inAttempt = () => phase === 'goingDown' || phase === 'bottom' || phase === 'goingUp';
@@ -787,6 +792,8 @@ export function createCycleCounter(
     get source(): AngleSource | null { return sig?.source ?? null; },
     /** In the start position, still, for READY_MS: attempts can start. */
     get ready() { return gate && phase !== 'waiting'; },
+    get armed() { return gate && phase !== 'waiting'; },
+    get decisions(): readonly Decision[] { return decisions; },
     get session(): SessionState { return session(); },
     /**
      * Pull-ups counted from the body's own range: the bar and the wrists are not in the picture, so chin-over-bar can't
@@ -1065,6 +1072,11 @@ export function createCycleCounter(
         : event?.startsWith('silent') || event?.startsWith('gate lost') || event?.startsWith('glitch') ? 'SILENT'
         : phase === 'waiting' ? 'NOT_READY' : phase === 'up' ? 'READY' : 'MOVING';
       if (event?.startsWith('silent')) why ??= event;
+      // The decision log (every attempt's outcome, see Decision).
+      const r = rep as RepEvent | null;
+      if (r) decide(t, !r.valid ? 'not_counted' : r.reason ? 'partial' : 'counted', r.reason, r.angles.progress_peak ?? null);
+      else if (event?.startsWith('silent')) decide(t, 'silent', silentWhy ?? event.slice(8), null);
+      else if (event?.includes('dropped')) decide(t, 'dropped', why ?? event, null);
       const nb = sig.nums.base;
       trace.push({
         t: Math.round(t), state, phase, gate, progress: r3(x), full: sig.full, lockout: sig.lockout,

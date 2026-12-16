@@ -2,7 +2,7 @@ import { movingAverage, oneEuro, poseView } from './geometry.ts';
 import { trustedView } from './support/body.ts';
 import { SUPPORT } from './support/config.ts';
 import { createCycleCounter, type CycleCues, type GateReason, type LightFlags, type TraceRow } from './support/cycle.ts';
-import type { AngleSource, BodyView, Fault, Frame, Exercise, HoldExercise, Measure, Phase, PoseView, RepEvent, RepExercise, SupportSpec } from './types.ts';
+import type { AngleSource, BodyView, Decision, Fault, Frame, Exercise, HoldExercise, Measure, Phase, PoseView, RepEvent, RepExercise, SupportSpec } from './types.ts';
 
 /** Options for a counter or session. */
 export type JudgeOptions = {
@@ -145,6 +145,13 @@ export type RepCounter = {
   readonly cues: CycleCues[];
   /** Extra live numbers for the debug view. */
   readonly debug: Record<string, number | string | boolean | null>;
+  /** A descent would be counted now (out of 'waiting'; the cycle counter: its gate armed and READY). */
+  readonly armed: boolean;
+  /**
+   * Every attempt's outcome, newest last (capped), with `at_ms` = the frame time (the session turns it into ms since the
+   * set's start). See Decision.
+   */
+  readonly decisions: readonly Decision[];
   measureOf(id: string): Measure | null;
   reset(): void;
   push(frame: Frame): RepEvent | null;
@@ -155,6 +162,11 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepC
   // Pull-ups and dips (support checks on): one attempt per full cycle, see support/cycle.ts.
   if (sup?.cycle) return createCycleCounter(ex, sup.cycle(), { MIN_REP_MS, TOO_FAST }, (f) => viewFor(f, sup), { strict: opts.strictReturn, aspect: opts.aspect });
   const { top, start, bottom, hysteresis: H } = ex.primary;
+  // Web (support checks asked for): a rep also ends relative to its own peak, and the counter arms a little below the
+  // lockout angle (config SUPPORT.REP). The phone app keeps the old fixed levels.
+  const gen = opts.support === true;
+  const R = SUPPORT.REP;
+  const armAt = gen ? Math.max(start + H / 2, top - R.ARM_SLACK_DEG) : top;
   const any = anyAngleActive(ex, opts) ? ex.anyAngle! : null;
   const faults = faultsOf(ex, opts);
   const minAttempt = sup?.minAttemptMs ?? SUPPORT.MIN_ATTEMPT_MS;
@@ -176,8 +188,23 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepC
   let lastEndT: number | null = null; // when the previous rep ended
   let topA = -Infinity; // highest angle at the top before this attempt (support: an attempt needs MIN_RANGE_DEG)
   let attemptT = 0; // when the current attempt left the top
+  let lastT = 0; // the last frame with an angle
+  let atTopT = 0; // web: the last frame still at the top (within H of it): an attempt is timed from here
   /** Support checks: a dip of less than MIN_RANGE_DEG from the top is not an attempt (no "not counted" for it). */
   const shallow = () => sup !== null && topA - low < SUPPORT.POSITION.MIN_RANGE_DEG;
+  // goingUp: when the angle last rose by more than H/2 (a stall = the top of a soft rep).
+  let stallA = -Infinity, stallT = 0;
+  const log: Decision[] = [];
+  const note = (t: number, kind: Decision['kind'], reason: string | null, need: string | null = null) => {
+    log.push({ at_ms: t, kind, reason, excursion: Number.isFinite(low) && Number.isFinite(topA) ? round(topA - low) : null, need });
+    if (log.length > 400) log.shift();
+  };
+  /** Back up by RETURN_FRAC of this rep's own excursion and at least at the attempt's start angle. */
+  const returned = () => gen && Number.isFinite(high) && high >= start && high - low >= R.RETURN_FRAC * (topA - low);
+  /** Why an attempt that just ended is ignored silently, or null when it is judged. */
+  const silentWhy = (t: number): string | null =>
+    shallow() ? `below the attempt threshold: ${round(topA - low)}° from the top, needs ${SUPPORT.POSITION.MIN_RANGE_DEG}°`
+      : sup !== null && t - attemptT < minAttempt ? `too short to be a rep: ${Math.round(t - attemptT)} ms, needs ${minAttempt} ms` : null;
 
   const begin = (a: number) => {
     low = a;
@@ -191,9 +218,14 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepC
     // set's start, which is always earlier, so it is never too fast here.
     const fast = lastEndT !== null && t - lastEndT < MIN_REP_MS;
     lastEndT = t;
-    const judged = verdict(faults, stats, lockedOut ? null : ex.primary.lockoutMessage);
+    // Web: a rep that came back most of the way (RETURN_FRAC) but not to the lockout angle counts with a tip.
+    const soft = !lockedOut && gen && R.PARTIAL === 'tip';
+    let judged = verdict(faults, stats, lockedOut || soft ? null : ex.primary.lockoutMessage);
+    if (soft && judged.valid) judged = { ...judged, reason: judged.reason ?? ex.primary.lockoutMessage, form_score: round(Math.max(0, judged.form_score - R.PARTIAL_PENALTY), 2) };
     // A form failure is the more useful reason; "too fast" only when that is the one thing wrong.
     const v = fast && judged.valid ? { ...judged, valid: false, reason: TOO_FAST } : judged;
+    note(t, !v.valid ? 'not_counted' : v.reason ? 'partial' : 'counted', v.reason,
+      fast ? `${MIN_REP_MS} ms between reps` : !lockedOut ? `lockout ${top}°, back ${Math.round(R.RETURN_FRAC * 100)}% of its own range` : null);
     const angles: Record<string, number> = {
       [`${ex.primary.name}_min`]: round(low),
       [`${ex.primary.name}_top`]: round(high),
@@ -229,10 +261,13 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepC
     setLight() { /* only the cycle counter uses the lighting */ },
     trace: null,
     cues: [],
-    debug: {},
+    get debug(): Record<string, number | null> { return gen ? { arm_at: round(armAt), top_ref: Number.isFinite(topA) ? round(topA) : null, low: Number.isFinite(low) ? round(low) : null } : {}; },
+    get armed() { return phase !== 'waiting'; },
+    get decisions() { return log; },
 
     /** Forget the attempt in progress (posture lost, camera mode changed): back to waiting for the top. */
     reset() {
+      if (phase === 'goingDown' || phase === 'bottom' || phase === 'goingUp') note(lastT, 'dropped', 'out of position: the attempt in progress was dropped');
       phase = 'waiting'; low = Infinity; high = -Infinity; topA = -Infinity;
       (measure as { reset?: () => void }).reset?.(); // e.g. the squat's standing baseline starts over
     },
@@ -248,6 +283,7 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepC
       }
       const a = smoothPrimary(raw, frame.t);
       angleNow = a;
+      lastT = frame.t;
       const values = faults.map((f, i) => {
         if (f.fromPrimary) return a;
         const v = faultMeasures[i](p);
@@ -268,40 +304,67 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepC
 
       switch (phase) {
         case 'waiting':
-          if (a >= top) { phase = 'up'; topA = a; }
+          if (a >= armAt) { phase = 'up'; topA = a; }
           return null;
         case 'up':
           topA = Math.max(topA, a);
+          if (a >= topA - H) atTopT = frame.t;
           if (a < start) {
             begin(a);
-            attemptT = frame.t;
+            // Web: timed from leaving the top, not from passing the start angle (a quick real rep spends little time
+            // below it, a low frame rate even less).
+            attemptT = gen ? atTopT : frame.t;
             phase = 'goingDown';
           }
           return null;
         case 'goingDown':
           if (a <= bottom) phase = 'bottom';
-          else if (a > low + H) phase = 'goingUp';
+          else if (a > low + H) { phase = 'goingUp'; stallA = a; stallT = frame.t; }
           return null;
         case 'bottom':
-          if (a > bottom + H) phase = 'goingUp';
+          if (a > bottom + H) { phase = 'goingUp'; stallA = a; stallT = frame.t; }
           return null;
         case 'goingUp':
           if (a >= top) {
             phase = 'up';
             // Support checks: a dip too small or too short (a tracking spike) is not an attempt.
-            if (shallow() || (sup !== null && frame.t - attemptT < minAttempt)) { topA = a; return null; }
+            const quiet = silentWhy(frame.t);
+            if (quiet) { note(frame.t, 'silent', quiet); topA = a; return null; }
             topA = a;
             return finish(true, frame.t);
           }
           if (a < high - H) {
             if (shallow()) { begin(a); phase = 'goingDown'; return null; }
+            // Web: back up most of its own range, then down again = that rep ended at its peak (a soft lockout);
+            // this descent is the next attempt, starting from that peak. Never merged into one.
+            if (returned()) {
+              const peakA = high;
+              const quiet = silentWhy(frame.t);
+              const rep = quiet ? null : finish(false, frame.t);
+              if (quiet) note(frame.t, 'silent', quiet);
+              topA = peakA; begin(a); attemptT = frame.t; phase = 'goingDown';
+              return rep;
+            }
             // Support checks: one physical push-up = one attempt. Going down again before reaching the top is the
             // same attempt (judged once, when back at the top), never a second "not counted".
-            if (sup !== null) { high = -Infinity; phase = 'goingDown'; return null; }
+            if (sup !== null || gen) { high = -Infinity; phase = 'goingDown'; return null; }
             const rep = finish(false, frame.t);
             begin(a);
             phase = 'goingDown';
             return rep;
+          }
+          // Web: stopped rising near its own top without reaching the lockout angle (the last rep of a set, or a pause
+          // at a soft top): ends there after STALL_MS.
+          if (gen) {
+            if (a > stallA + H / 2) { stallA = a; stallT = frame.t; }
+            else if (returned() && frame.t - stallT >= R.STALL_MS) {
+              const peakA = high;
+              const quiet = silentWhy(frame.t);
+              const rep = quiet ? null : finish(false, frame.t);
+              if (quiet) note(frame.t, 'silent', quiet);
+              phase = 'up'; topA = peakA;
+              return rep;
+            }
           }
           return null;
       }

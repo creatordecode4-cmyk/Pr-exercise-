@@ -41,7 +41,9 @@ const LEVEL_TEXT: Record<referee.FormLevel, string> = { good: 'Good form', warn:
 const VIEW_TEXT: Record<referee.BodyView, string> = { front: 'Front view', side: 'Side view', back: 'Back view' };
 /** Any-angle judging (3D world landmarks) for every exercise that supports it (push-ups and most variants). */
 // support: loose clothes and support cheats (packages/core/referee/support). Opt-in: the phone app keeps the old rules.
-const JUDGE: referee.JudgeOptions = { anyAngle: true, support: true };
+const JUDGE: referee.JudgeOptions = referee.APP_JUDGE;
+/** The build's commit, for the landmark file (Vercel sets it at build time; not a secret). 'dev' elsewhere. */
+const BUILD_COMMIT = process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ?? 'dev';
 
 export function practiceReason(ex: CatalogExercise): string | null {
   if (canSaveCameraSet(ex)) return null;
@@ -95,6 +97,9 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const cues = useRef<() => readonly referee.RepCues[]>(() => []);
   // Pull-ups and dips: the counter's per-frame trace (signals + state), for ?debug=1 and the landmarks file.
   const traceOf = useRef<() => readonly referee.TraceRow[] | null>(() => null);
+  // For "Save landmarks" (format 2): when the session was made (3-2-1) and went live ("Go"), the "I'm hanging" presses,
+  // and the session's decision log, so `npm run replay` judges the frames exactly as this set did.
+  const sessionLog = useRef<{ warmFrom: number | null; liveFrom: number | null; events: referee.ReplayEvent[] }>({ warmFrom: null, liveFrom: null, events: [] });
   // Lighting check (every ~500 ms) and the live session, for the manual arm button.
   const lightLog = useRef<LightLog[]>([]);
   const [light, setLight] = useState<LightLog | null>(null);
@@ -108,6 +113,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   useEffect(() => { debugRef.current = debug; }, [debug]);
   // ?debug=1: the last state changes of the pull-up / dip counter ("attempt starts", "judged: counted"), newest first.
   const [events, setEvents] = useState<string[]>([]);
+  const [notCounted, setNotCounted] = useState<string[]>([]);
   const [fps, setFps] = useState(0);
   // Tracking quality: one dot per body part, a plain message when a part is not seen, optional joint names.
   const [quality, setQuality] = useState<PartQuality[] | null>(null);
@@ -281,12 +287,22 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     let lastLight = -Infinity;
     lightLog.current = [];
 
+    sessionLog.current = { warmFrom: null, liveFrom: null, events: [] };
+    // The session starts judging at the 3-2-1 (warm-up: gate and baselines, no reps), so counting is armed at "Go".
+    // Rep times still start at "Go" (the server's clock). Back to setup = that session is thrown away.
+    const warmUp = (now: number) => {
+      session = referee.createSession(rule, aspect(), JUDGE);
+      session.warmUp();
+      session.setLight(lightState.value);
+      sessionLog.current = { warmFrom: now, liveFrom: null, events: [] };
+    };
     const goLive = (sessionId: string | null) => {
       mode = 'live';
-      session = referee.createSession(rule, aspect(), JUDGE);
+      if (!session) { session = referee.createSession(rule, aspect(), JUDGE); session.setLight(lightState.value); }
+      session.goLive();
+      sessionLog.current.liveFrom = lastT;
       { const s = session; cues.current = () => s.cues; traceOf.current = () => s.trace; }
       sessionRef.current = session;
-      session.setLight(lightState.value);
       bar = referee.createRepBar(rule, referee.faultsOf(rule, JUDGE));
       setChecks(null); setCountdown(null); setReason(null); setStage('live');
       audio.current?.say('Go');
@@ -360,8 +376,9 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
           const g0 = referee.genuineFrame(frame, aspect());
           const near = closeOk && (referee.looksClose(g0) || (!referee.lowerBodySeen(frame, aspect()) && !!g0.j.left_shoulder && !!g0.j.right_shoulder));
           const g = gate.push(tracked.conf, now, near);
-          if (mode === 'setup' && g.ready) { mode = 'countdown'; cdStart = now; lastTick = -1; startServer(); }
-          else if (mode === 'countdown' && !g.ready) { mode = 'setup'; } // arms lost during 3-2-1: wait again
+          if (mode === 'setup' && g.ready) { mode = 'countdown'; cdStart = now; lastTick = -1; startServer(); warmUp(now); }
+          else if (mode === 'countdown' && !g.ready) { mode = 'setup'; session = null; } // arms lost during 3-2-1: wait again
+          if (mode === 'countdown') session?.push(frame);
           const vw = viewOf ? viewOf(referee.poseView(frame)) : null;
           draw(referee.drawableFrame(frame, aspect()), now, g.ready ? 'good' : 'warn', [], tracked.conf);
           let left: number | null = null;
@@ -415,7 +432,12 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
           if (fresh || now - lastUi > 100) {
             lastUi = now;
             setLive(state);
-            if (debugRef.current) setEvents((s.trace ?? []).filter((r) => r.event).slice(-3).reverse().map((r) => `${(r.t / 1000).toFixed(1)}s ${r.state}: ${r.event}`));
+            if (debugRef.current) {
+              setEvents((s.trace ?? []).filter((r) => r.event).slice(-3).reverse().map((r) => `${(r.t / 1000).toFixed(1)}s ${r.state}: ${r.event}`));
+              // Every motion NOT counted, with its reason (the last three).
+              setNotCounted(s.decisions.filter((d) => d.kind !== 'counted').slice(-3).reverse()
+                .map((d) => `${(d.at_ms / 1000).toFixed(1)}s ${d.kind}${d.excursion != null ? ` (${d.excursion})` : ''}: ${d.reason ?? '-'}`));
+            }
             setHint(state.banner);
             setView(state.view);
           }
@@ -479,6 +501,8 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const debugRows = {
     ...(live?.debug ?? {}), fps,
     ...Object.fromEntries(events.map((e, i) => [`event${i + 1}`, e])),
+    ...(stage === 'live' ? { armed: live?.armed ? 'yes' : 'no' } : {}),
+    ...Object.fromEntries(notCounted.map((e, i) => [`not_counted${i + 1}`, e])),
     ...(poseStats ? { model: poseStats.tier + (poseStats.switching ? ' → lite' : ''), delegate: poseStats.delegate, turn: `${poseStats.rotation}°`, ms: poseStats.frameMs, lift: poseStats.lifted, low_conf_mode: poseStats.low } : {}),
     ...(light ? { light_person: light.person, light_bg: light.ring, light_contrast: light.contrast, light_mean: light.mean, light_state: light.on.backlit ? 'backlit' : light.on.dark ? 'dark' : 'ok' } : {}),
     ...(checks ? Object.fromEntries(checks.map((c) => [c.id, c.ok ? 'ok' : 'no'])) : {}) };
@@ -497,7 +521,13 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     const v = video.current;
     const aspect = v && v.videoWidth ? v.videoWidth / v.videoHeight : 0;
     try {
-      downloadText(landmarkFile(rec.frames(), { exercise: rule.id, aspect, savedAt: when, cues: cues.current(), trace: traceOf.current(), light: lightLog.current }, rec.dropped), landmarkFileName(rule.id, when));
+      const s = sessionRef.current, log = sessionLog.current;
+      const done = s?.decisions.filter((d) => d.kind === 'counted' || d.kind === 'partial' || d.kind === 'not_counted');
+      const session = s ? {
+        options: JUDGE, version: referee.REFEREE_VERSION, commit: BUILD_COMMIT, warmFrom: log.warmFrom, liveFrom: log.liveFrom, events: log.events,
+        decisions: s.decisions, counted: done!.filter((d) => d.kind !== 'not_counted').length, attempts: done!.length,
+      } : null;
+      downloadText(landmarkFile(rec.frames(), { exercise: rule.id, aspect, savedAt: when, cues: cues.current(), trace: traceOf.current(), light: lightLog.current, session }, rec.dropped), landmarkFileName(rule.id, when));
       setShotNote(`Saved ${rec.size} frames of landmarks to this phone’s downloads`);
     } catch { setShotNote('Could not save the landmarks on this browser'); }
     setTimeout(() => setShotNote(null), 4000);
@@ -620,7 +650,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
               {stage === 'live' && live?.manualArm && (
                 // Pull-ups / dips not armed for ~5 s (e.g. a backlit silhouette): the user can say they are in position.
                 // Only the posture and steady-time checks are waived; walking and someone else stepping in still count for nothing.
-                <button type="button" className="cam-place" onClick={() => sessionRef.current?.armNow()}>{referee.MANUAL_ARM_LABEL}</button>
+                <button type="button" className="cam-place" onClick={() => { sessionRef.current?.armNow(); sessionLog.current.events.push({ t: performance.now(), kind: 'manual_arm' }); }}>{referee.MANUAL_ARM_LABEL}</button>
               )}
               {confirmEnd ? (
                 <div className="cam-controls" role="group" aria-label="End this set?">

@@ -124,8 +124,11 @@ export const SUPPORT = {
    * walking in, bending and picking up the phone make no attempts and no "not counted".
    */
   POSITION: {
-    /** In position this long before counting starts. ms. */
-    HOLD_MS: 1000,
+    /**
+     * In position this long before counting starts. ms. Was 1000; with the retroactive first rep (session.ts) a rep
+     * already under way when the gate arms still counts, so the wait can be shorter without losing that rep.
+     */
+    HOLD_MS: 600,
     /** Out of position this long = lost: the rep counter resets (a rep in progress is dropped, not judged). ms. */
     LOST_MS: 500,
     /** Wrists at or below the shoulders: a wrist may be above the shoulder by this share of the arm (picture). */
@@ -230,6 +233,37 @@ export const SUPPORT = {
    */
   HIP_MIN: 1.0,
   HIP_MIN_SW: 0.8,
+
+  /**
+   * Angle-counted reps on the web (push-up family, squat, lunge: support checks on). Real feedback (Dec 2026, after
+   * #31): every camera exercise counted too few reps and started late. Synthetic repro (tests/counting-report.ts):
+   *   - a rep only ended at the fixed lockout angle (push-up 150°, squat 160°): reps that came back to 147° / 156°
+   *     (soft elbows, fast reps, smoothing lag) were merged into the next one: 1-2 of 10 counted;
+   *   - after a reset the counter waited for that same fixed angle before it could count again;
+   *   - one mis-tracked frame voided the rep ("Tracking jumped");
+   *   - squats: the standing gate armed only after the first rep, so the first rep was lost.
+   */
+  REP: {
+    /**
+     * A rep also ends when the angle has come back up by RETURN_FRAC of the rep's OWN excursion (top before the rep ->
+     * its lowest point) and is at least at the attempt's start angle, then turns down again or stops rising for
+     * STALL_MS. Reaching the full lockout angle still ends it at once.
+     */
+    RETURN_FRAC: 0.7,
+    STALL_MS: 250,
+    /** Waiting for the top (start of the set, after a reset): accepted this many degrees below the lockout angle (never below start + H/2). */
+    ARM_SLACK_DEG: 10,
+    /**
+     * A rep that ended by the RETURN_FRAC rule without reaching the lockout angle: 'tip' = counted with the lockout tip
+     * (default), 'reject' = not counted (the old strict rule). Depth rules are unchanged: a rep that reaches the
+     * exercise's counting depth counts, between it and full depth it counts with a tip (as squats already did).
+     */
+    PARTIAL: 'tip' as 'tip' | 'reject',
+    /** The lockout tip costs this much form score. */
+    PARTIAL_PENALTY: 0.25,
+    /** "Tracking jumped" needs the jump to hold this many frames (one blurred frame that snaps back is not a jump). */
+    JUMP_FRAMES: 3,
+  },
 
   /** Normal (whole-body) view: an attempt shorter than this is a tracking spike, not a push-up. ms. */
   MIN_ATTEMPT_MS: 300,

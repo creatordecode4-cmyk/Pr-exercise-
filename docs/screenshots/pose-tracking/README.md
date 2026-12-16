@@ -989,3 +989,96 @@ real backlit recordings still fail after this PR, it is the next thing to try.
   "I'm hanging, start counting" button.
 - `dark-pullup-390-debug.jpg`: the dim clip. `light_state dark`, reason "I can't see your shoulders and elbows well"
   (the figure is cropped at the elbows).
+
+# Counting: missed reps and late start (#32)
+
+Real users said: reps are missed and counting starts late, on every camera exercise. **Everything below is measured on
+SYNTHETIC stick bodies** (`packages/core/referee/tests/rep-synth.ts`, `cycle-cam.ts`). It shows the rules do what they
+should. It does not prove that real cameras behave like this. Please Save landmarks from real sets and run
+`npm run replay` on them.
+
+## Replay a saved set
+
+```
+npm run replay -- pr-landmarks-squat-2026-12-16T10-00-00-000Z.json [--exercise squat]
+```
+
+The command feeds the file through the same `createSession` the app uses: the same options, the light flags at the
+same times, the "I'm hanging" presses, the warm-up from the 3-2-1 and live from "Go". It prints one line per attempt:
+time, exercise, decision (counted / partial / not_counted / silent / dropped), excursion, threshold and the exact
+reason. After that come the totals and the time from the first frame to the first armed frame.
+
+Save landmarks now writes **format 2**, which adds a `session` block:
+- `options`, `version` (REFEREE_VERSION) and `commit` (the build's commit, 'dev' locally);
+- `warmFrom` and `liveFrom`;
+- `events` (manual arm presses);
+- the live `decisions`, `counted` and `attempts`.
+
+The test `apps/web/lib/pose/replay.test.ts` checks that a saved file replays to the live session's counts and
+decisions, on synthetic push-up, squat, lunge and pull-up sets with light changes and a manual press. A real Chromium
+file (dip clip) replayed to the same decision ("too small (39%)", silent).
+
+`?debug=1` shows `armed` and the last three motions that were not counted, each with its reason
+(`counting/debug-decisions-390.png`).
+
+## Before -> after (synthetic, `node --experimental-strip-types packages/core/referee/tests/counting-report.ts`)
+
+There are 9 rep scenarios per exercise:
+- clean;
+- quick start;
+- fast back-to-back;
+- shallow but valid;
+- soft top (arms or legs not fully straight);
+- start at once;
+- 15 fps phone;
+- one glitch frame every 2nd rep;
+- a 0.4 s dropout every 2nd rep.
+
+The phantom scenarios are walking across, a wobble at the top, and getting into position. They should make 0
+attempts.
+
+| Exercise | counted before -> after (of 90) | missed before -> after | phantom attempts before -> after (walk, wobble, get in) | armed ms holding still, before -> after | armed ms quick start, before -> after |
+|---|---|---|---|---|---|
+| pushup | 82 -> 90 | 8 -> 0 | 0 -> 0 | 1000 -> 600 | 1700 -> 1300 |
+| diamond_pushup | 82 -> 90 | 8 -> 0 | 0 -> 0 | 1000 -> 600 | 1700 -> 1300 |
+| wide_pushup | 82 -> 90 | 8 -> 0 | 0 -> 0 | 1000 -> 600 | 1700 -> 1300 |
+| knuckle_pushup | 82 -> 90 | 8 -> 0 | 0 -> 0 | 1000 -> 600 | 1700 -> 1300 |
+| decline_pushup | 82 -> 90 | 8 -> 0 | 0 -> 0 | 1000 -> 600 | 1700 -> 1300 |
+| incline_pushup | 76 -> 90 | 14 -> 0 | 0 -> 0 | 1000 -> 600 | 1967 -> 1567 |
+| knee_pushup | 82 -> 90 | 8 -> 0 | 0 -> 0 | 1000 -> 600 | 1800 -> 1400 |
+| squat | 73 -> 90 | 17 -> 0 | 0 -> 0 | 1000 -> 600 | 3967 -> 2100 |
+| reverse_lunge | 81 -> 90 | 9 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+
+Pull-up and dip did not change: pull-up 10/10 after a 2.2 s settle, and 9/10 when the first pull starts 0.3 s after
+getting on. The pull-up counter arms about 1.45 s after getting on.
+
+## Rules that can skip a real rep (audit)
+
+Changed:
+- **Fixed lockout level.** A rep had to come back above a fixed angle. Now a rep ends when it comes back 70% of its
+  OWN range (RETURN_FRAC) and turns down or stops (STALL_MS). Below full lockout it counts with the lockout tip
+  (PARTIAL 'tip'; 'reject' = the old strict rule).
+- **Waiting for the full top before the first rep.** Now it is accepted ARM_SLACK_DEG (10°) below the top.
+- **One blurred frame = "Tracking jumped".** Now the jump has to hold JUMP_FRAMES (3) frames.
+- **Position gate 1000 ms.** Now HOLD_MS is 600 ms. A rep that starts while the gate is still filling (in position,
+  never out of it) counts when the gate arms during it: the retroactive first rep.
+- **Squat minimum attempt time.** It was timed from passing the start angle; now it is timed from leaving the top.
+- **The 3-2-1 was dead time.** The web now makes the session at the 3-2-1 (warm-up: gate and baselines, no reps), so
+  counting is armed at "Go". Rep times still start at "Go" (the server clock).
+- **No dead time after a rejected rep.** The next rep starts at the peak where the last one ended, not after a new
+  full top.
+
+Not changed (and why):
+- **Depth "not deep enough" levels.** Existing tests need a 140° squat to stay "not deep enough". The 60-100% band is
+  the existing "counted with a tip" band.
+- **MIN_REP_MS 800**: hard rule. **MIN_RANGE_DEG 35**: it stops wobble phantoms.
+- **Cheat checks**: they are already tips only (ENFORCE false).
+- **out_of_frame / low_confidence 500 ms episodes**: that is the pause tier. Short gaps already hold the last value.
+- **Pull-up/dip ARM_MS 700, CAL_MS 700, READY_MS 300.** Tried ARM_MS 500: a new walk-in phantom and 2 test failures.
+  Tried CAL_MS 450 / READY_MS 150: 3 test failures (#28-#31 guarantees). Reverted.
+- **Dip gate true while standing** (pre-existing): the dip counter waits for READY, so it is harmless.
+
+Two existing tests changed on purpose, because the new rules contradict them:
+- `squat.test.ts`, "squatting straight away": the first squat now counts (retroactive first rep).
+- `support.test.ts`, "leaning between reps" [ENFORCE on]: the squat right after standing straight again now counts
+  (no dead time). The lean rep itself is still not counted.
