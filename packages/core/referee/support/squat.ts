@@ -272,7 +272,7 @@ export function createSquatModel() {
  *    as it walks toward / away from the phone); at the top, bent over (torso not upright).
  *  - true: at the top, upright, in view, not walking.
  */
-export function createStandingCheck() {
+export function createStandingCheck(o: { travels?: boolean } = {}) {
   const C = Q();
   let hist: { t: number; x: number; T: number; width: number | null }[] = [];
   return {
@@ -287,7 +287,7 @@ export function createStandingCheck() {
       while (hist.length > 2 && t - hist[0].t > C.WALK.MS) hist.shift();
       const first = hist[0];
       const secs = (t - first.t) / 1000;
-      if (secs >= (C.WALK.MS / 1000) * 0.6) {
+      if (!o.travels && secs >= (C.WALK.MS / 1000) * 0.6) {
         const slide = Math.abs(hip[0] - first.x) / first.T / secs; // torso lengths per second
         const w0 = first.width, w1 = hist[hist.length - 1].width;
         // Shoulder width only means something facing the phone (side-on it is ~0 and noisy).

@@ -674,6 +674,133 @@ export const SUPPORT = {
     LIFT_CONTRAST: 1.15,
     TIP_MS: 4000,
   },
+  /**
+   * Steadier skeleton (#33, real feedback: "the stick figure jitters and does not stay on the body"). Every landmark
+   * (picture x, y, z and world x, y, z) goes through a median of 3 frames, then a 1 Euro filter per coordinate on real
+   * timestamps, before counting AND drawing (support/steady.ts). Synthetic data only.
+   */
+  STEADY: {
+    /** Median of this many frames before the 1 Euro filter (one wild frame never gets through). */
+    MEDIAN: 3,
+    /** ...used as a spike guard: a coordinate further than this from that median is replaced by it (picture heights / metres). */
+    SPIKE: 0.04,
+    WORLD_SPIKE: 0.12,
+    /**
+     * 1 Euro, picture coordinates (picture heights): cutoff = MIN_CUTOFF + BETA x speed (picture heights / s).
+     * Asked to start at 1.0 / 0.3. Measured on synthetic points (README): 1.0 / 0.3 leaves 29% of the jitter when still
+     * but loses 8% of a fast rep's depth and peaks 133 ms late (shallow valid push-ups stopped counting); 1.5 / 10
+     * leaves 37% of the jitter when still and keeps 99% of the depth. BETA 30 (same stillness): shallow push-ups at
+     * 96° (limit 100°) lose about 1° of depth through the filter instead of 1.5-2° (README sweep).
+     */
+    MIN_CUTOFF: 1.5,
+    BETA: 30,
+    /** World coordinates (metres): the same filter, speed in m/s. */
+    WORLD_MIN_CUTOFF: 1.5,
+    WORLD_BETA: 6,
+    /** Derivative cutoff, Hz. */
+    D_CUTOFF: 1.0,
+    /** Below this visibility a joint is smoothed harder: its cutoff x LOW_VIS_CUT. */
+    LOW_VIS: 0.6,
+    LOW_VIS_CUT: 0.5,
+    /** A joint is "seen" at or above this (the referee's own minimum). Below it, or missing: held. */
+    SEEN: 0.5,
+    /** A lost joint keeps its last good place this long, its visibility fading toward SEEN (not past it). ms. */
+    HOLD_MS: 300,
+    /**
+     * Bone lengths (upper arm, forearm, thigh, shin; world metres when there are world points, else picture heights
+     * per torso): a running estimate from frames where both ends are seen at HIGH_VIS or better. A frame whose length
+     * is off by more than BONE_TOL of the estimate (picture: only LONGER, as a limb pointing at the camera looks
+     * short) makes the far joint unreliable for that frame: it is held, not passed through.
+     */
+    HIGH_VIS: 0.8,
+    BONE_TOL: 0.35,
+    /** Frames of a bone needed before its estimate is used; share of a new length taken into the estimate. */
+    BONE_MIN_FRAMES: 10,
+    BONE_RATE: 0.05,
+  },
+  /**
+   * Not sticking to objects (#33, real feedback: the figure moved onto a fridge or a table and stayed there).
+   * support/person.ts. Synthetic data only.
+   */
+  PERSON: {
+    /** Poses the model is asked for (web). 2 = a fridge or a second person cannot take the only slot. 1 = old way. */
+    NUM_POSES: 2,
+    /** Plausibility score 0..1 under this = a bad frame; BAD_FRAMES bad frames in a row = "not a person". */
+    MIN_SCORE: 0.5,
+    BAD_FRAMES: 10,
+    /** World bone lengths a person has, metres (MediaPipe world points; generous). */
+    BONES_M: { upper_arm: [0.18, 0.45], forearm: [0.15, 0.42], thigh: [0.28, 0.65], shin: [0.28, 0.62], torso: [0.3, 0.8], shoulders: [0.2, 0.6] },
+    /** Left vs right of a world bone: longer / shorter above this = not a body. */
+    SYMMETRY: 1.6,
+    /** Picture, per torso length: a bone longer than this is not a person's (a limb pointing at the camera is shorter). */
+    BONE_MAX_PER_TORSO: { upper_arm: 1.0, forearm: 0.95, thigh: 1.4, shin: 1.4 },
+    /** Torso length in the picture, picture heights: smaller is a speck, bigger is not a whole body. */
+    TORSO_MIN: 0.03,
+    TORSO_MAX: 0.85,
+    /** Shoulder width / torso length (picture) above this: not a torso (side-on it is near 0, which is fine). */
+    WIDTH_PER_TORSO_MAX: 1.6,
+    /** A knee bent this many degrees the wrong way (against the toes): not a leg. */
+    KNEE_BACK_DEG: 25,
+    /** Share of the key joints seen at 0.5 or better; under this the "pose" is the model guessing. */
+    SEEN_SHARE: 0.35,
+    /** Lock: one frame moving the body centre more than JUMP torso lengths, or its size by SCALE, is not the person. */
+    JUMP: 0.9,
+    SCALE: 1.5,
+    /** Lock: rejected (or nobody) this long = "lost": nothing counts, the screen says so. ms. */
+    LOST_MS: 800,
+    /** Lost: a plausible pose within REACQUIRE torso lengths of the last place (and size within SCALE) for REACQUIRE_MS is the person again. */
+    REACQUIRE: 2.0,
+    REACQUIRE_MS: 300,
+    /** Lost longer than this: the lock is let go; the next person to arm is locked. ms. */
+    RELEASE_MS: 6000,
+    /** The lock follows the person: share of each accepted frame's centre and size taken in. */
+    FOLLOW: 0.3,
+    /** Web: a full re-detection (IMAGE mode) every REDETECT_MS, and when "not a person" or "lost" for REDETECT_BAD_MS. */
+    REDETECT_MS: 2500,
+    REDETECT_BAD_MS: 500,
+    /** The "keep objects out of the picture" tip: after this many lost / not-a-person episodes in a set (shown once). */
+    TIP_AFTER: 2,
+  },
+  /**
+   * Lunges (#33, real feedback: "lunges not counted, leg movement not understood"). support/lunge.ts turns each frame
+   * into one "lunge angle" for the rep counter (180 standing, ~90 at full depth) from the HIP HEIGHT ABOVE THE FEET
+   * against standing: 3D world points (metres, hip-centred, so walking across the picture changes nothing) or the
+   * picture (hip-to-ankle height per torso length). Front and rear knee angles and the stride are judged per rep.
+   * Synthetic data only.
+   */
+  LUNGE: {
+    /**
+     * Hip height drop (share of standing hip height above the feet) that maps to the lunge angle 90. A lunge with the
+     * rear knee near the floor (knees ~90°) drops the hips about half their standing height.
+     */
+    FULL_DROP: 0.5,
+    /** Drop that still counts as the top: feet a stride apart with straight legs lowers the hips about 0.1. */
+    STANCE_DROP: 0.1,
+    /** Knee angles (front / rear, which leg leads) are read only below this lunge angle. */
+    KNEES_BELOW: 140,
+    /** Only one knee seen: lower than this (per standing hip height, down the body axis) = the rear leg. */
+    FRONT_KNEE_DOWN: 0.3,
+    /** Angle scale: 180 - 90 x drop / FULL_DROP. Counter levels (degrees of that angle): see reverse_lunge.ts. */
+    /** Standing baseline: frames upright with the hips at their highest (median), refreshed between reps. */
+    BASE_FRAMES: 8,
+    STAND_BAND: 0.04,
+    TOP_FRAMES: 90,
+    /** A rep's stride (ankles apart along the floor, per standing hip height) at the bottom must reach this... */
+    MIN_STRIDE: 0.35,
+    /** ...front knee (the higher knee) bent at least to this at the bottom when it can be measured (tip above WARN). */
+    FRONT_KNEE_FAIL: 135,
+    FRONT_KNEE_WARN: 110,
+    /** Rear knee bent to this or lower = a deep lunge (tip above). */
+    REAR_KNEE_WARN: 120,
+    /** Below this lunge angle a rep counts; between DEPTH_WARN and DEPTH_FAIL it counts with a "go lower" tip. */
+    DEPTH_FAIL: 115,
+    DEPTH_WARN: 100,
+    /**
+     * Shortest attempt (below the top -> back), ms. Timed only while the hips are clearly down (the step out and in is
+     * inside STANCE_DROP), so a brisk 1 s lunge spends about 650 ms here; a phantom is kept out by depth and stride.
+     */
+    MIN_ATTEMPT_MS: 450,
+  },
   /** Squats (and later lunges). */
   SQUAT: {
     /**

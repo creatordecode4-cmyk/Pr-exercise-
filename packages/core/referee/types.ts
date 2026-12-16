@@ -103,6 +103,11 @@ export type SupportSpec = {
   hiddenTip: string;
   /** Standing exercise: confirm the person stands upright on their own before reps count. */
   standing?: boolean;
+  /**
+   * The exercise itself moves the body across the picture (walking lunges): the "walking in front of the phone" check
+   * of the standing gate is off; the exercise's own measure must ignore travel (the lunge measures from the feet).
+   */
+  travels?: boolean;
   /** Which support / cheat checks apply. */
   cheats: readonly CheatId[];
   /** Thresholds for the knee check (push-up from the top, or a straight-arm / forearm plank). */
@@ -261,4 +266,6 @@ export type Decision = {
   excursion?: number | null;
   /** The threshold it was judged against, in words (e.g. "attempt needs 35° from the top"). */
   need?: string | null;
+  /** Lunges: the leg in front at the deepest point. */
+  leg?: 'left' | 'right' | null;
 };
