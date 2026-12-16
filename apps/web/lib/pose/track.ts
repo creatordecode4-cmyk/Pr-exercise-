@@ -82,8 +82,14 @@ export function torso(m: readonly Mark[], aspect: number, seenAt: number = TRACK
  * `low.light`: the lighting check says backlit / too dark (see TRACK.SEEN_LOW). `low.seen` / `low.min`: the thresholds
  * (core config SUPPORT.TRACK.RELAX_VIS_DROP / LOW_VIS_MIN).
  */
-export function createLandmarkFilter(aspect: () => number, lowOpts: { light?: () => boolean; seen?: number; min?: number } = {}) {
+/**
+ * `smooth: false`: step 3 is skipped (the joint takes the model's value as it is). The camera screen does that
+ * because the shared steady filter in core (median spike guard + one-euro + bone check) smooths every joint once;
+ * smoothing twice would add lag. Steps 1, 2, 4 and 5 still run.
+ */
+export function createLandmarkFilter(aspect: () => number, lowOpts: { light?: () => boolean; seen?: number; min?: number; smooth?: boolean } = {}) {
   const lowLight = lowOpts.light ?? (() => false), SEEN_LOW = lowOpts.seen ?? TRACK.SEEN_LOW, LOW_MIN = lowOpts.min ?? TRACK.LOW_MIN;
+  const smooth = lowOpts.smooth ?? true;
   const joints: (Joint | null)[] = [];
   let rawConf: number | null = null;
   let low = false, autoLow = false;
@@ -144,7 +150,7 @@ export function createLandmarkFilter(aspect: () => number, lowOpts: { light?: ()
           if (jump > TRACK.JOINT_JUMP && t - j.seenT < TRACK.JOINT_HOLD_MS) { marks.push(fade(j, t, i)); continue; }
         }
         if (seen) {
-          if (!j || t - j.t > TRACK.HOLD_MS * 2) {
+          if (!j || t - j.t > TRACK.HOLD_MS * 2 || !smooth) {
             j = { x: m.x, y: m.y, z: m.z, dx: 0, dy: 0, t, seenT: t, vis: m.visibility };
           } else {
             // 3. One-euro smoothing, per axis.

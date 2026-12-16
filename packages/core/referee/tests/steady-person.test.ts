@@ -3,7 +3,7 @@
 // separately so a failure says which one went wrong.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createSession, REFEREES, SUPPORT, type Frame, type Joint } from '../index.ts';
+import { createSession, FACING_WARNING, REFEREES, SUPPORT, type Frame, type Joint } from '../index.ts';
 import { createSteady } from '../support/steady.ts';
 import { createBodyTracker, createPersonLock, LOST_MESSAGE, OBJECTS_TIP, pickPose, plausibility } from '../support/person.ts';
 import { LUNGE_FEET_HIDDEN, LUNGE_STRIDE, LUNGE_TOO_SHALLOW } from '../exercises/reverse_lunge.ts';
@@ -243,4 +243,56 @@ test('objects tip: shown once per set after the figure keeps being lost', () => 
   assert.equal(tips, 1);
   assert.ok(OBJECTS_TIP.includes('fridge'));
   void squatBody;
+});
+
+test('re-detection: every REDETECT_MS when all is well, after REDETECT_BAD_MS when the pose is not a person', () => {
+  const P = SUPPORT.PERSON;
+  const tr = createBodyTracker();
+  const asked: number[] = [];
+  for (let t = 0; t <= 6000; t += 33) {
+    if (tr.wantRedetect(t)) asked.push(t);
+    tr.push([objectPose(t, 0)], t); // a standing person, in the picture's middle
+  }
+  assert.ok(asked.length >= 2 && asked.length <= 3, `asked ${asked.length} times in 6 s`);
+  for (let i = 1; i < asked.length; i++) assert.ok(asked[i] - asked[i - 1] >= P.REDETECT_MS);
+
+  // A table-like set of points: not a person -> asked again well before REDETECT_MS.
+  const tr2 = createBodyTracker();
+  const box: Frame = { t: 0, j: { left_shoulder: [0.3, 0.3, 0, 1], right_shoulder: [0.7, 0.3, 0, 1], left_hip: [0.3, 0.35, 0, 1], right_hip: [0.7, 0.35, 0, 1], left_knee: [0.3, 0.9, 0, 1], right_knee: [0.7, 0.9, 0, 1], left_ankle: [0.3, 0.95, 0, 1], right_ankle: [0.7, 0.95, 0, 1] } };
+  tr2.wantRedetect(0);
+  let first: number | null = null;
+  for (let t = 33; t <= 2400 && first === null; t += 33) {
+    tr2.push([{ ...box, t }], t);
+    if (tr2.wantRedetect(t)) first = t;
+  }
+  assert.ok(first !== null && first < P.REDETECT_MS, `first re-detection at ${first}`);
+});
+
+test('plausibility: world bone lengths measured on a real person in Chromium (short arms, short thigh) still pass', () => {
+  const f = objectPose(0, 0);
+  const at = (k: Joint) => f.j[k]!;
+  // World points: the picture points scaled so the torso is 0.425 m (as measured), shoulders 0.33 m apart (side-on
+  // they overlap in the picture), then the limbs set to the measured lengths.
+  const k0 = 0.425 / Math.hypot(at('left_shoulder')[0] - at('left_hip')[0], at('left_shoulder')[1] - at('left_hip')[1]);
+  const w: NonNullable<Frame['w']> = {};
+  for (const k of Object.keys(f.j) as Joint[]) w[k] = [(at(k)[0] - 0.8) * k0, (at(k)[1] - 0.6) * k0, k.startsWith('left') ? -0.165 : 0.165];
+  const place = (from: Joint, to: Joint, len: number) => {
+    const a = w[from]!, b = w[to]!, d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    w[to] = [a[0] + ((b[0] - a[0]) * len) / d, a[1] + ((b[1] - a[1]) * len) / d, a[2]];
+  };
+  for (const s of ['left', 'right'] as const) {
+    place(`${s}_shoulder`, `${s}_elbow`, s === 'left' ? 0.196 : 0.172);
+    place(`${s}_elbow`, `${s}_wrist`, s === 'left' ? 0.161 : 0.155);
+    place(`${s}_hip`, `${s}_knee`, 0.126);
+  }
+  const p = plausibility({ ...f, w });
+  assert.ok(p.score >= SUPPORT.PERSON.MIN_SCORE, `score ${p.score}: ${p.why.join('; ')}`);
+});
+
+test('(d) lunges facing the phone: no "turn sideways" banner (front view is supported)', () => {
+  const C = LUNGE_CAMS.front;
+  const s = createSession(REFEREES.reverse_lunge, C.aspect ?? 9 / 16, { support: true, anyAngle: true });
+  const banners = new Set<string | null>();
+  for (const f of lungeSet({ kind: 'reverse', reps: 4 }, { cam: C, seed: 2 })) banners.add(s.push(f).banner);
+  assert.ok(!banners.has(FACING_WARNING), [...banners].join(' | '));
 });

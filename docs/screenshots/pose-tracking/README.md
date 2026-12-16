@@ -1082,3 +1082,142 @@ Two existing tests changed on purpose, because the new rules contradict them:
 - `squat.test.ts`, "squatting straight away": the first squat now counts (retroactive first rep).
 - `support.test.ts`, "leaning between reps" [ENFORCE on]: the squat right after standing straight again now counts
   (no dead time). The lean rep itself is still not counted.
+
+---
+
+# Steadier skeleton, no sticking to objects, lunges counted (`feat/steady-skeleton`)
+
+Real feedback: the skeleton shook, it sometimes stuck to a fridge or a table, and lunges were not counted.
+**Everything below was tuned and tested on SYNTHETIC data and a Chromium fake camera. No real phone, no real lunge
+recording.** All numbers live in `packages/core/referee/support/config.ts` (`STEADY`, `PERSON`, `LUNGE`).
+
+## A. Steady skeleton (`support/steady.ts`)
+
+The path per frame (web): model poses -> pick the person (`pickPose`) -> person lock -> **steady** -> referee and figure.
+`track.ts` keeps its jump hold, joint-teleport hold and hidden-side fill, but its own smoothing is off
+(`smooth: false`), so every joint is smoothed exactly once.
+
+- **Median spike guard (3 frames)**: a value further than `SPIKE` (0.04 picture heights; world `WORLD_SPIKE` 0.12 m)
+  from the median of the last 3 is replaced by that median; otherwise it passes as is. A plain median on every frame
+  cost depth (18 misses in 96 jitter runs vs 2 without it), so it only cuts spikes.
+- **1 Euro filter** per coordinate (picture x, y, z and world x, y, z), with real timestamps.
+- **Visibility-aware**: a joint under `LOW_VIS` 0.6 gets a cutoff of `LOW_VIS_CUT` 0.5 (steadier); a dropped joint is
+  held for up to `HOLD_MS` 300 ms, its visibility fading.
+- **Bone check**: each limb bone (upper arm, forearm, thigh, shin) learns its length (world metres when present,
+  else per torso); a frame where it is off by more than `BONE_TOL` 35% holds the far joint for that frame.
+- **The honest stick figure stays**: only joints genuinely seen are drawn (held ones fade out as before).
+
+### Filter settings: what was asked vs what was chosen (measured, synthetic)
+
+| setting (fcmin / beta) | jitter left | depth kept | peak delay |
+|---|---|---|---|
+| 1.0 / 0.3 (spec start) | 29% | 92% | 133 ms late |
+| 1.5 / 10 | 37% | 99% | small |
+| **1.5 / 30 (chosen)** | a little more | 99%+; ~1° lost on 96° shallow push-ups (1.5-2° at beta 10) | small |
+
+The spec start cut more jitter but lost 8% of the depth and moved the bottom of a rep 133 ms late, which costs reps.
+World points: 1.5 / 6.
+
+### Jitter test (a)
+
+0.004 picture heights of extra jitter, push-up, knee push-up, squat, reverse lunge x clean10 / quickStart /
+fastBackToBack, seeds 3 and 7: all counted like the clean run (test `(a)`). Wider sweep through the whole tracker
+(108 runs): **2 failures**, squat with dropouts 9/10 and lunge "soft top" 9/10 (seed 7). Not hidden: they are there.
+
+## B. Not sticking to objects (`support/person.ts`)
+
+- **Plausibility score 0..1 per frame**: torso size, shoulders not wider than a torso allows, picture bone lengths
+  (only without world points; a phone on the floor makes legs look long), knee bent backwards, world bone lengths
+  and left/right symmetry. Under `MIN_SCORE` 0.5 for `BAD_FRAMES` 10 frames in a row = "not a person": nothing goes to
+  the referee.
+- **Person lock** once counting is armed: a pose jumping more than `JUMP` 0.9 torso lengths (or 1.5x in size) in one
+  frame is not taken. Lost for `LOST_MS` 800 ms: **"I lost you, step back into view"**, nothing counted. Back near
+  the locked place for `REACQUIRE_MS` 300 ms: locked again.
+- **2 poses** (`PERSON.NUM_POSES`, `?poses=1` to compare): the fridge gets the second slot, not the only one;
+  `pickPose` takes the one that fits the lock (or, before the lock, the more person-like one).
+- **Re-detection**: every `REDETECT_MS` 2.5 s, and after `REDETECT_BAD_MS` 0.5 s of "not a person" / lost, the IMAGE-mode
+  model searches the whole picture; its poses are extra candidates. If one of them wins *somewhere else* than the
+  tracked pose, the VIDEO model is made again (its tracking box was on the object). The same body found again keeps
+  the tracked pose (no needless re-tracking: Chromium went from 7 to 0 "moved").
+- **One tip per set** after 2 lost / not-a-person episodes: "Keep objects like a fridge or table out of the picture,
+  and make sure only you are in view" (shown 8 s).
+- Debug (`?debug=1`): `num_poses`, `redetects (n moved)`, `lock`, `person_score`, `person_why`, `poses`, `picked`,
+  `held` (joints held by the bone check or a gap).
+
+### Cost of 2 poses (Chromium, SwiftShader software GPU: NOT a phone)
+
+| `?poses=` | ms per frame (lite model, last 6 samples) |
+|---|---|
+| 1 | 160-250 |
+| 2 | 380-540 |
+
+About **2x** here. MediaPipe keeps running its person *detector* every frame until it has found `numPoses` bodies, so
+with one person in view the detector never rests. On a phone GPU the absolute cost is far lower, but the extra share
+is real: expect more battery use and more phones moving to the LITE model. **Not measured on a real phone.** To go
+back: `PERSON.NUM_POSES: 1` (one line); re-detection and the lock still work with 1 pose.
+
+### Found in Chromium and fixed
+
+A real person's photo was called "not a person": MediaPipe world bones came out short (upper arm 0.17-0.20 m,
+forearm 0.14-0.16 m, thigh 0.11-0.13 m). The low ends of `BONES_M` are now very loose; too long and left/right
+mismatch remain. Regression test added with those measured lengths.
+
+### Segmentation mask check (item 8): not built
+
+Same findings as the backlit section above: turning the mask on adds a GPU->CPU readback of a ~256² float mask every
+frame (on top of the 2-pose cost), and "the mask covers the skeleton" needs its own thresholds and real tests. Not
+cheap and not proven reliable, so left out. The plausibility score + lock + re-detection do the job without it in
+the synthetic tests.
+
+## C. Lunges (`support/lunge.ts`, `exercises/reverse_lunge.ts`)
+
+**Audit of the old counter (synthetic 3D camera):** side forward lunges gave 10 counted **plus 10 phantom attempts**
+("Not locked out", "Go lower"); walking lunges 5/10 and 3/10; walking past the phone 1 phantom.
+
+**New model:**
+- **Hip drop along the body axis**: hip height above the lower ankle along the standing torso axis (3D world points),
+  else picture height (side-on: lower ankle; facing: higher ankle, for perspective), else hips only (estimated).
+  Standing height = the 80th percentile of recent heights (noise-proof). Angle = 180° standing -> 90° at
+  `FULL_DROP` 50% of standing height; a dead zone `STANCE_DROP` 10% so the split stance itself is not a rep.
+- **Knees**: front knee = the higher one (3D when present); read only when deep. Front knee > 135° = not deep enough
+  in front; rear knee > 120° = tip.
+- **Stride**: feet apart along the facing direction (3D), or side-on in 2D; under 0.35 of standing height = "Stride
+  too short: step further (that looked like a squat)".
+- **Return**: the hip comes back to standing height. **Each leg counts** (`leg` in the decision log).
+- **Walking lunges**: the walking check of the standing gate is off for lunges (`travels`), the measure is from the
+  feet so moving across the picture is not a rep.
+- **Any view**: no "Turn sideways" banner for lunges (`anyView`); front view works.
+- **Decision log** reasons: depth, front knee, stride too short, feet not in view (depth estimated), plus the existing
+  tracking-lost / view reasons.
+
+**Results (synthetic, `tests/steady-person.test.ts` `(d)`):** forward / reverse / walking / split x side / front / 45°
+(10 cases), 3D points: **10/10 counted, 0 phantom, legs l r l r ...**. Walking past the phone (side, front, 45°): 0.
+
+**2D-only limits (honest):** without world points, forward lunges at 45° 7/10, walking lunges from the front 8/10, split
+squats from the front 7/10. The web always gets world points from MediaPipe, so this is the fallback only.
+
+**Catalog:** `forward_lunge` and the new `walking_lunge` use the lunge referee (camera "basic", on-screen only: no
+`dbId`, nothing saved to the server). `split_squat` too, with "Rear foot on the chair: not tested yet."
+
+**Test generator change:** `tests/rep-synth.ts` `bodyOf('lunge')` now draws a real side-view lunge with a stride (the old
+one was a squat-like dip). New 3D generator `tests/lunge-cam.ts`.
+
+## Tests (SYNTHETIC only, `packages/core/referee/tests/steady-person.test.ts`)
+
+(a) jitter, (b) an object pose as a second candidate (never picked), (c) the pose jumping onto an object mid-set (no
+extra rep), (d) lunges as above, (e) person lost for 1 s (no phantom, nothing counted, "I lost you" shown), plus
+re-detection timing, a real-person bone-length regression, and the facing banner. All earlier tests (#28-#32) green.
+`MIN_REP_MS` 800 unchanged.
+
+## Screens (`lunge-steady/`, Chromium fake camera, still photo of a person, 390 px)
+
+- `390-reverse_lunge-guide-live.jpg`: the animated lunge guide ("Side view, whole body in frame, 2 m away" + front
+  view works too).
+- `390-reverse_lunge-live-debug-poses2.jpg` / `-poses1.jpg`: debug rows with 2 and 1 poses (lock, score, poses, held).
+
+## Not tested / risks
+
+- No real lunge video, no real fridge/table scene: the object cases are synthetic poses.
+- 2-pose cost on real phones unknown (see table).
+- Re-making the VIDEO model takes a moment; during it the old one keeps running (the lock guards counting).
+- The "I lost you" message only shows after counting is armed (before that there is no lock).

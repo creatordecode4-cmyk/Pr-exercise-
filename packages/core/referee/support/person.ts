@@ -241,13 +241,29 @@ export function createBodyTracker() {
   const lock = createPersonLock();
   const steady = createSteady();
   let tipShown = false;
+  let lastRedetect: number | null = null, badSince: number | null = null;
   return {
     lock,
     steady,
+    /**
+     * Should the caller run a fresh full-picture detection this frame (IMAGE mode, no tracking box)? Every
+     * REDETECT_MS, and sooner when the pose has looked wrong for REDETECT_BAD_MS or the person is lost. Calling it
+     * with true counts as one re-detection (the clock restarts).
+     */
+    wantRedetect(t: number): boolean {
+      const c = C();
+      const bad = lock.state === 'lost' || lock.state === 'not_person' || (lock.score.why.length > 0 && lock.score.score < c.MIN_SCORE);
+      badSince = bad ? badSince ?? t : null;
+      const due = lastRedetect === null ? false : t - lastRedetect >= c.REDETECT_MS;
+      const urgent = badSince !== null && t - badSince >= c.REDETECT_BAD_MS && (lastRedetect === null || t - lastRedetect >= c.REDETECT_BAD_MS);
+      if (lastRedetect === null) lastRedetect = t;
+      if (due || urgent) { lastRedetect = t; return true; }
+      return false;
+    },
     /** Counting armed: lock onto the person (only engages; the lock lets go by itself after RELEASE_MS lost). */
     arm() { if (!lock.locked) lock.arm(true); },
     /** A new set. */
-    reset() { lock.arm(false); steady.reset(); tipShown = false; },
+    reset() { lock.arm(false); steady.reset(); tipShown = false; lastRedetect = null; badSince = null; },
     push(cands: readonly Frame[], t: number): TrackOut {
       const i = pickPose(cands, lock);
       const raw = i >= 0 ? cands[i] : { t, j: {} };

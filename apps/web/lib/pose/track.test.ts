@@ -117,3 +117,13 @@ test('low light: a silhouette (every joint at confidence 0.35) is still a body, 
   const none = createLandmarkFilter(() => ASPECT, { light: () => true });
   assert.equal(none.push(body().map((m) => ({ ...m, visibility: 0.1 })), 0).marks, null);
 });
+
+test('track: smooth false passes each joint through as the model gave it (core smooths once), holds still work', () => {
+  const f = createLandmarkFilter(() => ASPECT, { smooth: false });
+  for (let t = 0; t < 500; t += 33) f.push(body(), t);
+  const moved = body(0.5, 0.6, 120);
+  const out = f.push(moved, 533).marks!;
+  assert.ok(Math.abs(out[15].x - moved[15].x) < 1e-9 && Math.abs(out[15].y - moved[15].y) < 1e-9, 'wrist not smoothed');
+  const lost = body(); lost[13] = { ...lost[13], visibility: 0.05 };
+  assert.ok(f.push(lost, 566).marks![13].visibility >= TRACK.SEEN, 'short dropout still held');
+});

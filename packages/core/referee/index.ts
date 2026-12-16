@@ -10,6 +10,7 @@ export { keyJoints, inFrame, EDGE_MARGIN, fromFlat, FACE_JOINTS, coverProject, R
 export * from './bar.ts';
 export * from './guide.ts';
 export { SUPPORT, type Level as SupportLevel } from './support/config.ts';
+export { createBodyTracker, pickPose, plausibility, bodyPlace, LOST_MESSAGE, OBJECTS_TIP, type LockState, type TrackOut } from './support/person.ts';
 export { trustedView, hiddenParts, sideOn, sidePoints, torsoDrop, torsoTilt, floorY, inferredHipOffset, withInferredLine, createLegModel } from './support/body.ts';
 export { CHEAT_MESSAGES, KNEES_HIDDEN_MESSAGES, KNEE_PUSHUP_STRICT, NOT_STANDING, grade, createLatch, createSupportJudge, bounce, anchored, type SupportLive } from './support/judge.ts';
 export { genuine, genuineFrame, lowerBodySeen, drawableFrame, plausibleHips } from './support/visible.ts';

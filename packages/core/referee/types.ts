@@ -108,6 +108,8 @@ export type SupportSpec = {
    * of the standing gate is off; the exercise's own measure must ignore travel (the lunge measures from the feet).
    */
   travels?: boolean;
+  /** The measures read any camera angle (3D, or the body's own axis): no "turn sideways" banner when facing the phone. */
+  anyView?: boolean;
   /** Which support / cheat checks apply. */
   cheats: readonly CheatId[];
   /** Thresholds for the knee check (push-up from the top, or a straight-arm / forearm plank). */

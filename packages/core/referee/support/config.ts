@@ -728,8 +728,12 @@ export const SUPPORT = {
     /** Plausibility score 0..1 under this = a bad frame; BAD_FRAMES bad frames in a row = "not a person". */
     MIN_SCORE: 0.5,
     BAD_FRAMES: 10,
-    /** World bone lengths a person has, metres (MediaPipe world points; generous). */
-    BONES_M: { upper_arm: [0.18, 0.45], forearm: [0.15, 0.42], thigh: [0.28, 0.65], shin: [0.28, 0.62], torso: [0.3, 0.8], shoulders: [0.2, 0.6] },
+    /**
+     * World bone lengths a person has, metres (MediaPipe world points). The low ends are very loose on purpose: in
+     * Chromium a real person's photo gave upper arm 0.17-0.20, forearm 0.14-0.16 and thigh 0.11-0.13 (a limb toward
+     * the camera comes out short). Too long, and left/right too different (SYMMETRY), are what an object gives.
+     */
+    BONES_M: { upper_arm: [0.08, 0.45], forearm: [0.07, 0.42], thigh: [0.08, 0.65], shin: [0.08, 0.62], torso: [0.2, 0.8], shoulders: [0.12, 0.6] },
     /** Left vs right of a world bone: longer / shorter above this = not a body. */
     SYMMETRY: 1.6,
     /** Picture, per torso length: a bone longer than this is not a person's (a limb pointing at the camera is shorter). */

@@ -279,7 +279,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       syncDecisions();
 
       const ratio = facingRatio(p);
-      const facing = !any && !cycle && ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
+      const facing = !any && !cycle && !sup?.anyView && ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
       const reps_ = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
       const view = reps_?.view ?? null;
       let failing = false;
