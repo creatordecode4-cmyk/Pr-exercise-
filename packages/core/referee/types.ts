@@ -133,6 +133,11 @@ export type SupportSpec = {
    * position gate: hanging from the bar / supported on the bars) instead of the angle state machine.
    */
   cycle?: () => CycleModel;
+  /**
+   * Upper-body joints count as genuinely seen down to this distance from the picture edge (picture heights), instead of
+   * SUPPORT.EDGE. Pull-ups and dips filmed from the floor: the elbows really are near the top edge. Legs keep EDGE.
+   */
+  upperEdge?: number;
   /** Shown as a calm tip while the cycle counter's position gate is closed (e.g. "Hang from the bar…"). */
   positionTip?: string;
 };

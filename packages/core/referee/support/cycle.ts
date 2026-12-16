@@ -1,33 +1,35 @@
-// Pull-ups and dips, counted as ONE ATTEMPT PER FULL CYCLE (web app, support checks on).
+// Pull-ups and dips, counted as ONE ATTEMPT PER FULL CYCLE (web app, support checks on), from ANY camera angle.
 //
-// Real phone test (Dec 2026): 4 clean pull-ups gave 13 "not counted" attempts and 1 counted rep; clean dips were
-// hardly counted. The old rules drove the rep counter with one raw 2D elbow angle (tests/pullup-dip.test.ts shows
-// the same split on synthetic data):
-//   - the elbow angle at the dead hang sits right at the "top" threshold, so arm jitter and swinging crossed the
-//     attempt-start line again and again;
-//   - on the way down the arm straightens unevenly (a re-bend of more than 8°), and the old counter closed the rep
-//     there as "not locked out" and opened a new attempt;
-//   - from the front, "the side the camera sees best" flips between the left and right arm, two different angles;
-//   - the hands and wrists are hidden by the bar or cut off at the top of the picture, so the angle drops out.
+// History (real phone tests, Dec 2026):
+//   - PR #27: one pull-up became 3-4 "not counted" attempts (a raw 2D elbow angle jittering at its threshold).
+//   - PR #28: small movements were silenced (READY hold, FAIL_MIN, merge), but READY needed visible wrists and
+//     straight arms.
+//   - Then: phone on the floor ~1 m away looking UP, bar and hands cut off at the top of the picture. The screen said
+//     "Hang from the bar with straight arms to start" for 20 s and counted 0 clean pull-ups: with the wrists out of
+//     the picture the old model had no bar line, so the gate never opened (tests/pullup-any-angle.test.ts repro).
 //
-// Now (thresholds: config.ts SUPPORT.PULLUP / SUPPORT.DIP):
-//   - signals measured against the BAR LINE (where the hands hold on, remembered while the wrists are hidden),
-//     normalised by the ARM LENGTH learned with straight arms, so phone distance and body size do not matter;
-//   - each raw signal: median of a few frames, then an EMA; a new state must hold a few frames;
-//   - "progress" 0 = start position (dead hang / dip lockout), 1 = target (chin over the bar / shoulders at elbow
-//     level), with separate start and rest thresholds (hysteresis) and a minimum amplitude, so wobbles, swinging
-//     and kipping jitter never start an attempt;
-//   - a POSITION GATE (hanging from the bar / supported on the bars, about 1 s) so standing under the bar, jumping
-//     up and stepping off never make attempts;
-//   - one attempt ends only when back at the start position, or when a clear new pull / dip starts after a real
-//     return (RETURN_DROP); anything smaller on the way is the same attempt.
-// Synthetic data only so far: check with real recordings ("Save landmarks" writes the per-rep cues below).
-import { angle, bestChain, dist } from '../geometry.ts';
-import type { AngleSource, BodyView, Frame, PoseView, RepEvent, RepExercise, Phase, Vec } from '../types.ts';
+// Now (thresholds: config.ts SUPPORT.PULLUP / SUPPORT.DIP; nothing needs the wrists):
+//   - START POSITION and BASELINE: shoulders and elbows seen, in the start posture (pull-up: the elbows point the same
+//     way as the head, arms up; dip: away from it, arms down; works whatever the phone's tilt or roll), still for
+//     CAL_MS. The baseline is the median of those frames: shoulder midpoint, elbow direction, nose.
+//   - UP AXIS: from that posture (elbows + head direction), then the principal axis of the shoulders' own movement
+//     once there is enough of it (updated only between attempts). Image-vertical is never assumed.
+//   - UNIT: shoulder widths, measured as the upper arm's on-screen length ALONG that axis at the start, divided by
+//     the upper-arm / shoulder-width ratio (the person's own from 3D world landmarks when the frame has them). A phone
+//     looking up shortens both the arm and the movement by the same factor, so the ratio stays right. (2D shoulder
+//     width does not shrink when the phone tilts, and is near 0 side-on, so it is only a fallback.) World landmarks are
+//     hip-centred: the whole body rising is not in them, so they are used for ratios and angles only.
+//   - SIGNALS: (a) shoulder displacement along the axis, in SW, against TOP; (b) the elbows coming down to shoulder
+//     level (pull-up) / the shoulders down to the elbows (dip), against the start: needs elbows, not wrists;
+//     (c) wrists seen: 3D reach (pull-up) or elbow angle (dip) joins (b). Progress = the smaller of (a) and (b), so
+//     a jump onto the bar (shoulders up, arms straight) or walking with the arms down never looks like a rep. Elbows
+//     out of the picture mid-rep: the nose stands in for (b), else (a) alone.
+//   - Straight arms (lockout) only when the wrists are seen, and only for the "Go all the way down" tip.
+//   - Hysteresis, smoothing, READY, silence below FAIL_MIN and merging: as in #28 (createCycleCounter).
+// Synthetic data only so far: check with real recordings ("Save landmarks" writes the trace and per-rep cues).
+import { angle, dist } from '../geometry.ts';
+import type { AngleSource, BodyView, Frame, Joint, PoseView, RepEvent, RepExercise, Phase, Vec } from '../types.ts';
 import { SUPPORT } from './config.ts';
-
-type Side = 'left' | 'right';
-const SIDES: readonly Side[] = ['left', 'right'];
 
 /** Plain-words reasons ("What: how to fix it"). */
 export const PULLUP_REASONS = {
@@ -41,11 +43,13 @@ export const DIP_REASONS = {
   lockout: 'Lock out: straighten your arms at the top of every dip',
 } as const;
 /** Start position tips while the gate is closed. */
-export const HANG_TIP = 'Hang from the bar with straight arms to start';
-export const DIP_SUPPORT_TIP = 'Hold yourself up on the bars with straight arms to start';
-/** In position but not yet still with straight arms for READY_MS: no attempt can start. */
-export const PULLUP_READY_TIP = 'Get ready: hang still with straight arms';
-export const DIP_READY_TIP = 'Get ready: hold still at the top, arms locked';
+export const HANG_TIP = 'Hang from the bar to start';
+export const DIP_SUPPORT_TIP = 'Hold yourself up on the bars to start';
+/** In position, the baseline not set yet or not still: no attempt can start. */
+export const PULLUP_READY_TIP = 'Get ready: hang still for a moment';
+export const DIP_READY_TIP = 'Get ready: hold still at the top for a moment';
+/** Shoulders or elbows not in the picture: the one placement message. */
+export const PLACE_TIP = 'Move the phone back or up so your shoulders and elbows are in view';
 export const DIP_FRONT_TIP = 'Depth is estimated from the front. For the most exact depth put the phone at your side.';
 
 export type CycleKind = 'pullup' | 'dip';
@@ -57,42 +61,63 @@ export type CycleCues = {
   view: BodyView | null;
   /** Highest progress reached (1 = target). */
   peak: number;
-  /** Pull-up: lowest nose height under the bar (arm lengths, negative = above). null = nose not seen. */
-  noseMin: number | null;
-  /** Lowest shoulder height against the bar over the rep, arm lengths (pull-up: under the bar; dip: above the hands). */
-  shoulderTop: number | null;
+  /** Largest shoulder displacement along the axis, shoulder widths (pull-up: up; dip: down). */
+  dispMax: number | null;
+  /** Largest arm progress (elbows to shoulder level), 1 = target. */
+  armMax: number | null;
   elbowMin: number | null;
   elbowEnd: number | null;
-  /** Sideways hip / ankle travel over the rep, arm lengths. */
+  /** Sideways travel over the rep (hips, else shoulders), shoulder widths. */
   swing: number | null;
-  /** Dip, front view: shoulder width at the bottom / at the top (leaning toward the phone makes it bigger). */
-  widthGrowth: number | null;
+  /** Up axis used, degrees (0 = picture up, clockwise), and the unit (picture heights per shoulder width). */
+  axis: number | null;
+  unit: number | null;
   ms: number;
 };
 
 /** One frame turned into what the counter needs. */
 export type CycleSignals = {
-  /** 0 = start position, 1 = target. null = can't tell this frame (paused, not judged). */
+  /** 0 = start position, 1 = target. null = can't tell this frame (no baseline yet, parts hidden). */
   progress: number | null;
-  /** Target reached this frame (chin over the bar / full depth). */
+  /** Target reached this frame. */
   full: boolean;
-  /** Arms near straight. null = can't tell. */
+  /** Arms near straight. null = can't tell (wrists not seen): never held against the user. */
   lockout: boolean | null;
-  /** In the start posture (hanging / supported). null = can't tell. */
+  /** In the start posture (before a baseline) / not off the bar (after). null = can't tell. */
   inPosition: boolean | null;
   /**
-   * The hands moved off the bar line (getting on or off, re-gripping, letting go): the position gate closes at once
-   * and must hold again, so the movement of getting on or off is never an attempt.
+   * The start position broke abruptly: the hands moved (getting on or off, re-gripping) or the picture jumped (the
+   * phone was moved). The gate closes at once and the baseline is set again, so it is never an attempt.
    */
   handsMoved: boolean;
   view: BodyView | null;
   source: AngleSource | null;
-  /** The bar line came from memory (wrists hidden by the bar or cut off). */
+  /** Wrists not seen (cut off or hidden by the bar): judged without them. */
   inferred: boolean;
-  /** Hip / ankle sideways position (arm lengths) for the swing check. */
+  /** Sideways position for the swing check, shoulder widths. */
   swingX: number | null;
-  /** Raw numbers for the debug trace and the per-rep cues. */
-  nums: { nose: number | null; shoulder: number | null; elbow: number | null; width: number | null; L: number | null; bar: number | null };
+  /** Shoulders and elbows (or, once started, the nose) seen: enough to count. false = say where to put the phone. */
+  partsSeen: boolean;
+  /** Raw numbers for the debug view, the trace and the per-rep cues. */
+  nums: {
+    /** Shoulder displacement along the axis, SW (pull-up: up; dip: down). */
+    disp: number | null;
+    /** Its target, SW (config TOP). */
+    top: number;
+    /** Arm progress (1 = elbows at shoulder level / shoulders at elbow level). */
+    arm: number | null;
+    /** Nose displacement along the axis, SW. */
+    nose: number | null;
+    elbow: number | null;
+    /** Picture heights per shoulder width. */
+    unit: number | null;
+    /** Up axis, degrees from picture-up, clockwise. */
+    axis: number | null;
+    /** Baseline shoulder midpoint in the picture (x, y). */
+    base: [number, number] | null;
+    /** 2D shoulder width / unit (about 1 facing the phone, about 0 side-on). */
+    width: number | null;
+  };
 };
 
 /** Median of the last n values, then an EMA. Resets on a gap (null). */
@@ -112,69 +137,65 @@ export function smoother(n: number, alpha: number) {
   };
 }
 
-/** Value at a share (0..1) of a sorted copy. */
-function pct(xs: readonly number[], q: number): number | null {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  return s[Math.min(s.length - 1, Math.max(0, Math.round(q * (s.length - 1))))];
-}
+type V2 = [number, number];
+const v2 = (p: Vec): V2 => [p[0], p[1]];
+const sub2 = (a: V2, b: V2): V2 => [a[0] - b[0], a[1] - b[1]];
+const dot2 = (a: V2, b: V2) => a[0] * b[0] + a[1] * b[1];
+const len2 = (a: V2) => Math.hypot(a[0], a[1]);
+const unit2 = (a: V2): V2 | null => { const l = len2(a); return l > 1e-9 ? [a[0] / l, a[1] / l] : null; };
+const dot3 = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit3 = (a: Vec): Vec | null => { const l = Math.hypot(a[0], a[1], a[2]); return l > 1e-9 ? [a[0] / l, a[1] / l, a[2] / l] : null; };
+const mean2 = (xs: V2[]): V2 => [xs.reduce((s, v) => s + v[0], 0) / xs.length, xs.reduce((s, v) => s + v[1], 0) / xs.length];
+const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+const median2 = (xs: V2[]): V2 => [median(xs.map((v) => v[0])), median(xs.map((v) => v[1]))];
+/** Degrees from picture-up (0, -1), clockwise. */
+const deg2 = (a: V2) => (Math.atan2(a[0], -a[1]) * 180) / Math.PI;
 
-const meanY = (pts: (Vec | null)[]) => {
-  const s = pts.filter((v): v is Vec => v !== null);
-  return s.length ? s.reduce((a, v) => a + v[1], 0) / s.length : null;
-};
-const meanX = (pts: (Vec | null)[]) => {
-  const s = pts.filter((v): v is Vec => v !== null);
-  return s.length ? s.reduce((a, v) => a + v[0], 0) / s.length : null;
-};
-
-/** Arm numbers of one frame: elbow angle and arm length on the best-seen side, shoulder width, mean heights. */
-function arms(p: PoseView) {
-  const sh = SIDES.map((s) => p.get(`${s}_shoulder`));
-  const wr = SIDES.map((s) => p.get(`${s}_wrist`));
-  const chain = bestChain(p, ['shoulder', 'elbow', 'wrist']);
-  const elbow = chain ? angle(chain.pts[0], chain.pts[1], chain.pts[2]) : null;
-  const len = chain ? dist(chain.pts[0], chain.pts[1]) + dist(chain.pts[1], chain.pts[2]) : null;
-  const reachSide = bestChain(p, ['shoulder', 'wrist']);
-  const reach = reachSide ? dist(reachSide.pts[0], reachSide.pts[1]) : null;
-  const width = sh[0] && sh[1] ? Math.abs(sh[0][0] - sh[1][0]) : null;
-  return { shY: meanY(sh), wrY: meanY(wr), wrX: meanX(wr), elbow, len, reach, width };
+/** Principal axis of 2D points: direction and the spread (standard deviation) along it and across it. */
+export function principalAxis(pts: readonly V2[]): { axis: V2; major: number; minor: number } | null {
+  if (pts.length < 2) return null;
+  const m = mean2([...pts]);
+  let a = 0, b = 0, c = 0;
+  for (const p of pts) { const x = p[0] - m[0], y = p[1] - m[1]; a += x * x; b += x * y; c += y * y; }
+  a /= pts.length; b /= pts.length; c /= pts.length;
+  const tr = (a + c) / 2, d = Math.sqrt(((a - c) / 2) ** 2 + b * b);
+  const l1 = tr + d, l2 = Math.max(0, tr - d);
+  const v = unit2(Math.abs(b) > 1e-12 ? [b, l1 - a] : a >= c ? [1, 0] : [0, 1]);
+  return v ? { axis: v, major: Math.sqrt(l1), minor: Math.sqrt(l2) } : null;
 }
 
 /**
- * Are the hands still? On the bar they don't move in the picture (the phone is fixed); getting on or off, re-gripping
- * or letting go moves them. True on a frame where the wrists (median of the last `n` seen frames, so one noisy frame
- * does not count) have drifted more than `limit` from where they last settled; that point then becomes the new anchor,
- * so a slow drift is caught too.
+ * Are the hands still? On the bar they don't move in the picture; getting on or off, re-gripping or letting go moves
+ * them. True on a frame where the wrists (median of the last `n` seen frames) drifted more than `limit` from where
+ * they last settled (re-set whenever they are held still); that point then becomes the new anchor. Wrists not seen =
+ * no information.
  */
 function handMotion(n: number) {
-  let ys: number[] = [];
-  let anchor: number | null = null;
-  let y: number | null = null;
+  let pts: V2[] = [];
+  let anchor: V2 | null = null;
   return {
-    /** The wrists' median height over the last few frames (null before any). */
-    get y() { return y; },
-    push(v: number | null, limit: number | null): boolean {
+    push(v: V2 | null, limit: number | null): boolean {
       if (v === null || limit === null) return false;
-      ys.push(v);
-      if (ys.length > n) ys.shift();
-      const m = [...ys].sort((p, q) => p - q)[Math.floor(ys.length / 2)];
-      y = m;
+      pts.push(v);
+      if (pts.length > n) pts.shift();
+      const m = median2(pts);
       if (anchor === null) { anchor = m; return false; }
-      if (Math.abs(m - anchor) > limit) { anchor = m; return true; }
+      if (len2(sub2(m, anchor)) > limit) { anchor = m; return true; }
+      // Settled (the last frames all close together): that is where the hands are now. Without this the anchor could
+      // stay where they were part-way through getting on, and jitter later tips it over the limit.
+      if (pts.length >= n && pts.every((p) => len2(sub2(p, m)) <= 0.3 * limit)) anchor = m;
       return false;
     },
-    reset() { ys = []; anchor = null; y = null; },
+    reset() { pts = []; anchor = null; },
   };
 }
 
-/** Front or side, from shoulder width against arm length (works with the hips hidden), with a few frames' hysteresis. */
-function viewTracker() {
+/** Front or side, from 2D shoulder width against the unit, with a few frames' hysteresis. */
+function viewTracker(frontWidth: number) {
   let view: BodyView | null = null, cand: BodyView | null = null, n = 0;
-  return (width: number | null, L: number | null): BodyView | null => {
+  return (width: number | null): BodyView | null => {
     if (width === null) { if (view === null) view = 'side'; return view; } // far shoulder hidden: side-on
-    if (!L) return view;
-    const v: BodyView = width / L > SUPPORT.PULLUP.FRONT_WIDTH ? 'front' : 'side';
+    const v: BodyView = width > frontWidth ? 'front' : 'side';
     if (view === null) { view = v; return view; }
     if (v === view) { n = 0; return view; }
     if (v === cand) n++; else { cand = v; n = 1; }
@@ -183,7 +204,7 @@ function viewTracker() {
   };
 }
 
-/** When the signal mix changes (nose appears / disappears), the jump fades out instead of looking like movement. */
+/** When the signal mix changes (elbows leave the picture, wrists appear), the jump fades out instead of looking like movement. */
 function switchFader() {
   let last: string | null = null, prev: number | null = null, bias = 0;
   return (key: string, v: number) => {
@@ -195,148 +216,283 @@ function switchFader() {
   };
 }
 
-export type CycleModel = { kind: CycleKind; push(p: PoseView, t: number): CycleSignals; reset(): void };
+/**
+ * Turns frames into signals. `idle` (from the counter): no attempt is running, so the baseline and the axis may be
+ * updated.
+ */
+export type CycleModel = { kind: CycleKind; push(p: PoseView, t: number, idle?: boolean): CycleSignals; reset(): void };
+
+/** pair: both elbows seen (their mean is symmetric, so it points along the body's up). */
+type Sample = { t: number; S: V2; e: V2; n: V2 | null; h: V2 | null; ratio: number | null; e3: Vec | null; pair: boolean; p: number | null; d: number | null };
+/** e3: the 3D shoulder-to-elbow direction at the start (world landmarks), when every sample had it. */
+type Baseline = { S: V2; e: V2; n: V2 | null; h: V2 | null; up: V2; unit: number; e3: Vec | null };
 
 /**
- * Pull-ups. Front, back or side view; needs shoulders and the bar line (wrists, seen at least once). The nose is
- * the main signal ("chin over the bar"); from behind, where the nose is not seen, the shoulders' height under the
- * bar stands in. Elbow angle and shoulder-to-wrist reach say whether the arms are straight at the hang.
+ * Pull-ups and dips from any camera angle (see the header). Needs the shoulders and the elbows to set the baseline;
+ * after that the shoulders alone keep counting (the elbows often leave the picture at the top of a wide-grip pull-up).
  */
-export function createPullupModel(): CycleModel {
-  const C = () => SUPPORT.PULLUP;
-  let lens: number[] = [], bars: number[] = [], barXs: number[] = [], noses: number[] = [], shoulders: number[] = [];
-  const sNose = smoother(C().MEDIAN, C().EMA), sSh = smoother(C().MEDIAN, C().EMA);
-  const motion = handMotion(C().STILL_FRAMES);
-  let view = viewTracker();
+export function createMotionModel(kind: CycleKind): CycleModel {
+  const C = () => (kind === 'pullup' ? SUPPORT.PULLUP : SUPPORT.DIP);
+  // Progress direction along "up": a pull-up rises, a dip goes down.
+  const dir = kind === 'pullup' ? 1 : -1;
+  let win: Sample[] = [];
+  let base: Baseline | null = null;
+  let axis: V2 | null = null;
+  let hist: V2[] = [];
+  let meds: V2[] = [];
+  // Recent shoulder medians (for the jolt check) and the last body scale, kept when the baseline is forgotten.
+  let medHist: { S: V2; t: number }[] = [];
+  let lastUnit: number | null = null;
+  // The progress of the previous frame (null when there was none): kept with each calibration sample.
+  let lastProg: number | null = null, lastDisp: number | null = null;
+  const sDisp = smoother(C().MEDIAN, C().EMA), sArm = smoother(C().MEDIAN, C().EMA), sNose = smoother(C().MEDIAN, C().EMA);
+  // Each hand on its own: one wrist dropping in and out of view must not look like the hands moving.
+  const hands = [handMotion(C().STILL_FRAMES), handMotion(C().STILL_FRAMES)];
+  let view = viewTracker(C().FRONT_WIDTH);
   let fade = switchFader();
-  const keep = (buf: number[], v: number, n: number = C().BASE_FRAMES) => { buf.push(v); if (buf.length > n) buf.shift(); };
-  return {
-    kind: 'pullup',
-    reset() { lens = []; bars = []; barXs = []; noses = []; shoulders = []; sNose.reset(); sSh.reset(); motion.reset(); view = viewTracker(); fade = switchFader(); },
-    push(p) {
-      const a = arms(p);
-      // Arm length: from straight-arm frames (a bent arm in 2D looks shorter only by foreshortening, never longer).
-      if (a.len !== null && (a.elbow === null || a.elbow >= C().LOCK_ELBOW)) keep(lens, a.len);
-      else if (a.len === null && a.reach !== null) keep(lens, a.reach);
-      const L = pct(lens, 0.8);
-      // The bar line: where the wrists hold on, while they are above the shoulders (hands on the bar).
-      if (a.wrY !== null && a.shY !== null && L && a.wrY < a.shY - C().HANG_WRIST_ABOVE * L) {
-        keep(bars, a.wrY, C().BAR_FRAMES);
-        if (a.wrX !== null) keep(barXs, a.wrX, C().BAR_FRAMES);
+  const forget = () => {
+    win = []; base = null; axis = null; hist = []; meds = []; medHist = [];
+    sDisp.reset(); sArm.reset(); sNose.reset(); fade = switchFader();
+  };
+
+  /** Start posture: arms up (pull-up) / down (dip) relative to the head, the hips, or (neither seen) the picture. */
+  const posture = (e: V2, n: V2 | null, h: V2 | null): boolean | null => {
+    const eu = unit2(e);
+    const ref = (n && unit2(n)) ?? (h && unit2([-h[0], -h[1]])) ?? [0, -1] as V2;
+    if (!eu) return null;
+    const cos = dot2(eu, ref);
+    return kind === 'pullup' ? cos > C().POSTURE_COS : cos < -C().POSTURE_COS;
+  };
+
+  /**
+   * Up direction of the start posture: the elbows (pull-up: up; dip: down). Both elbows seen: their mean alone (the head
+   * sits forward of the shoulders in a side view and would tilt it). One elbow: the head (else the hips) evens out
+   * how far that arm leans sideways.
+   */
+  const upOf = (e: V2, n: V2 | null, h: V2 | null, pair: boolean): V2 => {
+    const eu = unit2(kind === 'pullup' ? e : [-e[0], -e[1]])!;
+    if (pair) return eu;
+    const ref = (n && unit2(n)) ?? (h && unit2([-h[0], -h[1]]));
+    return (ref && unit2([eu[0] + ref[0], eu[1] + ref[1]])) ?? eu;
+  };
+
+  const calibrate = (w: Sample[]) => {
+    const c = C();
+    const S = median2(w.map((s) => s.S)), e = median2(w.map((s) => s.e));
+    const ns = w.filter((s) => s.n).map((s) => s.n!), hs = w.filter((s) => s.h).map((s) => s.h!);
+    const n = ns.length * 2 >= w.length ? median2(ns) : null;
+    const h = hs.length * 2 >= w.length ? median2(hs) : null;
+    const rs = w.filter((s) => s.ratio !== null).map((s) => s.ratio!);
+    const ratio = rs.length * 2 >= w.length ? Math.max(c.UA_PER_SW_MIN, Math.min(c.UA_PER_SW_MAX, median(rs))) : c.UA_PER_SW;
+    const up = upOf(e, n, h, w.filter((s) => s.pair).length * 2 >= w.length);
+    const along = Math.abs(dot2(e, up));
+    // The upper arm along the axis is the unit; if it is nearly across the axis (should not happen in the posture), the
+    // head height stands in.
+    const unit = along > 0.2 * len2(e) ? along / ratio : n ? len2(n) / c.NOSE_PER_SW : len2(e) / ratio;
+    const e3s = w.filter((s) => s.e3).map((s) => s.e3!);
+    const e3 = e3s.length === w.length ? unit3(e3s.reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]] as Vec, [0, 0, 0] as Vec)) : null;
+    base = { S, e, n, h, up, unit, e3 };
+    lastUnit = unit;
+    if (!axis || base.up[0] * axis[0] + base.up[1] * axis[1] < Math.cos((c.AXIS_MAX_DEG * Math.PI) / 180)) axis = up;
+    sDisp.reset(); sArm.reset(); sNose.reset(); fade = switchFader();
+  };
+
+  const step = (p: PoseView, t: number, idle: boolean): CycleSignals => {
+    const c = C();
+    // Points the camera really sees, not guessed at the picture edge (a cut-off wrist is often placed there).
+    const ok = (j: Joint): V2 | null => {
+      const v = p.get(j);
+      return v && v[1] > c.EDGE && v[1] < 1 - c.EDGE && v[0] > c.EDGE ? v2(v) : null;
+    };
+    const ls = ok('left_shoulder'), rs = ok('right_shoulder');
+    const S = ls && rs ? mean2([ls, rs]) : ls ?? rs;
+    const evs: V2[] = [];
+    for (const side of ['left', 'right'] as const) {
+      const sh = ok(`${side}_shoulder`), el = ok(`${side}_elbow`);
+      if (sh && el) evs.push(sub2(el, sh));
+    }
+    const e = evs.length ? mean2(evs) : null;
+    const nosePt = ok('nose');
+    const n = nosePt && S ? sub2(nosePt, S) : null;
+    const lh = ok('left_hip'), rh = ok('right_hip');
+    const H = lh && rh ? mean2([lh, rh]) : lh ?? rh;
+    let h = H && S ? sub2(H, S) : null;
+    const wrs = (['left_wrist', 'right_wrist'] as const).map(ok);
+    const wr = wrs.filter((v): v is V2 => v !== null);
+    // 3D: the person's own upper-arm / shoulder-width ratio, and the elbow angle where shoulder, elbow, wrist are seen.
+    const W = (j: Joint) => p.world(j);
+    let ratio: number | null = null, elbow: number | null = null, reach3: number | null = null, elbow3d = false;
+    const sw3 = W('left_shoulder') && W('right_shoulder') ? dist(W('left_shoulder')!, W('right_shoulder')!) : null;
+    for (const side of ['left', 'right'] as const) {
+      const s3 = W(`${side}_shoulder`), e3 = W(`${side}_elbow`), w3 = W(`${side}_wrist`);
+      if (s3 && e3 && sw3 && sw3 > 0.05 && ratio === null) ratio = dist(s3, e3) / sw3;
+      const s2 = ok(`${side}_shoulder`), e2 = ok(`${side}_elbow`), w2 = ok(`${side}_wrist`);
+      if (elbow === null && s2 && e2 && w2) {
+        const use3 = s3 && e3 && w3;
+        const [A, B, Cc] = use3 ? [s3!, e3!, w3!] : [[s2[0], s2[1], 0], [e2[0], e2[1], 0], [w2[0], w2[1], 0]] as Vec[];
+        elbow = angle(A, B, Cc);
+        elbow3d = !!use3;
+        // Reach (shoulder-to-wrist / arm length) means something only in 3D: in the picture it depends on the view.
+        if (use3) reach3 = dist(A, Cc) / (dist(A, B) + dist(B, Cc));
       }
-      const barMem = pct(bars, 0.5);
-      const moved = L !== null && motion.push(a.wrY, C().BAR_SNAP * L);
-      const onBar = a.wrY !== null && barMem !== null && L !== null && Math.abs(motion.y! - barMem) < C().BAR_SNAP * L;
-      const bar = onBar ? a.wrY : barMem;
-      const inferred = a.wrY === null && bar !== null;
-      const nose = p.get('nose');
-      const out: CycleSignals = {
-        progress: null, full: false, lockout: null, inPosition: null, handsMoved: false, view: view(a.width, L), source: null, inferred, swingX: null,
-        nums: { nose: null, shoulder: null, elbow: a.elbow, width: a.width, L, bar },
+    }
+    // 3D upper-arm direction (shoulder to elbow, unit length), both sides averaged: for the dip arm signal.
+    const e3v: Vec[] = [];
+    for (const side of ['left', 'right'] as const) {
+      const s3 = W(`${side}_shoulder`), e3 = W(`${side}_elbow`);
+      const u = s3 && e3 && ok(`${side}_shoulder`) && ok(`${side}_elbow`) ? unit3([e3[0] - s3[0], e3[1] - s3[1], e3[2] - s3[2]]) : null;
+      if (u) e3v.push(u);
+    }
+    const e3 = e3v.length ? unit3(e3v.reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]] as Vec, [0, 0, 0] as Vec)) : null;
+    const width2 = ls && rs ? len2(sub2(ls, rs)) : null;
+    const u0 = base?.unit ?? (e ? len2(e) / c.UA_PER_SW : null);
+    const out: CycleSignals = {
+      progress: null, full: false, lockout: null, inPosition: null, handsMoved: false,
+      view: view(width2 !== null && u0 ? width2 / u0 : null), source: null, inferred: wr.length === 0, swingX: null,
+      partsSeen: S !== null && (e !== null || (base !== null && n !== null)),
+      nums: { disp: null, top: c.TOP, arm: null, nose: null, elbow, unit: base?.unit ?? null, axis: axis ? deg2(axis) : null, base: base ? [base.S[0], base.S[1]] : null, width: width2 !== null && u0 ? width2 / u0 : null },
+    };
+    if (!S) return out;
+
+    // Jolt: the shoulders (median of a few frames, so one bad frame does not count) moved too fast for a body.
+    meds.push(S);
+    if (meds.length > c.STILL_FRAMES) meds.shift();
+    const m = median2(meds);
+    let jolt = false;
+    // Over about JOLT_WINDOW_MS, not frame to frame: per-frame medians of noisy points jump about on their own.
+    const uj = base?.unit ?? lastUnit ?? u0;
+    medHist.push({ S: m, t });
+    while (medHist.length > 2 && t - medHist[1].t >= c.JOLT_WINDOW_MS) medHist.shift();
+    const old = medHist[0];
+    if (uj && t - old.t >= c.JOLT_WINDOW_MS / 2 && t - old.t <= 2 * c.JOLT_WINDOW_MS) {
+      jolt = len2(sub2(m, old.S)) / uj / ((t - old.t) / 1000) > c.JOLT_SPEED;
+    }
+    const moved = hands.map((hm, i) => hm.push(wrs[i], u0 ? c.HAND_SNAP * u0 : null)).some(Boolean);
+    if (jolt || moved) {
+      out.handsMoved = true;
+      forget(); medHist = [{ S: m, t }]; meds = [m];
+      out.nums.base = null; out.nums.unit = null; out.nums.axis = null;
+      return out;
+    }
+
+    // Hips are trusted only where a hip can be: below the shoulders by a torso-like distance (a close phone often
+    // places invented hips on the belly).
+    if (h && base && dot2(h, base.up) > -0.8 * base.unit) h = null;
+    const pose = e ? posture(e, n, h) : null;
+
+    // Baseline: the start posture held still for CAL_MS (set again whenever no attempt runs and it is held again).
+    if ((idle || !base) && e && pose === true) {
+      const sample: Sample = { t, S, e, n, h, ratio, e3, pair: evs.length === 2, p: lastProg, d: lastDisp };
+      win.push(sample);
+      // Still: nearly every frame near the window's median (one tracking glitch does not restart the wait); else the
+      // oldest frames are dropped until it is.
+      const still = (w: Sample[]) => {
+        const ms = median2(w.map((s) => s.S)), me = median2(w.map((s) => s.e));
+        const u = base?.unit ?? len2(me) / c.UA_PER_SW;
+        const near = w.filter((s) => len2(sub2(s.S, ms)) <= c.STEADY_POS * u && len2(sub2(s.e, me)) <= c.STEADY_ARM * len2(me)).length;
+        return near >= w.length - Math.max(1, Math.floor((1 - c.STEADY_SHARE) * w.length));
       };
-      if (!L || bar === null || a.shY === null) return out;
-      out.handsMoved = moved || (a.wrY !== null && !onBar);
-      // Hanging: the hands (now, or the remembered bar when they are hidden) above the shoulders.
-      const handY = a.wrY ?? bar;
-      out.inPosition = handY < a.shY - C().HANG_WRIST_ABOVE * L;
-      const shOff = sSh.push((a.shY - bar) / L);
-      const noseOff = sNose.push(nose ? (nose[1] - bar) / L : null);
-      const noseNow = nose !== null;
-      out.nums.shoulder = shOff; out.nums.nose = noseNow ? noseOff : null;
-      // Lockout: elbow straight, or the shoulders a full arm under the bar.
-      out.lockout = a.elbow !== null ? a.elbow >= C().LOCK_ELBOW : shOff !== null ? shOff >= C().LOCK_REACH : null;
-      // Baselines at the dead hang: the lowest the body hangs (highest offsets) over the last frames.
-      if (out.inPosition && shOff !== null) keep(shoulders, shOff, C().BASE_FRAMES * 3);
-      if (out.inPosition && noseNow && noseOff !== null) keep(noses, noseOff, C().BASE_FRAMES * 3);
-      const s0 = pct(shoulders, 0.9), n0 = pct(noses, 0.9);
-      const ps = s0 !== null && shOff !== null && s0 - C().SHOULDER_TOP > C().MIN_SPAN ? (s0 - shOff) / (s0 - C().SHOULDER_TOP) : null;
-      const pn = noseNow && n0 !== null && noseOff !== null && n0 - C().NOSE_TOP > C().MIN_SPAN ? (n0 - noseOff) / (n0 - C().NOSE_TOP) : null;
-      const raw = pn !== null && ps !== null ? (pn + ps) / 2 : pn ?? ps;
-      if (raw === null) return out;
-      out.source = pn !== null ? '2d' : 'shoulders';
-      out.progress = fade(pn !== null && ps !== null ? 'both' : pn !== null ? 'nose' : 'shoulder', Math.max(-0.5, Math.min(1.5, raw)));
-      // Chin over the bar: the nose clears the bar line; seen from behind, the shoulders high enough instead.
-      out.full = noseNow && noseOff !== null ? noseOff <= C().NOSE_TOP : shOff !== null && shOff <= C().SHOULDER_TOP;
-      // Swinging: the hips (or ankles) sideways from the middle of the hands.
-      const hip = meanX([p.get('left_hip'), p.get('right_hip')]) ?? meanX([p.get('left_ankle'), p.get('right_ankle')]);
-      const bx = pct(barXs, 0.5);
-      out.swingX = hip !== null && bx !== null ? (hip - bx) / L : null;
+      while (win.length > 1 && !still(win)) win.shift();
+      if (win.length > 1 && t - win[0].t >= c.CAL_MS) {
+        // Re-setting while already set: only from the start shape (arms back where they were), never from a hold at the top.
+        // Set again only if the progress also held steady the whole time (a slow small dip or half pull looks still to
+        // the position check). Steady, not near 0: a start position set slightly off must still be able to heal.
+        const armNow = base ? 1 - dot2(e, axis ?? base.up) / dot2(base.e, axis ?? base.up) : 0;
+        const ps = win.map((s) => s.p);
+        // And never deeper into the movement (progress or shoulder displacement) than about half the ready zone (a slow,
+        // tiny dip held at its bottom);
+        // shallower is fine (a start set during getting on heals).
+        const calm = ps.every((v) => v !== null) && Math.max(...(ps as number[])) - Math.min(...(ps as number[])) < c.READY_ZONE
+          && median(ps as number[]) < c.READY_ZONE / 2 && median(win.map((s) => s.d ?? 0)) < c.READY_ZONE / 2;
+        if (!base || (Math.abs(armNow) < c.READY_ZONE && calm)) calibrate(win);
+        win = win.slice(-Math.ceil(win.length / 2));
+      }
+    } else win = [];
+
+    if (!base) { out.inPosition = pose; return out; }
+    const b: Baseline = base;
+    out.nums.unit = b.unit; out.nums.base = [b.S[0], b.S[1]];
+
+    // The dominant motion axis: principal axis of the shoulders' movement, between attempts only.
+    hist.push(S);
+    if (hist.length > c.AXIS_FRAMES) hist.shift();
+    if (idle && hist.length >= 30) {
+      const pc = principalAxis(hist);
+      if (pc && pc.major >= c.AXIS_MIN * b.unit && pc.major >= c.AXIS_RATIO * pc.minor) {
+        const al: V2 = dot2(pc.axis, b.up) >= 0 ? pc.axis : [-pc.axis[0], -pc.axis[1]];
+        if (dot2(al, b.up) >= Math.cos((c.AXIS_MAX_DEG * Math.PI) / 180)) axis = al;
+      }
+    }
+    const A = axis ?? b.up, perp: V2 = [-A[1], A[0]];
+    out.nums.axis = deg2(A);
+
+    const d = sub2(S, b.S);
+    // Picture y points down, "up" vectors point up: displacement up = dot with A.
+    const disp = (dir * dot2(d, A)) / b.unit;
+    const pd = sDisp.push(disp / c.TOP);
+    out.nums.disp = (pd ?? 0) * c.TOP;
+    // Arm: elbow height above the shoulders along the axis, against the start (1), to ARM_TARGET at the target.
+    let arm: number | null = null;
+    // Dips with 3D landmarks: the upper arm turns from hanging down (start) to about level (bottom), whatever the view.
+    // From a low phone the shoulders hardly move in the picture (they drop and lean toward the camera), so this
+    // leads; standing and bending the elbows keeps the upper arm down and gives nothing.
+    const arm3 = kind === 'dip' && e3 && b.e3 ? (1 - Math.max(-1, Math.min(1, dot3(e3, b.e3)))) / (1 - SUPPORT.DIP.ARM3_TARGET) : null;
+    if (arm3 !== null) {
+      const parts = [arm3];
+      if (elbow !== null && elbow3d) parts.push((SUPPORT.DIP.TOP_ELBOW - elbow) / (SUPPORT.DIP.TOP_ELBOW - SUPPORT.DIP.FULL_ELBOW));
+      arm = parts.reduce((s, v) => s + v, 0) / parts.length;
+    } else if (e) {
+      const r = dot2(e, A) / dot2(b.e, A);
+      const parts = [(1 - r) / (1 - c.ARM_TARGET)];
+      if (kind === 'pullup' && reach3 !== null) parts.push((1 - Math.min(1, reach3 / 0.99)) / (1 - SUPPORT.PULLUP.REACH_TOP));
+      // The elbow angle only from 3D: in the picture it depends on the view (seen from the front a dip barely bends it).
+      if (kind === 'dip' && elbow !== null && elbow3d) parts.push((SUPPORT.DIP.TOP_ELBOW - elbow) / (SUPPORT.DIP.TOP_ELBOW - SUPPORT.DIP.FULL_ELBOW));
+      arm = parts.reduce((s, v) => s + v, 0) / parts.length;
+    }
+    const pa = arm === null ? null : sArm.push(arm);
+    if (arm === null) sArm.reset();
+    out.nums.arm = pa;
+    let pn: number | null = null;
+    if (n && b.n) {
+      const nd = (dir * dot2(sub2(sub2(nosePt!, b.S), b.n), A)) / b.unit;
+      pn = sNose.push(nd / c.TOP);
+      out.nums.nose = (pn ?? 0) * c.TOP;
+    } else sNose.reset();
+    if (pd === null) return out;
+    // Pull-ups: the shoulder rise sets the depth, the arms need ARM_SHARE of theirs. Dips (2D): the other way round.
+    const raw = arm3 !== null && pa !== null ? pa
+      : pa !== null ? (kind === 'pullup' ? Math.min(pd, pa / SUPPORT.PULLUP.ARM_SHARE) : Math.min(pd / SUPPORT.DIP.ARM_SHARE, pa)) : pn !== null ? Math.min(pd, pn) : pd;
+    out.source = arm3 !== null ? 'world' : pa !== null ? (elbow !== null ? 'blend' : '2d') : 'shoulders';
+    out.progress = fade(pa !== null ? 'arm' : pn !== null ? 'nose' : 'shoulders', Math.max(-0.5, Math.min(1.5, raw)));
+    out.full = out.progress >= 1;
+    // Straight arms: only when the wrists are seen (never held against the user otherwise).
+    out.lockout = elbow !== null ? elbow >= c.LOCK_ELBOW : null;
+    // Off the bar / not doing the exercise: dropped well below the hang, or shoulders and arms disagree a lot
+    // (jumped up with straight arms, walking with the arms down, the phone slid slowly).
+    const off = (kind === 'pullup' && disp <= -c.OFF_DROP) || (arm3 === null && pa !== null && Math.abs(pd - pa) >= c.OFF_GAP);
+    out.inPosition = !off;
+    // Swing: the hips sideways against the shoulders (from the start), else the shoulders themselves.
+    // Never mixed within a set: with hips at the start, hips only (a frame without them says nothing).
+    out.swingX = b.h ? (h ? dot2(sub2(h, b.h), perp) / b.unit : null) : dot2(d, perp) / b.unit;
+    return out;
+  };
+
+  return {
+    kind,
+    reset() { forget(); hands.forEach((h) => h.reset()); view = viewTracker(C().FRONT_WIDTH); },
+    push(p, t, idle = true) {
+      const out = step(p, t, idle);
+      lastProg = out.progress;
+      lastDisp = out.nums.disp === null || out.progress === null ? null : out.nums.disp / out.nums.top;
       return out;
     },
   };
 }
 
-/**
- * Dips. Side view is the most exact (elbow angle plus shoulder drop); from the front the shoulders' drop toward the
- * hands is used, corrected for leaning toward the phone (the shoulders look wider). Hips and legs are not needed.
- */
-export function createDipModel(): CycleModel {
-  const C = () => SUPPORT.DIP;
-  let lens: number[] = [], bars: number[] = [], tops: number[] = [], widths: number[] = [];
-  const sOff = smoother(C().MEDIAN, C().EMA), sEl = smoother(C().MEDIAN, C().EMA);
-  // Shoulder width is noisy frame to frame (two points): smoothed harder, it only corrects the scale.
-  const sWidth = smoother(C().MEDIAN * 3, C().EMA / 3);
-  const motion = handMotion(C().STILL_FRAMES);
-  let view = viewTracker();
-  let fade = switchFader();
-  const keep = (buf: number[], v: number, n: number = C().BASE_FRAMES) => { buf.push(v); if (buf.length > n) buf.shift(); };
-  return {
-    kind: 'dip',
-    reset() { lens = []; bars = []; tops = []; widths = []; sOff.reset(); sEl.reset(); sWidth.reset(); motion.reset(); view = viewTracker(); fade = switchFader(); },
-    push(p) {
-      const a = arms(p);
-      if (a.len !== null && (a.elbow === null || a.elbow >= C().LOCK_ELBOW)) keep(lens, a.len);
-      else if (a.len === null && a.reach !== null) keep(lens, a.reach);
-      const L0 = pct(lens, 0.8);
-      const v = view(a.width, L0);
-      // Front view: leaning toward the phone makes everything look bigger; scale by the shoulder width change.
-      const w0 = pct(widths, 0.5);
-      const width = a.width === null ? null : sWidth.push(a.width);
-      const grow = v === 'front' && width !== null && w0 ? Math.max(0.8, Math.min(1.3, width / w0)) : 1;
-      const L = L0 ? L0 * grow : null;
-      const out: CycleSignals = {
-        progress: null, full: false, lockout: null, inPosition: null, handsMoved: false, view: v, source: null, inferred: false, swingX: null,
-        nums: { nose: null, shoulder: null, elbow: a.elbow, width: a.width, L, bar: null },
-      };
-      if (!L || a.shY === null) return out;
-      // The bar line: the hands, while the shoulders are well above them (supported on straight-ish arms).
-      if (a.wrY !== null && a.wrY > a.shY + C().SHOULDER_ABOVE * L) keep(bars, a.wrY, C().BAR_FRAMES);
-      const barMem = pct(bars, 0.5);
-      if (barMem === null) return out;
-      // Hands must stay on the bar line: a wrist moving off it (a curl, letting go) is not a dip.
-      const moving = motion.push(a.wrY, C().BAR_SNAP * (L0 ?? L));
-      const handsOn = !moving && (a.wrY === null || Math.abs(a.wrY - barMem) < C().BAR_SNAP * L);
-      out.handsMoved = !handsOn;
-      const bar = a.wrY ?? barMem;
-      out.inferred = a.wrY === null;
-      out.nums.bar = bar;
-      const off = sOff.push((bar - a.shY) / L); // shoulders above the hands, arm lengths
-      const el = a.elbow === null ? null : sEl.push(a.elbow);
-      out.nums.shoulder = off;
-      if (off === null) return out;
-      out.inPosition = handsOn && off >= C().SHOULDER_ABOVE;
-      // Lockout: the elbow straight (side view), else the shoulders a full arm above the hands.
-      const side = v === 'side';
-      out.lockout = side && el !== null ? el >= C().LOCK_ELBOW : off >= C().LOCK_REACH;
-      if (out.inPosition && out.lockout) {
-        keep(tops, off, C().BASE_FRAMES * 3);
-        if (a.width !== null) keep(widths, a.width);
-      }
-      const top = pct(tops, 0.9);
-      if (top === null || !handsOn) return out;
-      const pd = (top - off) / C().FULL_DROP;
-      // From the front the elbow is not seen bending and the reach check flickers: locked = the shoulders are back
-      // up at the learned top height (within READY_ZONE of the full drop).
-      if (!side) out.lockout = pd <= C().READY_ZONE;
-      const pe = side && el !== null ? (C().TOP_ELBOW - el) / (C().TOP_ELBOW - C().FULL_ELBOW) : null;
-      const raw = pe !== null ? (pd + pe) / 2 : pd;
-      out.source = pe !== null ? 'blend' : 'shoulders';
-      out.progress = fade(pe !== null ? 'both' : 'drop', Math.max(-0.5, Math.min(1.5, raw)));
-      out.full = (pe !== null && el! <= C().FULL_ELBOW) || pd >= 1;
-      return out;
-    },
-  };
-}
+/** Pull-ups: see createMotionModel. */
+export const createPullupModel = (): CycleModel => createMotionModel('pullup');
+/** Dips: see createMotionModel. */
+export const createDipModel = (): CycleModel => createMotionModel('dip');
 
 type Cfg = {
   START: number; REST: number; RETURN_DROP: number; HOLD_FRAMES: number; MIN_ATTEMPT_MS: number; TRACE_FRAMES: number; FULL_FRAMES: number;
@@ -353,7 +509,6 @@ const cfgOf = (kind: CycleKind): Cfg => {
   };
 };
 
-/** One line of the debug trace (?debug=1, and the landmarks file): the signals and the state, per frame. */
 /**
  * The counter's state in one frame, for tuning from landmark files: NOT_READY (not yet still in the start position),
  * READY (in the start position), MOVING (an attempt runs), then on the frame an attempt ends: COUNTED, NOT_COUNTED
@@ -361,9 +516,15 @@ const cfgOf = (kind: CycleKind): Cfg => {
  */
 export type CycleState = 'NOT_READY' | 'READY' | 'MOVING' | 'COUNTED' | 'NOT_COUNTED' | 'SILENT';
 
+/**
+ * One line of the debug trace (?debug=1, and the landmarks file), per frame: the state, the progress and what it is
+ * made of: shoulder displacement against its threshold (shoulder widths), arm progress, nose displacement, elbow angle
+ * (wrists seen), the baseline shoulder point, the up axis (degrees from picture-up) and the unit.
+ */
 export type TraceRow = {
   t: number; state: CycleState; phase: Phase; gate: boolean; progress: number | null; full: boolean; lockout: boolean | null;
-  nose: number | null; shoulder: number | null; elbow: number | null; L: number | null; bar: number | null;
+  disp: number | null; top: number; arm: number | null; nose: number | null; elbow: number | null;
+  base: [number, number] | null; axis: number | null; unit: number | null;
   view: BodyView | null; event: string | null;
 };
 
@@ -374,7 +535,7 @@ const r1 = (v: number | null | undefined) => (v === null || v === undefined || !
  * The counter for pull-ups and dips. Same outside as the rep counter (engine.ts createRepCounter delegates here),
  * plus the position gate, a per-frame trace and per-rep cues.
  *
- *   waiting (NOT_READY) --(gate open, progress <= REST, arms straight, still for READY_MS)--> up (READY)
+ *   waiting (NOT_READY) --(gate open, baseline set, progress near 0 and steady for READY_MS)--> up (READY)
  *   up --(progress >= START, HOLD frames)--> goingDown (MOVING)     an attempt begins (minimum amplitude)
  *   goingDown --(target reached)--> bottom; --(fell back RETURN_DROP from the peak)--> goingUp
  *   goingUp --(progress <= REST, HOLD frames, arms straight)--> up   attempt judged once
@@ -400,11 +561,10 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
   let riseRun = 0, startRun = 0, lockedRun = 0;
   // READY: since when the start position has been held, and the progress range over that time (steadiness).
   let readySince: number | null = null, readyMin = Infinity, readyMax = -Infinity, readyAvg = 0, swingLo = 0, swingHi = 0;
-  let lastFailT: number | null = null, bentRun = 0;
+  let lastFailT: number | null = null;
   /** Why the attempt that just ended was silent (for the trace). */
   let silentWhy: string | null = null;
-  let swingMin = Infinity, swingMax = -Infinity, noseMin = Infinity, shTop = Infinity, elbowMin = Infinity;
-  let widthTop: number | null = null, widthBottom: number | null = null;
+  let swingMin = Infinity, swingMax = -Infinity, dispMax = -Infinity, armMax = -Infinity, elbowMin = Infinity;
   let trace: TraceRow[] = [];
   const cues: CycleCues[] = [];
 
@@ -413,8 +573,7 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
   const beginAttempt = (x: number, t: number) => {
     phase = 'goingDown'; peak = x; valley = Infinity; fullFrames = 0; attemptT = t;
     riseRun = lockedRun = 0;
-    swingMin = Infinity; swingMax = -Infinity; noseMin = Infinity; shTop = Infinity; elbowMin = Infinity;
-    widthTop = sig?.nums.width ?? null; widthBottom = null;
+    swingMin = Infinity; swingMax = -Infinity; dispMax = -Infinity; armMax = -Infinity; elbowMin = Infinity;
   };
   const dropAttempt = () => { phase = 'waiting'; peak = -Infinity; valley = Infinity; riseRun = startRun = lockedRun = 0; };
 
@@ -457,11 +616,11 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
     if (swing !== null) ang.swing = Math.round(swing * 100) / 100;
     cues.push({
       rep: repNo, kind, view: sig?.view ?? null, peak: Math.round(peak * 1000) / 1000,
-      noseMin: Number.isFinite(noseMin) ? r3(noseMin) : null,
-      shoulderTop: Number.isFinite(shTop) ? r3(shTop) : null,
+      dispMax: Number.isFinite(dispMax) ? r3(dispMax) : null,
+      armMax: Number.isFinite(armMax) ? r3(armMax) : null,
       elbowMin: Number.isFinite(elbowMin) ? r1(elbowMin) : null,
       elbowEnd: r1(sig?.nums.elbow),
-      swing: r3(swing), widthGrowth: widthTop && widthBottom ? r3(widthBottom / widthTop - 1) : null,
+      swing: r3(swing), axis: r1(sig?.nums.axis), unit: r3(sig?.nums.unit),
       ms: Math.round(t - attemptT),
     });
     return { rep_no: repNo, valid, reason, form_score: score, angles: ang };
@@ -480,6 +639,7 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
     get ready() { return gate && phase !== 'waiting'; },
     /** What to do now, before attempts can start (null once ready). */
     get tip(): string | null {
+      if (!gate && sig && !sig.partsSeen) return PLACE_TIP;
       if (!gate) return kind === 'pullup' ? HANG_TIP : DIP_SUPPORT_TIP;
       if (phase === 'waiting') return kind === 'pullup' ? PULLUP_READY_TIP : DIP_READY_TIP;
       return null;
@@ -493,7 +653,10 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
       const n = sig?.nums;
       return {
         state: trace.at(-1)?.state ?? 'NOT_READY', gate, progress: r3(sig?.progress), full: sig?.full ?? null, lockout: sig?.lockout ?? null,
-        nose_bar: r3(n?.nose), shoulder_bar: r3(n?.shoulder), elbow_deg: r1(n?.elbow), arm_L: r3(n?.L), bar_y: r3(n?.bar),
+        baseline: n?.base ? `${r3(n.base[0])}, ${r3(n.base[1])}` : null,
+        axis_deg: r1(n?.axis), disp_sw: r3(n?.disp), top_sw: n?.top ?? null,
+        disp_of_top: n && n.disp !== null ? r3(n.disp / n.top) : null,
+        arm: r3(n?.arm), nose_sw: r3(n?.nose), elbow_deg: r1(n?.elbow), unit: r3(n?.unit),
         peak: Number.isFinite(peak) ? r3(peak) : null,
       };
     },
@@ -502,7 +665,7 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
 
     push(frame: Frame): RepEvent | null {
       const t = frame.t;
-      sig = model.push(viewOf(frame), t);
+      sig = model.push(viewOf(frame), t, phase === 'waiting' || phase === 'up');
       if (sig.handsMoved) { gate = false; since = null; lostSince = null; }
       // Position gate: in position HOLD ms to open, out of it LOST ms to close. Unknown frames change nothing.
       if (sig.inPosition === true) {
@@ -513,14 +676,12 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
         if (gate) { lostSince ??= t; if (t - lostSince >= K.lost) { gate = false; lostSince = null; } }
       }
       const x = sig.progress;
-      // READY: the start position held still for READY_MS: in position, hands still, arms straight, the progress
-      // (slowly averaged, so tracking noise does not reset it) within READY_ZONE and moving less than STEADY, the hips
-      // swinging less than STEADY_SWING. Any frame past START (a real pull or dip) starts the wait again. Timed from
-      // the first such frame in position, so it runs alongside the position gate.
+      // READY: after the baseline is set (the model already needed CAL_MS still in the start posture), the progress
+      // (slowly averaged, so tracking noise does not reset it) within READY_ZONE and moving less than STEADY, the body
+      // moving sideways less than STEADY_SWING, for READY_MS. Straight arms are NOT needed (wrists are often out of the
+      // picture). Any frame past START (a real pull or dip) starts the wait again.
       let readyHeld = false;
-      // Arms straight: a few bent frames are tracking noise; HOLD_FRAMES bent in a row is a bent arm.
-      bentRun = sig.lockout === false || (sig.lockout === null && (x === null || x > K.LOCK_PROGRESS)) ? bentRun + 1 : 0;
-      if (sig.inPosition === true && !sig.handsMoved && x !== null && x < K.START && bentRun < K.HOLD_FRAMES) {
+      if (sig.inPosition === true && !sig.handsMoved && x !== null && x < K.START) {
         const sw = sig.swingX ?? 0;
         readyAvg = readySince === null ? x : readyAvg + 0.15 * (x - readyAvg);
         if (readySince === null) { readySince = t; readyMin = readyMax = readyAvg; swingLo = swingHi = sw; }
@@ -543,11 +704,9 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
         if (phase !== 'waiting' && phase !== 'up') {
           if (sig.full) fullFrames++;
           if (sig.swingX !== null) { swingMin = Math.min(swingMin, sig.swingX); swingMax = Math.max(swingMax, sig.swingX); }
-          if (sig.nums.nose !== null && kind === 'pullup') noseMin = Math.min(noseMin, sig.nums.nose);
-          // Pull-up: lowest shoulder height under the bar (highest body); dip: lowest shoulder height above the hands.
-          if (sig.nums.shoulder !== null) shTop = Math.min(shTop, sig.nums.shoulder);
+          if (sig.nums.disp !== null) dispMax = Math.max(dispMax, sig.nums.disp);
+          if (sig.nums.arm !== null) armMax = Math.max(armMax, sig.nums.arm);
           if (sig.nums.elbow !== null) elbowMin = Math.min(elbowMin, sig.nums.elbow);
-          if (x >= peak - 0.05 && sig.nums.width !== null) widthBottom = sig.nums.width;
         }
         switch (phase) {
           case 'waiting':
@@ -587,9 +746,11 @@ export function createCycleCounter(ex: RepExercise, model: CycleModel, rules: { 
       const state: CycleState = rep ? (rep.valid ? 'COUNTED' : 'NOT_COUNTED')
         : event?.startsWith('silent') || event?.startsWith('gate lost') ? 'SILENT'
         : phase === 'waiting' ? 'NOT_READY' : phase === 'up' ? 'READY' : 'MOVING';
+      const nb = sig.nums.base;
       trace.push({
         t: Math.round(t), state, phase, gate, progress: r3(x), full: sig.full, lockout: sig.lockout,
-        nose: r3(sig.nums.nose), shoulder: r3(sig.nums.shoulder), elbow: r1(sig.nums.elbow), L: r3(sig.nums.L), bar: r3(sig.nums.bar),
+        disp: r3(sig.nums.disp), top: sig.nums.top, arm: r3(sig.nums.arm), nose: r3(sig.nums.nose), elbow: r1(sig.nums.elbow),
+        base: nb ? [r3(nb[0])!, r3(nb[1])!] : null, axis: r1(sig.nums.axis), unit: r3(sig.nums.unit),
         view: sig.view, event,
       });
       if (trace.length > K.TRACE_FRAMES) trace.shift();

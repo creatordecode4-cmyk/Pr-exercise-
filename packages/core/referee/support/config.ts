@@ -224,6 +224,12 @@ export const SUPPORT = {
    * side-on 0.9 and 1.8. The limits sit in between. Margins are thin: check with real recordings.
    */
   LEG_MIN: { knee: 0.4, ankle: 0.75 },
+  /**
+   * The stick figure draws a hip only this far (or further) from its shoulder: upper arms (HIP_MIN), or shoulder widths
+   * when no elbow is seen (HIP_MIN_SW). A real torso is about 1.7 upper arms / 1.3 shoulder widths long.
+   */
+  HIP_MIN: 1.0,
+  HIP_MIN_SW: 0.8,
 
   /** Normal (whole-body) view: an attempt shorter than this is a tracking spike, not a push-up. ms. */
   MIN_ATTEMPT_MS: 300,
@@ -302,126 +308,188 @@ export const SUPPORT = {
   },
 
   /**
-   * Pull-ups (web app, support checks on; counted by support/cycle.ts). Real phone test (Dec 2026): 4 clean reps
-   * gave 13 "not counted" attempts and 1 counted rep. Units: L = the arm length (shoulder to elbow to wrist) learned
-   * at the dead hang, so the phone distance does not matter. "Progress" = 0 at the dead hang, 1 = chin over the bar.
-   * Thresholds checked on synthetic landmark sequences only (tests/pullup-dip.test.ts).
+   * Pull-ups (web app, support checks on; counted by support/cycle.ts) from ANY camera angle: front, back, side, phone
+   * on the floor looking up, tilted, on its side, close, wrists out of the picture.
+   * Real phone video (Dec 2026, phone on the floor ~1 m away looking up, hands cut off at the top): 0 reps counted,
+   * because the start gate needed the wrists. Now nothing needs the wrists.
+   * Unit: SW = shoulder widths, measured along the body's up axis so a tilted phone does not shrink the movement
+   * (the upper arm's on-screen length along that axis at the start position / UA_PER_SW).
+   * "Progress" = 0 at the start position (the baseline), 1 = the target. Synthetic data only (tests/pullup-any-angle.test.ts).
    */
   PULLUP: {
-    /** In hanging position (hands above the shoulders by this share of L) this long before attempts count. ms. */
-    HANG_HOLD_MS: 1000,
-    /** Out of hanging position this long = lost (dropped off the bar, standing): the attempt in progress is dropped. */
+    /** In the start posture this long before attempts can count (the position gate). Out of it LOST ms = dropped. ms. */
+    HANG_HOLD_MS: 700,
     HANG_LOST_MS: 500,
-    /** Hanging = wrists (or the remembered bar line) at least this far above the shoulders, in L. Standing arms down: below. */
-    HANG_WRIST_ABOVE: 0.05,
-    /** Nose height at the top that counts as "chin over the bar": the nose at least this far above the bar, in L. */
-    NOSE_TOP: 0.0,
-    /** Shoulder height under the bar at the top when the nose is not seen (view from behind), in L. */
-    SHOULDER_TOP: 0.3,
-    /** Frames the target (chin over the bar; full dip depth) must be seen in one attempt to count as reached. */
+    /** The start position held still this long sets the baseline (median of these frames). ms. */
+    CAL_MS: 700,
+    /** "Still" while setting the baseline: shoulders within this (SW) of their median, the elbow direction within STEADY_ARM (upper arms). */
+    STEADY_POS: 0.25,
+    STEADY_ARM: 0.35,
+    /** Share of the frames that must be near the median to count as held still (tracking glitches are allowed). */
+    STEADY_SHARE: 0.8,
+    /**
+     * Start posture, whatever the camera's tilt or roll: the elbows point the same way as the head from the
+     * shoulders (arms up), cosine above this. No nose: the elbows point away from the hips. Neither: elbows above the
+     * shoulders in the picture.
+     */
+    POSTURE_COS: 0.3,
+    /** Upper arm / shoulder width, when the frame has no 3D world landmarks (with them: the person's own ratio, clamped). */
+    UA_PER_SW: 0.8,
+    UA_PER_SW_MIN: 0.6,
+    UA_PER_SW_MAX: 1.1,
+    /** Shoulders-to-nose / shoulder width, for the unit when the elbows are not seen. */
+    NOSE_PER_SW: 0.65,
+    /** Target: the shoulders rise this far (SW) from the dead hang (chin just over the bar is about 1 SW; 0.8 leaves room for tracking error). */
+    TOP: 0.8,
+    /**
+     * Arm signal (needs the elbows, not the wrists): elbow height above the shoulders along the up axis, against the
+     * same at the start (1 at the hang). At the target the elbows are down at about shoulder level: ARM_TARGET.
+     */
+    ARM_TARGET: 0.25,
+    /**
+     * The shoulder rise sets the depth; the arms only have to agree. Progress needs the arm signal at ARM_SHARE of its
+     * target (how far the elbows come down at the top differs a lot with grip and view; a jump with straight arms
+     * gives none).
+     */
+    ARM_SHARE: 0.45,
+    /** With the wrists seen (not at the picture edge): 3D shoulder-to-wrist / arm length at the top. */
+    REACH_TOP: 0.45,
+    /** Dropped off the bar: shoulders this far (SW) below the hang baseline. */
+    OFF_DROP: 0.6,
+    /**
+     * Shoulder movement and arm movement disagree by this much progress (jumped up with straight arms, walking with
+     * the arms down, the phone slid): not an exercise movement. Out of position.
+     */
+    OFF_GAP: 0.9,
+    /**
+     * The shoulders (median of a few frames) moved faster than this (SW per second, over JOLT_WINDOW_MS): the phone was
+     * moved or knocked, or a tracking jump. The baseline is set again.
+     */
+    JOLT_SPEED: 8,
+    JOLT_WINDOW_MS: 200,
+    /** Wrists seen and moved more than this (SW) from where they settled: getting on or off, re-gripping. */
+    HAND_SNAP: 0.7,
+    STILL_FRAMES: 5,
+    /**
+     * Dominant motion axis: principal axis of the shoulders' movement over the last AXIS_FRAMES frames, used when it
+     * spreads at least AXIS_MIN (SW), is AXIS_RATIO times longer than wide and within AXIS_MAX_DEG of the start
+     * posture's up direction. Updated only between attempts.
+     */
+    AXIS_FRAMES: 150,
+    AXIS_MIN: 0.2,
+    AXIS_RATIO: 3,
+    AXIS_MAX_DEG: 40,
+    /** A point closer than this to the picture edge (picture heights) is not trusted (a cut-off wrist guessed at the edge). */
+    EDGE: 0.01,
+    /** Facing the phone (or the back): 2D shoulder width / SW above this. */
+    FRONT_WIDTH: 0.5,
+    /** Frames the target must be seen in one attempt to count as reached. */
     FULL_FRAMES: 2,
-    /** An attempt starts when progress passes this (hysteresis: it must drop below REST to be back at the hang). */
+    /** An attempt starts when progress passes this; back at the start = below REST (within about 25% of the range). */
     START: 0.35,
-    /** Back at the hang: progress below this. */
-    REST: 0.2,
+    REST: 0.25,
     /** On the way down, a drop of at least this much progress then a new pull = the next attempt (smaller = wobble). */
     RETURN_DROP: 0.35,
-    /** "Arms near straight" at the hang: elbow at least this (2D), or shoulder-to-wrist at least LOCK_REACH of L. deg. */
+    /** Arms straight at the hang (only when the wrists are seen; else not judged): elbow angle at least this. deg. */
     LOCK_ELBOW: 150,
-    LOCK_REACH: 0.88,
     /** Frames a new state must hold before the counter believes it (start, top, rest). */
     HOLD_FRAMES: 3,
-    /** Median filter length on each raw signal, then an EMA with this weight on the newest value. */
+    /** Median filter length on each signal, then an EMA with this weight on the newest value. */
     MEDIAN: 5,
     EMA: 0.5,
-    /** Frames of hang kept for the baselines (arm length, nose and shoulder height under the bar). */
-    BASE_FRAMES: 90,
-    /** Hips (or ankles) swinging sideways more than this (L, max - min over the rep) = swinging / kipping: a tip only. */
-    SWING: 0.45,
-    /** Form score of a swinging rep (it still counts, with the tip). */
+    /** Hips (or shoulders when the hips are not seen) moving sideways more than this (SW, over the rep) = swinging: a tip only. */
+    SWING: 0.75,
     SWING_SCORE: 0.8,
     /** An attempt shorter than this that never reached the target is a tracking spike, not a pull-up. ms. */
     MIN_ATTEMPT_MS: 700,
     /**
-     * READY (real phone test, Dec 2026: just hanging or getting on made ~10 "not counted" entries): no attempt can
-     * start until the start position (progress <= READY_ZONE, below START; arms straight) is held this long (ms), with the progress
-     * moving less than STEADY and the hips swinging less than STEADY_SWING (L) meanwhile. LOCK_PROGRESS: arms not measurable, but the body this close to the start
-     * position counts as straight (also used for "back at the start" at the end of a rep).
+     * READY (after the baseline is set, which already took CAL_MS still): progress near 0 (READY_ZONE, slowly
+     * averaged) and steady (moving less than STEADY, sideways less than STEADY_SWING SW) for READY_MS. Arms do not
+     * need to be straight. LOCK_PROGRESS: arms not measurable, but this close to the start counts as back down.
      */
-    READY_MS: 1000,
+    READY_MS: 300,
     READY_ZONE: 0.25,
     STEADY: 0.25,
-    STEADY_SWING: 0.3,
+    STEADY_SWING: 0.5,
     LOCK_PROGRESS: 0.1,
-    /**
-     * An attempt that never reached the target is told as "not counted" only when it went at least FAIL_MIN of the
-     * way (0..1); smaller movements are silent. A fail less than MERGE_MS (ms) after the last fail is merged into it.
-     */
+    /** "Not counted" only past FAIL_MIN of the way (smaller = silent); a fail within MERGE_MS of the last one is merged. */
     FAIL_MIN: 0.6,
     MERGE_MS: 1500,
     /** Debug trace: frames kept (shown with ?debug=1 and saved in the landmarks file). */
     TRACE_FRAMES: 300,
-    /** Frames of hand positions kept for the bar line (about 1 s; the hands don't move on the bar). */
-    BAR_FRAMES: 30,
-    /**
-     * Hands moved (getting on or off, re-gripping, letting go): the wrists (median of STILL_FRAMES frames) drifted more
-     * than this (L) from where they last settled, or sit this far from the bar line. The gate closes at once and must
-     * hold again.
-     */
-    BAR_SNAP: 0.4,
-    STILL_FRAMES: 5,
-    /** Front or side view (both exercises): shoulder width / arm length above this = facing the phone (or the back). */
-    FRONT_WIDTH: 0.3,
-    /** The hang baseline must be at least this far (L) from the top target, else the progress is not trusted. */
-    MIN_SPAN: 0.3,
   },
 
   /**
-   * Dips (web app, support checks on; support/cycle.ts). L = arm length at the top (arms locked out). "Progress" =
-   * shoulder drop below the top, as a share of FULL_DROP: 1 = shoulders at about elbow level (elbow about 90°).
+   * Dips (web app, support checks on; support/cycle.ts), from any camera angle, wrists not needed. Same units and
+   * method as pull-ups: progress = shoulder drop along the body's up axis (SW) and the elbows rising to shoulder level.
+   * 1 = shoulders at about elbow level (elbow about 90°).
    */
   DIP: {
-    /** Supported on the hands (shoulders above the wrists by at least this share of L) this long before attempts count. */
-    SUPPORT_HOLD_MS: 1000,
+    SUPPORT_HOLD_MS: 700,
     SUPPORT_LOST_MS: 500,
-    /** Supported = shoulders above the wrists by at least this, in L. Standing next to the bars: the wrists hang below. */
-    SHOULDER_ABOVE: 0.2,
-    /** Shoulder drop from the top (in L) that is full depth: shoulders at about elbow level. */
-    FULL_DROP: 0.4,
+    CAL_MS: 700,
+    STEADY_POS: 0.25,
+    STEADY_ARM: 0.35,
+    /** Share of the frames that must be near the median to count as held still (tracking glitches are allowed). */
+    STEADY_SHARE: 0.8,
+    /** Start posture: the elbows point away from the head (arms down, supporting), cosine below -POSTURE_COS. */
+    POSTURE_COS: 0.3,
+    UA_PER_SW: 0.8,
+    UA_PER_SW_MIN: 0.6,
+    UA_PER_SW_MAX: 1.1,
+    NOSE_PER_SW: 0.65,
+    /** Full depth: the shoulders drop this far (SW) from the top. */
+    TOP: 0.72,
+    /** Arm signal: the elbows' depth below the shoulders against the same at the top; at full depth about this. */
+    ARM_TARGET: 0.25,
+    /**
+     * Without 3D landmarks the arms set the depth and the shoulder drop only has to agree, at ARM_SHARE of TOP: from the
+     * side the shoulders drop and move forward, so their drop along "up" reads short.
+     */
+    ARM_SHARE: 0.6,
+    /**
+     * With 3D landmarks: the cosine between the upper arm now and at the start (hanging straight down) at the target
+     * depth. Upper arm about level with the floor (shoulders at elbow height) is about 0.25.
+     */
+    ARM3_TARGET: 0.25,
+    /** With the wrists seen: elbow angle at the top and at full depth, to turn it into progress. deg. */
+    TOP_ELBOW: 165,
+    FULL_ELBOW: 95,
+    /** Pull-ups only (dips: getting off is caught by OFF_GAP). */
+    OFF_DROP: 99,
+    OFF_GAP: 0.9,
+    JOLT_SPEED: 8,
+    JOLT_WINDOW_MS: 200,
+    HAND_SNAP: 0.5,
+    STILL_FRAMES: 5,
+    AXIS_FRAMES: 150,
+    AXIS_MIN: 0.2,
+    AXIS_RATIO: 3,
+    AXIS_MAX_DEG: 40,
+    EDGE: 0.01,
+    FRONT_WIDTH: 0.5,
     /**
      * Below this share of full depth the dip is NOT counted ("Go lower"; below FAIL_MIN it is silent); between
      * MIN_DEPTH and 1 it counts with a "partial" tip (the gray zone).
      */
     MIN_DEPTH: 0.9,
-    /** Side view: an elbow angle at or below this is full depth on its own. deg. */
-    FULL_ELBOW: 95,
-    /** Side view: elbow angle at the top (arms locked) used to turn the elbow into progress. deg. */
-    TOP_ELBOW: 165,
     START: 0.3,
-    REST: 0.15,
+    REST: 0.25,
     RETURN_DROP: 0.35,
-    /** Locked out at the top: elbow at least this (side view), or shoulder-to-wrist at least LOCK_REACH of L. */
     LOCK_ELBOW: 150,
-    LOCK_REACH: 0.88,
     HOLD_FRAMES: 3,
     MEDIAN: 5,
     EMA: 0.5,
-    BASE_FRAMES: 90,
     FULL_FRAMES: 2,
     MIN_ATTEMPT_MS: 700,
-    /** READY, silence and merging: as for pull-ups. */
-    READY_MS: 1000,
+    READY_MS: 300,
     READY_ZONE: 0.22,
     STEADY: 0.25,
-    STEADY_SWING: 0.3,
+    STEADY_SWING: 0.5,
     LOCK_PROGRESS: 0.1,
     FAIL_MIN: 0.6,
     MERGE_MS: 1500,
     TRACE_FRAMES: 300,
-    /** Hand line memory and "hands moved off the bars" limit, as for pull-ups. */
-    BAR_FRAMES: 30,
-    BAR_SNAP: 0.25,
-    STILL_FRAMES: 5,
   },
 
   /** Squats (and later lunges). */

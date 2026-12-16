@@ -59,5 +59,7 @@ export const pullup: RepExercise = {
     positionTip: HANG_TIP,
     minAttemptMs: SUPPORT.PULLUP.MIN_ATTEMPT_MS,
     cycle: createPullupModel,
+    // Filmed from below, the elbows (and the head at the top) sit close to the top edge: trust them nearer to it.
+    upperEdge: SUPPORT.PULLUP.EDGE,
   },
 };

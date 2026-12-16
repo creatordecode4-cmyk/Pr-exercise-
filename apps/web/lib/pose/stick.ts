@@ -12,6 +12,8 @@ export const DRAW_MIN_VISIBILITY = 0.65;
 export const STICK_SMOOTHING = 0.45;
 /** A joint unseen for longer than this is dropped from the figure (no frozen ghost limbs). ms. */
 export const STICK_FORGET_MS = 250;
+/** Half the joints moved more than this between frames (referee units): the whole figure snaps to the new place. */
+export const STICK_BODY_JUMP = 0.12;
 /** At or above this confidence a joint is drawn fully opaque; between DRAW_MIN_VISIBILITY and here it fades. */
 export const DRAW_FULL_VISIBILITY = 0.9;
 /** The faintest a drawn joint gets (at DRAW_MIN_VISIBILITY, or just before it is forgotten). */
@@ -28,12 +30,19 @@ export const createStick = (): StickState => new Map();
  * STICK_FORGET_MS are dropped. Returns the joints to draw. Pure apart from the state map: unit-tested.
  */
 export function updateStick(state: StickState, frame: referee.Frame | null, t: number): Map<referee.Joint, Pt> {
-  if (frame) {
-    for (const [j, l] of Object.entries(frame.j) as [referee.Joint, referee.Landmark][]) {
-      if (!l || l[3] < DRAW_MIN_VISIBILITY) continue;
+  const seen = frame ? (Object.entries(frame.j) as [referee.Joint, referee.Landmark][]).filter(([, l]) => l && l[3] >= DRAW_MIN_VISIBILITY) : [];
+  // No shoulder seen: the figure has nothing to hang from. Hold the last whole figure (it fades and is forgotten after
+  // STICK_FORGET_MS) instead of moving loose limbs (real video: walking past the phone broke the figure apart).
+  const anchored = seen.some(([j]) => j === 'left_shoulder' || j === 'right_shoulder');
+  // The whole body moved a lot at once (walking past, re-detection): every joint snaps together, so the figure never
+  // shows half old and half new positions.
+  const jumps = seen.flatMap(([j, l]) => { const p = state.get(j); return p ? [Math.hypot(l[0] - p.p[0], l[1] - p.p[1])] : []; }).sort((a, b) => a - b);
+  const bodyJump = jumps.length >= 3 && jumps[Math.floor(jumps.length / 2)] > STICK_BODY_JUMP;
+  if (anchored) {
+    for (const [j, l] of seen) {
       const prev = state.get(j);
       // A big jump (new person, re-detection) snaps instead of sliding across the screen.
-      const snap = !prev || t - prev.t > STICK_FORGET_MS || Math.hypot(l[0] - prev.p[0], l[1] - prev.p[1]) > 0.25;
+      const snap = bodyJump || !prev || t - prev.t > STICK_FORGET_MS || Math.hypot(l[0] - prev.p[0], l[1] - prev.p[1]) > 0.25;
       const k = snap ? 1 : STICK_SMOOTHING;
       const p: Pt = prev && !snap ? [prev.p[0] + k * (l[0] - prev.p[0]), prev.p[1] + k * (l[1] - prev.p[1])] : [l[0], l[1]];
       state.set(j, { p, t, v: l[3] });

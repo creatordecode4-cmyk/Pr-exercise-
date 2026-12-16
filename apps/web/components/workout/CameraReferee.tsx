@@ -480,6 +480,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const stuck = placement !== null && cantCount({
     stage, countdown, reason, holdReason: HOLD_REASON, message: stage === 'live' ? picked : null, track: trackMsg,
     outOfFrame: referee.INTEGRITY_REASONS.out_of_frame, inPosition: live?.inPosition ?? null,
+    onBar: placement === 'pullup' || placement === 'dip',
   });
   const helpShown = stuck && autoGuide && !helpHidden && placement !== null && fullScreen;
   // With the guide up, the same words are a calm "here is how", not a red error.

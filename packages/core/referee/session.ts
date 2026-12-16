@@ -77,7 +77,9 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   const sup = supportOf(ex, opts);
   const supJudge = sup ? createSupportJudge(ex, sup) : null;
   const neededJoints = sup ? sup.needed.flatMap((part) => [`left_${part}`, `right_${part}`] as Joint[]) : null;
-  const integrity = createIntegrity(neededJoints ? { ...ex, joints: neededJoints } : any ? { ...ex, joints: any.joints } : ex, aspect);
+  // Pull-ups and dips: the nose is optional (out of the top of the picture when filmed from below, unseen from behind).
+  const integrity = createIntegrity(neededJoints ? { ...ex, joints: neededJoints } : any ? { ...ex, joints: any.joints } : ex, aspect,
+    { nose: sup?.cycle === undefined });
   // Phone close under the face: its own counter and its own frame check (only head and shoulders are in view).
   const repCounter = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
   // Pull-ups and dips: the cycle counter keeps its own position gate (hanging / supported) and judges from the front too.
@@ -144,7 +146,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     push(input: Frame): Live {
       t0 ??= input.t;
       // Support checks: only genuinely seen points (inside the picture, legs confident). Invented ones are missing.
-      const frame = sup ? genuineFrame(input, aspect) : input;
+      const frame = sup ? genuineFrame(input, aspect, sup.upperEdge) : input;
       // The lower body genuinely in the picture (not invented): the strict knee check runs only then.
       const legsSeen = sup ? lowerBodySeen(input, aspect) : false;
 

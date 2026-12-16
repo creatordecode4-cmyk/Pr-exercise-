@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createStick, DRAW_FULL_VISIBILITY, DRAW_MIN_ALPHA, DRAW_MIN_VISIBILITY, fitProject, STICK_FORGET_MS, STICK_SMOOTHING, stickAlphas, updateStick } from './stick.ts';
+import { createStick, DRAW_FULL_VISIBILITY, DRAW_MIN_ALPHA, DRAW_MIN_VISIBILITY, fitProject, STICK_BODY_JUMP, STICK_FORGET_MS, STICK_SMOOTHING, stickAlphas, updateStick } from './stick.ts';
 
 const frame = (t: number, x: number, vis = 0.9) => ({ t, j: { left_shoulder: [x, 0.3, 0, vis], left_hip: [x + 0.5, 0.35, 0, vis], left_ankle: [x + 1, 0.4, 0, vis] } as never });
 
@@ -49,4 +49,25 @@ test('stick: a less sure joint is drawn fainter, and fades while unseen', () => 
   assert.equal(stickAlphas(s2, 0).get('left_shoulder'), DRAW_MIN_ALPHA);
   const later = stickAlphas(s, STICK_FORGET_MS / 2).get('left_shoulder')!;
   assert.ok(later < 1 && later > DRAW_MIN_ALPHA);
+});
+
+test('stick: shoulders lost = the whole figure holds still, then disappears (no loose limbs moving on their own)', () => {
+  const s = createStick();
+  updateStick(s, frame(0, 0.5), 0);
+  // Next frame only the hip and ankle are seen, far away: nothing moves.
+  const legsOnly = { t: 33, j: { left_hip: [1.2, 0.6, 0, 0.9], left_ankle: [1.3, 0.9, 0, 0.9] } as never };
+  const held = updateStick(s, legsOnly, 33);
+  assert.deepEqual(held.get('left_hip'), [1, 0.35]);
+  assert.deepEqual(held.get('left_shoulder'), [0.5, 0.3]);
+  assert.equal(updateStick(s, legsOnly, STICK_FORGET_MS + 10).size, 0);
+});
+
+test('stick: the whole body moving at once (walking past the phone) snaps every joint together', () => {
+  const s = createStick();
+  updateStick(s, frame(0, 0.5), 0);
+  // Every joint moved 0.15 (over STICK_BODY_JUMP, under the single-joint snap of 0.25).
+  assert.ok(0.15 > STICK_BODY_JUMP);
+  const pts = updateStick(s, frame(33, 0.65), 33);
+  assert.deepEqual(pts.get('left_shoulder'), [0.65, 0.3]);
+  assert.deepEqual(pts.get('left_ankle'), [1.65, 0.4]);
 });

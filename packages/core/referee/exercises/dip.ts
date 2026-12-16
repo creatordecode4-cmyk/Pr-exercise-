@@ -36,7 +36,8 @@ export const dip: RepExercise = {
     },
   ],
   support: {
-    needed: ['shoulder', 'wrist'],
+    // Wrists are often cut off at the bottom of the picture or hidden: only the shoulders must stay in view.
+    needed: ['shoulder'],
     inferable: ['hip', 'knee', 'ankle', 'heel', 'foot_index'],
     hiddenTip: 'Legs not in view: that is fine, dips are counted from your shoulders and arms',
     cheats: [],
@@ -45,5 +46,6 @@ export const dip: RepExercise = {
     frontTip: DIP_FRONT_TIP,
     minAttemptMs: SUPPORT.DIP.MIN_ATTEMPT_MS,
     cycle: createDipModel,
+    upperEdge: SUPPORT.DIP.EDGE,
   },
 };
