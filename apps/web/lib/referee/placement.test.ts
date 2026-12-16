@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AUTO_GUIDE_MS, cantCount, GUIDE_TEXT, dipPose, guideKind, keyframes, lungePose, pose, pullupPose, pushupPose, squatPose, type StuckInput } from './placement.ts';
+import { AUTO_GUIDE_MS, BACK_LOW_TIP, cantCount, GUIDE_TEXT, dipPose, guideKind, guideViews, keyframes, lungePose, pose, pullupBackLowPose, pullupPose, pushupPose, squatPose, type StuckInput } from './placement.ts';
 
 const RAD = Math.PI / 180;
 const angleAt = (a: number[], b: number[], c: number[]) => {
@@ -108,4 +108,32 @@ test('placement: the lunge guide steps out first, then the hips go down; text sa
   assert.ok(lungePose(1, 'front').head[1] < lungePose(0, 'front').head[1] - 0.3);
   assert.match(GUIDE_TEXT.lunge.distance, /Side view, whole body in frame, 2 m away/);
   assert.match(GUIDE_TEXT.lunge.front, /Front view works too/);
+});
+
+test('placement: pull-ups add a "Behind you, low" picture; the others keep side and front', () => {
+  assert.deepEqual(guideViews('pullup'), ['side', 'front', 'back']);
+  for (const k of ['squat', 'pushup', 'dip', 'lunge'] as const) assert.deepEqual(guideViews(k), ['side', 'front']);
+  const t = GUIDE_TEXT.pullup.back!;
+  for (const words of ['1.5-2 m behind you', 'on the floor', 'tilted up', 'hands on the bar', 'Light in front of the camera', 'not a window behind you', 'Whole upper body']) {
+    assert.ok(t.includes(words), words);
+  }
+  assert.ok(!/chin/i.test(t) && !/chin/i.test(BACK_LOW_TIP), 'never promises chin over bar');
+});
+
+test('placement: the "Behind you, low" figure is seen from below (legs near and big, hands at the bar far and small), tweens, rises', () => {
+  const k = keyframes('pullup', 'back', [50, 144], 58);
+  for (const values of k.lines) {
+    const counts = values.split(';').map((v) => v.trim().split(' ').length);
+    assert.ok(counts.every((c) => c === counts[0]));
+  }
+  assert.ok(!k.lines.join(' ').includes('NaN'));
+  const hang = pullupBackLowPose(170), front = pullupPose(170, 'front');
+  const span = (l: number[][]) => Math.hypot(l[0][0] - l[l.length - 1][0], l[0][1] - l[l.length - 1][1]);
+  // lines: [bar, arm, leg, arm, leg, ...]: the leg (hip to ankle) over the arm (shoulder to wrist), front vs low.
+  const ratio = (p: typeof hang) => span(p.lines[2]) / span(p.lines[1]);
+  assert.ok(ratio(hang) > 1.3 * ratio(front), `perspective: ${ratio(hang).toFixed(2)} vs ${ratio(front).toFixed(2)}`);
+  // At the top of the pull the shoulders (and the head) are higher in the picture than at the hang.
+  assert.ok(pullupBackLowPose(40).head[1] > hang.head[1]);
+  // The bar stays put.
+  assert.deepEqual(pullupBackLowPose(40).lines[0], hang.lines[0]);
 });

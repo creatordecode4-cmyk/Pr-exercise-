@@ -80,7 +80,12 @@ export function plausibleHips(f: Frame): Frame {
  * What the stick figure may draw: genuinely seen joints only. When the lower body is not in the picture, an
  * upper-body figure: no hips, knees, ankles or feet at all (an invented hip drew a "torso" on the belly).
  */
-export function drawableFrame(raw: Frame, aspect: number, upperOnly = false): Frame {
+/** Face points: never drawn when the person is seen from behind (no face there; a detector still guesses one). */
+const FACE = /^(nose|mouth|(left|right)_(eye|ear)|(left|right)_eye_(inner|outer))/;
+
+/** noFace: seen from behind (back view), the nose / eyes / ears are dropped, so no face is drawn on a back. */
+export function drawableFrame(raw: Frame, aspect: number, upperOnly = false, noFace = false): Frame {
+  if (noFace) raw = { ...raw, j: Object.fromEntries(Object.entries(raw.j).filter(([k]) => !FACE.test(k))) as Frame['j'] };
   const g = plausibleHips(genuineFrame(raw, aspect));
   // upperOnly: the session already counts in the close / upper-body view, so one frame where invented legs look
   // plausible must not flash a torso back onto the screen

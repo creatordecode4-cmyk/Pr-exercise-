@@ -5,7 +5,7 @@
 // the "How to place the phone" button, and on its own when counting can't start or keeps failing (instead of a red
 // error). Respects prefers-reduced-motion: then the figure stands still with a faint "bottom" pose behind it.
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
-import { GUIDE_TEXT, keyframes, pointsAttr, pose, toSvg, type GuideKind, type GuideView } from '../../lib/referee/placement';
+import { GUIDE_TEXT, guideViews, keyframes, pointsAttr, pose, toSvg, type GuideKind, type GuideView } from '../../lib/referee/placement';
 
 const motionQuery = () => window.matchMedia('(prefers-reduced-motion: reduce)');
 const subscribeMotion = (cb: () => void) => { const q = motionQuery(); q.addEventListener('change', cb); return () => q.removeEventListener('change', cb); };
@@ -17,10 +17,12 @@ const DUR = '2.6s';
 const SPLINES = '0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1;0.45 0 0.55 1';
 
 /** Layout of the "screen" per exercise: squats are filmed upright (portrait), push-ups sideways (landscape). */
-const FRAME: Record<GuideKind, { w: number; h: number; at: Record<GuideView, [number, number]>; scale: Record<GuideView, number> }> = {
+type Views<T> = { side: T; front: T; back?: T };
+const FRAME: Record<GuideKind, { w: number; h: number; at: Views<[number, number]>; scale: Views<number> }> = {
   squat: { w: 100, h: 150, at: { side: [44, 138], front: [50, 138] }, scale: { side: 82, front: 82 } },
   pushup: { w: 160, h: 96, at: { side: [128, 84], front: [80, 84] }, scale: { side: 82, front: 105 } },
-  pullup: { w: 100, h: 150, at: { side: [50, 142], front: [50, 142] }, scale: { side: 58, front: 58 } },
+  // back: the "Behind you, low" picture (lib/referee/placement.ts pullupBackLowPose), already in picture units.
+  pullup: { w: 100, h: 150, at: { side: [50, 142], front: [50, 142], back: [50, 144] }, scale: { side: 58, front: 58, back: 58 } },
   dip: { w: 100, h: 150, at: { side: [50, 142], front: [50, 142] }, scale: { side: 68, front: 68 } },
   lunge: { w: 100, h: 150, at: { side: [50, 138], front: [50, 138] }, scale: { side: 70, front: 76 } },
 };
@@ -28,7 +30,7 @@ const DOING: Record<GuideKind, string> = { squat: 'squatting', pushup: 'doing pu
 
 function Figure({ kind, view, still }: { kind: GuideKind; view: GuideView; still: boolean }) {
   const f = FRAME[kind];
-  const at = f.at[view], scale = f.scale[view];
+  const at = f.at[view] ?? f.at.front, scale = f.scale[view] ?? f.scale.front;
   const k = keyframes(kind, view, at, scale);
   const ghost = pose(kind, view, 1);
   const head = toSvg(k.still.head, at, scale);
@@ -59,6 +61,21 @@ function Figure({ kind, view, still }: { kind: GuideKind; view: GuideView; still
 /** Seen from above: the phone at the bottom looking up at you; the arrow is the way you face. */
 function Plan({ view, kind }: { view: GuideView; kind: GuideKind }) {
   const lying = kind === 'pushup';
+  if (view === 'back') {
+    // The phone on the floor BEHIND you, tilted up: you face away from it (arrow away from the phone).
+    return (
+      <svg className="pg-plan" viewBox="0 0 120 54" aria-hidden="true">
+        <path d="M60 48 L22 6 H98 Z" fill="var(--primary)" fillOpacity=".08" stroke="var(--primary)" strokeOpacity=".4" strokeDasharray="3 3" />
+        <rect x="52" y="46" width="16" height="6" rx="2" fill="var(--primary)" />
+        <g stroke="currentColor" strokeWidth="2" strokeLinecap="round" fill="none">
+          <path d="M40 10 H80" strokeOpacity=".6" />
+          <ellipse cx="60" cy="18" rx="10" ry="4" />
+          <path d="M60 14 V4 M56 8 L60 4 L64 8" />
+        </g>
+        <text x="96" y="40" fontSize="9" fontWeight="700" fill="currentColor" textAnchor="middle">1.5–2 m</text>
+      </svg>
+    );
+  }
   return (
     <svg className="pg-plan" viewBox="0 0 120 54" aria-hidden="true">
       <path d="M60 48 L16 6 H104 Z" fill="var(--primary)" fillOpacity=".08" stroke="var(--primary)" strokeOpacity=".4" strokeDasharray="3 3" />
@@ -81,11 +98,12 @@ function Panel({ kind, view, still }: { kind: GuideKind; view: GuideView; still:
   const t = GUIDE_TEXT[kind];
   const label = view === 'side'
     ? `Side view: the phone sees you side-on, ${DOING[kind]}. ${t.side}`
+    : view === 'back' ? `Behind you, low: the phone on the floor behind you looks up at your back, ${DOING[kind]}. ${t.back ?? ''}`
     : `Front view: you face the phone, ${DOING[kind]}. ${t.front}`;
   return (
-    <figure className="pg-panel">
+    <figure className={`pg-panel${view === 'back' ? ' pg-wide' : ''}`}>
       <figcaption className="pg-cap">
-        <strong>{view === 'side' ? 'Side view' : 'Front view'}</strong>
+        <strong>{view === 'side' ? 'Side view' : view === 'back' ? 'Behind you, low' : 'Front view'}</strong>
         {view === 'side' ? <span className="pg-best">Best accuracy</span> : <span className="muted small">Works too</span>}
       </figcaption>
       <svg className={`pg-screen pg-${kind}`} viewBox={`0 0 ${f.w + 8} ${f.h + 8}`} role="img" aria-label={label}>
@@ -96,7 +114,7 @@ function Panel({ kind, view, still }: { kind: GuideKind; view: GuideView; still:
         </g>
       </svg>
       <Plan view={view} kind={kind} />
-      <p className="muted small pg-note">{view === 'side' ? t.side : t.front}</p>
+      <p className="muted small pg-note">{view === 'side' ? t.side : view === 'back' ? t.back : t.front}</p>
     </figure>
   );
 }
@@ -111,8 +129,7 @@ export function PlacementGuide({ kind, reason, titleId }: { kind: GuideKind; rea
       {reason && <p className="pg-reason" role="status">{reason}</p>}
       <p className="pg-distance" id={titleId}>{GUIDE_TEXT[kind].distance}</p>
       <div className="pg-panels">
-        <Panel kind={kind} view="side" still={still} />
-        <Panel kind={kind} view="front" still={still} />
+        {guideViews(kind).map((v) => <Panel key={v} kind={kind} view={v} still={still} />)}
       </div>
       <ul className="pg-tips">{TIPS.map((x) => <li key={x}>{x}</li>)}</ul>
     </div>

@@ -52,6 +52,8 @@ export type Live = {
    * as a label, so the screen never claims chin-over-bar it could not see.
    */
   rangeBased?: boolean;
+  /** The words for that label (RANGE_LABEL, or RANGE_BACK_LABEL when seen from behind). */
+  rangeLabel?: string | null;
   /** Pull-ups / dips, not armed: why (see GateReason; the tip carries the words). null otherwise. */
   gateReason?: GateReason | null;
   /** Pull-ups / dips: show "I'm hanging, start counting" (not armed for a while with the body seen). */
@@ -182,6 +184,8 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     armNow() { if (cycle) repCounter!.armNow(); },
     /** Pull-ups / dips: lighting from the web check (support/light.ts). No-op for other exercises. */
     setLight(l: LightFlags) { if (cycle) repCounter!.setLight(l); },
+    /** Pull-ups / dips: phone tilt from the motion sensor (degrees up from level, null = none). Shown and logged only. */
+    setCameraPitch(deg: number | null) { if (cycle) repCounter!.setCameraPitch?.(deg); },
     /**
      * Warm-up: judge frames (gate, baselines) without recording reps, until goLive(). The web calls it at the start of
      * the 3-2-1 so counting is already armed at "Go".
@@ -329,6 +333,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         mode: 'normal',
         inPosition: inPos,
         rangeBased: cycle ? repCounter!.rangeBased : false,
+        rangeLabel: cycle ? repCounter!.rangeLabel ?? null : null,
         gateReason: cycle ? repCounter!.gateReason : null,
         manualArm: cycle ? repCounter!.manualOffered : false,
         armed: repCounter ? repCounter.armed && inPos !== false : ex.kind === 'hold',

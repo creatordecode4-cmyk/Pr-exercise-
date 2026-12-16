@@ -407,6 +407,7 @@ div.cam canvas.cam-avatar[hidden] { display: none; }
 .pg-distance { margin: 0; font-weight: 700; }
 .pg-reason { margin: 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--tint); font-weight: 700; }
 .pg-panels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-sm); }
+.pg-panel.pg-wide { grid-column: 1 / -1; }
 .pg-panel { margin: 0; display: grid; gap: 4px; justify-items: center; align-content: start; color: var(--text); }
 .pg-cap { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: center; text-align: center; }
 .pg-best { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); }

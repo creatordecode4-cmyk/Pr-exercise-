@@ -68,6 +68,25 @@ export const CAMS: Record<string, { pullup: CamPose; dip: CamPose }> = {
   },
 };
 
+/**
+ * Phone BEHIND the user, on the floor (5 cm up), tilted UP at `pitch` degrees, `dist` metres behind the bar. The face
+ * is never seen; strong perspective (the torso looks short). For tests/pullup-back-low.test.ts.
+ */
+export const backLow = (dist: number, pitch: number, o: { aspect?: number; vfov?: number } = {}): CamPose =>
+  ({ pos: [0, 0.05, -dist], at: [0, 0.05 + dist * Math.tan(pitch * RAD), 0], vfov: o.vfov ?? 69, aspect: o.aspect ?? 9 / 16 });
+
+/** The behind-and-low set-ups (pull-ups only), kept apart from CAMS so the every-camera tests above stay as they were. */
+export const BACK_CAMS: Record<string, CamPose> = {
+  // The guide's set-up: 1.8 m behind, tilted up 30°: hands on the bar, head and shoulders in view.
+  guide: backLow(1.8, 30),
+  // Nearer and flatter: the wrists are cut off at the top of the picture.
+  wristsCut: backLow(1.6, 18),
+  // 2 m back, steep (the body small and foreshortened).
+  steep: backLow(2.0, 38),
+  // Landscape phone (narrower up-down view): further back, 2.6 m, tilted 40°.
+  landscape: backLow(2.6, 40, { aspect: 16 / 9, vfov: 45 }),
+};
+
 const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: P3, b: P3): P3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -98,6 +117,12 @@ function elbowAt(s: P3, w: P3, out: number): P3 {
   return [mx + h * px, my + h * py, 0.25 * h];
 }
 
+/** Ears either side of the head centre (seen from the front, the back and the side). */
+function ears(b: Body, head: P3) {
+  b.left_ear = [head[0] + 0.075, head[1], head[2] - 0.01];
+  b.right_ear = [head[0] - 0.075, head[1], head[2] - 0.01];
+}
+
 function legs(b: Body, hipMid: P3, back = 0, bend = 0) {
   for (const z of [1, -1]) {
     const side = z > 0 ? 'left' : 'right';
@@ -117,6 +142,7 @@ function standing(): Body {
     b[`${side}_wrist`] = [0.22 * z, 0.87, 0.05];
   }
   b.nose = [0, 1.69, 0.09];
+  ears(b, [0, 1.69, 0]);
   legs(b, [0, 0.95, 0]);
   return b;
 }
@@ -139,6 +165,7 @@ function pullBody(elbowDeg: number, swing = 0): Body {
     b[`${side}_shoulder`] = s; b[`${side}_wrist`] = hand; b[`${side}_elbow`] = elbowAt(s, hand, z);
   }
   b.nose = [0, shY + 0.24, 0.09];
+  ears(b, [0, shY + 0.25, 0]);
   legs(b, [swing, shY - TORSO, 0]);
   return b;
 }
@@ -155,6 +182,7 @@ function dipBody(elbowDeg: number): Body {
     b[`${side}_wrist`] = W; b[`${side}_elbow`] = E; b[`${side}_shoulder`] = S;
   }
   b.nose = [0, S[1] + 0.24, S[2] + 0.1];
+  ears(b, [0, S[1] + 0.25, S[2]]);
   legs(b, [0, S[1] - TORSO, S[2] - 0.08], 0.1, 0.8);
   return b;
 }
@@ -197,7 +225,21 @@ export type Shot = {
    * arms are thrown about by about `throwBy` picture heights (the figure jumping between arms, a trapezoid, a line).
    */
   dim?: { lo: number; hi: number; flicker?: number; throwBy?: number };
+  /** Include the ears (as the web does). */
+  ears?: boolean;
+  /** Every left/right label swapped (how a detector may label a body seen from behind). */
+  swap?: boolean;
+  /** Per frame, the chance that the left/right labels flip (whole body, or `arms` only) for that frame. */
+  flip?: number;
+  flipArms?: boolean;
 };
+
+const mirror = (k: string) => (k.startsWith('left_') ? `right_${k.slice(5)}` : k.startsWith('right_') ? `left_${k.slice(6)}` : k);
+/** The same frame with left and right labels swapped (all joints, or only the arms). */
+export function swapLabels(f: Frame, armsOnly = false): Frame {
+  const sw = <T,>(o: Partial<Record<Joint, T>>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [armsOnly && !/elbow|wrist/.test(k) ? k : mirror(k), v])) as Partial<Record<Joint, T>>;
+  return f.w ? { t: f.t, j: sw(f.j), w: sw(f.w) } : { t: f.t, j: sw(f.j) };
+}
 
 /** Projects a body through the camera. Cut-off and hidden points get a low visibility, like the detector. */
 export function shoot(t: number, b: Body, shot: Shot, n: () => number, camShift: P3 = [0, 0, 0]): Frame {
@@ -219,6 +261,8 @@ export function shoot(t: number, b: Body, shot: Shot, n: () => number, camShift:
   const toCam = norm(sub(pos, hipMid));
   const garbage = !!shot.dim?.flicker && Math.abs(n()) < shot.dim.flicker * 1.25; // P(|N| < 1.25 f) ~ f for small f
   for (const [name, p] of Object.entries(b) as [Joint, P3][]) {
+    // Ears only when asked: older tests' noise streams stay exactly as they were.
+    if (!shot.ears && name.endsWith('_ear')) continue;
     const d = sub(p, pos), zc = dot(d, fwd);
     const xn = dot(d, right) / Math.max(zc, 0.05), yn = dot(d, up) / Math.max(zc, 0.05);
     const x = aspect / 2 + fy * xn, y = 0.5 - fy * yn;
@@ -226,6 +270,7 @@ export function shoot(t: number, b: Body, shot: Shot, n: () => number, camShift:
     let vis = inside ? 0.95 : 0.1;
     // Face away from the camera: the nose is not seen.
     if (name === 'nose' && toCam[2] < -0.3) vis = Math.min(vis, 0.1);
+    // Ears: the far one is hidden side-on (below), both are seen from the front and the back.
     // Side view: the far side is partly hidden behind the body.
     const across = name.startsWith('left_') ? 1 : name.startsWith('right_') ? -1 : 0;
     if (across && Math.abs(toCam[0]) > 0.7 && Math.sign(toCam[0]) !== across) vis = Math.min(vis, 0.6);
@@ -239,7 +284,10 @@ export function shoot(t: number, b: Body, shot: Shot, n: () => number, camShift:
     const rel = sub(p, hipMid);
     w[name] = [dot(rel, right) + wj * n(), -dot(rel, up) + wj * n(), dot(rel, fwd) + wj * n()];
   }
-  return shot.no3d ? { t: Math.round(t), j } : { t: Math.round(t), j, w };
+  let f: Frame = shot.no3d ? { t: Math.round(t), j } : { t: Math.round(t), j, w };
+  if (shot.swap) f = swapLabels(f);
+  if (shot.flip && Math.abs(n()) < shot.flip * 1.25) f = swapLabels(f, shot.flipArms); // P(|N| < 1.25 p) ~ p
+  return f;
 }
 
 export type Rep = {

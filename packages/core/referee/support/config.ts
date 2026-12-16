@@ -615,6 +615,13 @@ export const SUPPORT = {
     /** A cycle counts as range-based when the wrists were unseen in at least this share of its frames. */
     RANGE_SHARE: 0.5,
     /**
+     * Range-based pull-ups: the arms must agree. When the elbows are seen, the arm signal (shoulder-to-elbow along the
+     * body axis) at its most must be at least this share of the attempt's travel. A phone moved or bumped shifts the
+     * whole body in the picture (the shoulders "travel") but the arms do not bend. Measured synthetic: real full and
+     * half pulls 0.6+, phone moved 0.13.
+     */
+    ARM_AGREE: 0.3,
+    /**
      * Backlit / dark scenes (a silhouette, Dec 2026 real video): MediaPipe still finds the arms but at visibility
      * ~0.3–0.6, flickering, so a joint rarely stays admitted at VIS_ADMIT and the gate never passed. "Relaxed" = the
      * lighting check says backlit or too dark, or the shoulders' and elbows' own visibility over LOW_VIS_MS has a median
@@ -804,6 +811,29 @@ export const SUPPORT = {
      * inside STANCE_DROP), so a brisk 1 s lunge spends about 650 ms here; a phantom is kept out by depth and stride.
      */
     MIN_ATTEMPT_MS: 450,
+  },
+  /**
+   * Left / right labels kept consistent over time (support/chirality.ts). A detector looking at a BACK often labels the
+   * body as if it faced the camera, and can flip one pair (both elbows, both wrists) or the whole body between frames.
+   * Each pair is matched to where its two joints were last seen; swapped wins only when clearly nearer.
+   */
+  CHIRALITY: {
+    /** Swap a pair only when the swapped match costs under this share of the kept match. */
+    SWAP_RATIO: 0.5,
+    /** The two joints of a pair closer together than this (picture heights) cannot be told apart: kept (side-on). */
+    MIN_APART: 0.02,
+    /** A joint's last place is remembered this long, ms. */
+    MEMORY_MS: 600,
+    /** Seen = visibility at least this. */
+    SEEN: 0.3,
+  },
+  /**
+   * Pull-ups with the phone BEHIND the user, low, tilted up (synthetic only, tests/pullup-back-low.test.ts). Seen from
+   * behind the counter always counts by the person's own range (never chin over bar); see RANGE_BACK_LABEL.
+   */
+  BACK: {
+    /** Camera pitch (degrees up from level, motion sensor else the hanging upper arm in 3D) at or over this = "low camera". */
+    LOW_PITCH_DEG: 15,
   },
   /** Squats (and later lunges). */
   SQUAT: {

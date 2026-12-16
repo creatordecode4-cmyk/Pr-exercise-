@@ -5,7 +5,8 @@
 
 /** Which animated guide an exercise has. null = none yet (rows, planks). */
 export type GuideKind = 'squat' | 'pushup' | 'pullup' | 'dip' | 'lunge';
-export type GuideView = 'side' | 'front';
+/** 'back': pull-ups only, the phone BEHIND the user on the floor, tilted up (seen from below and behind). */
+export type GuideView = 'side' | 'front' | 'back';
 
 const PUSHUP_IDS = new Set(['pushup', 'knee_pushup', 'diamond_pushup', 'wide_pushup', 'knuckle_pushup', 'incline_pushup', 'decline_pushup']);
 
@@ -117,6 +118,29 @@ export function pullupPose(elbowDeg: number, view: GuideView): Pose {
   return { lines: out, head: [0, sy + 0.24] };
 }
 
+/** The "Behind you, low" phone: on the floor (5 cm up) 1.8 m behind the bar, tilted up 30°. */
+const LOW_CAM = { dist: 1.8, height: 0.05, pitch: 30 * RAD };
+/** Pinhole view from LOW_CAM of a point on the body's plane (x right, y up, metres): picture x right, y up. */
+function lowView([x, y]: Pt): Pt {
+  const ry = y - LOW_CAM.height, s = Math.sin(LOW_CAM.pitch), c = Math.cos(LOW_CAM.pitch);
+  const depth = ry * s + LOW_CAM.dist * c;
+  return [x / depth, (ry * c - LOW_CAM.dist * s) / depth];
+}
+/** Picture units back to about the size of the other figures (picture y of the feet at the dead hang = 0). */
+const LOW_SCALE = 2.8, LOW_FLOOR = 0.44;
+
+/**
+ * Pull-up seen from BEHIND and BELOW (the "Behind you, low" guide): the front figure (it is symmetric, so from behind
+ * it looks the same) through a low phone tilted up. The legs are nearest the phone and look big; the hands at the bar
+ * are furthest and look small, near the top of the picture (which is why the tilt matters). No face: the head is the
+ * back of the head.
+ */
+export function pullupBackLowPose(elbowDeg: number): Pose {
+  const f = pullupPose(elbowDeg, 'front');
+  const map = (p: Pt): Pt => { const [x, y] = lowView(p); return [x * LOW_SCALE, (y + LOW_FLOOR) * LOW_SCALE]; };
+  return { lines: f.lines.map((l) => l.map(map)), head: map(f.head) };
+}
+
 /**
  * Dip at an elbow angle (degrees): the hands stay on the bars (1.1 m), the shoulders go down to elbow level.
  * Side: profile facing right, elbows go back, knees bent with the feet behind. Front: the bars at both hands.
@@ -189,7 +213,7 @@ export function lungePose(t: number, view: GuideView): Pose {
 export const pose = (kind: GuideKind, view: GuideView, t: number): Pose =>
   kind === 'squat' ? squatPose(178 - 108 * t, view)
     : kind === 'pushup' ? pushupPose(170 - 85 * t, view)
-    : kind === 'pullup' ? pullupPose(170 - 130 * t, view)
+    : kind === 'pullup' ? (view === 'back' ? pullupBackLowPose(170 - 130 * t) : pullupPose(170 - 130 * t, view))
     : kind === 'lunge' ? lungePose(t, view)
     : dipPose(170 - 80 * t, view);
 
@@ -217,7 +241,7 @@ export function keyframes(kind: GuideKind, view: GuideView, at: Pt, scale: numbe
 }
 
 /** Plain words per guide, shared by the picture's label and the steps. */
-export const GUIDE_TEXT: Record<GuideKind, { distance: string; side: string; front: string }> = {
+export const GUIDE_TEXT: Record<GuideKind, { distance: string; side: string; front: string; back?: string }> = {
   squat: {
     distance: 'Phone on the floor or a stand, about 2 to 2.5 m away',
     side: 'Your side faces the phone. Best accuracy.',
@@ -232,6 +256,7 @@ export const GUIDE_TEXT: Record<GuideKind, { distance: string; side: string; fro
     distance: 'Phone in front or at the side, fixed (not in your hand). Phone on the floor looking up works if shoulders and elbows are visible, 1.5-2 m away is best',
     side: 'Your side faces the phone. Best accuracy.',
     front: 'You face the phone, or your back does. Works too: legs may be cut off.',
+    back: 'Phone on the floor 1.5-2 m behind you, tilted up so your hands on the bar, your head and shoulders are in view. Light in front of the camera or from above, not a window behind you. Whole upper body in frame.',
   },
   lunge: {
     distance: 'Side view, whole body in frame, 2 m away (walking lunges: further back, so the whole walk fits)',
@@ -244,6 +269,12 @@ export const GUIDE_TEXT: Record<GuideKind, { distance: string; side: string; fro
     front: 'You face the phone. Works too: depth is estimated.',
   },
 };
+
+/** Which guide pictures an exercise shows: pull-ups add "Behind you, low". */
+export const guideViews = (kind: GuideKind): GuideView[] => (kind === 'pullup' ? ['side', 'front', 'back'] : ['side', 'front']);
+
+/** Shown once when the counter sees a back from a low phone (pull-ups). Plain words, no blame. */
+export const BACK_LOW_TIP = 'Back view, low camera: keep your hands, head and shoulders in view, light in front of the camera, not behind you.';
 
 /** Counting can't start or keeps failing this long: the placement guide shows itself (instead of a red error). ms. */
 export const AUTO_GUIDE_MS = 4000;

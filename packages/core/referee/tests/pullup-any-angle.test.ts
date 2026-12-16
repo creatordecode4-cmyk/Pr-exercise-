@@ -82,7 +82,10 @@ for (const cam of Object.keys(CAMS).filter((c) => c !== 'floor')) {
   test(`pull-up, ${cam} camera: a partial pull = ONE "not counted" with the tip; a small one is silent`, () => {
     // Elbow 25° short of the top: about 3/4 of the way.
     const partial = go('pullup', cam, [{}, { top: PULL_TOP + 25 }, {}], 2).reps;
-    assert.equal(showReps(partial), JSON.stringify([[true, null], [false, PULLUP_REASONS.chin], [true, null]]));
+    // Seen from behind the chin and the bar cannot be judged (back-low PR): counted by the person's own range, never a
+    // chin reason. 3/4 of the way is over COUNT_FRAC of the range, so it counts, like a wristless floor view.
+    const mid = cam === 'back' ? [true, null] : [false, PULLUP_REASONS.chin];
+    assert.equal(showReps(partial), JSON.stringify([[true, null], mid, [true, null]]));
     // Elbow 75° short: under 60% of the way, no attempt at all.
     const small = go('pullup', cam, [{}, { top: PULL_TOP + 75 }, {}], 2).reps;
     assert.equal(showReps(small), JSON.stringify([[true, null], [true, null]]));
