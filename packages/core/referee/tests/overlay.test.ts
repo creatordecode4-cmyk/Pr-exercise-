@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Frame, Joint } from '../types.ts';
 import { SUPPORT } from '../support/config.ts';
 import { createOverlay } from '../support/overlay.ts';
-import { createBodyTracker } from '../support/person.ts';
+import { countPeople, createBodyTracker } from '../support/person.ts';
 import { videoToDisplay } from '../frame.ts';
 
 const O = SUPPORT.OVERLAY;
@@ -98,4 +98,20 @@ test('lock layer: a static fridge-like box never locks, even when counting asks 
   let locked = false;
   for (let t = 0; t < 5000; t += 33) { const o = tr.push([box(t)], t); tr.arm(); locked ||= o.state === 'locked'; }
   assert.equal(locked, false);
+});
+
+test('people count (camera coach): the same body twice is one person; two bodies apart are two; a box is none', () => {
+  const body = (dx: number, w = 0.2): Frame => {
+    const j: Frame['j'] = {};
+    const pts: [Joint, number, number][] = [['left_shoulder', 0.3, 0.3], ['right_shoulder', 0.3 + w, 0.3], ['left_hip', 0.32, 0.6], ['right_hip', 0.28 + w, 0.6],
+      ['left_elbow', 0.28, 0.45], ['right_elbow', 0.32 + w, 0.45], ['left_wrist', 0.28, 0.58], ['right_wrist', 0.32 + w, 0.58],
+      ['left_knee', 0.32, 0.78], ['right_knee', 0.28 + w, 0.78], ['left_ankle', 0.32, 0.95], ['right_ankle', 0.28 + w, 0.95], ['nose', 0.3 + w / 2, 0.2]];
+    for (const [k, x, y] of pts) j[k] = [x + dx, y, 0, 0.9];
+    return { t: 0, j };
+  };
+  assert.equal(countPeople([]), 0);
+  assert.equal(countPeople([body(0)]), 1);
+  assert.equal(countPeople([body(0), body(0.03)]), 1, 'a near-duplicate pose');
+  assert.equal(countPeople([body(0), body(0.6)]), 2, 'a second person a body-width away');
+  assert.equal(countPeople([body(0), body(0.6, 1.2)]), 1, 'a box-shaped second pose is not a person');
 });

@@ -7,7 +7,7 @@ import { createSession } from './session.ts';
 import { REFEREES } from './exercises/index.ts';
 
 /** Bumped when the counting rules change, so a saved file says which referee produced its live counts. */
-export const REFEREE_VERSION = '2026.12-counting-32';
+export const REFEREE_VERSION = '2026.12-counting-33';
 
 /** The options the app judges camera sets with (web CameraReferee's JUDGE). Used for files saved before format 2. */
 export const APP_JUDGE: JudgeOptions = { anyAngle: true, support: true };
@@ -30,7 +30,11 @@ export type SessionInfo = {
   decisions?: Decision[];
   counted?: number;
   attempts?: number;
-  /** Phone tilt from the motion sensor at save time (degrees up from level), null = none. Logged only, never judged. */
+  /**
+   * Phone tilt from the motion sensor at save time (degrees up from level), null = none. The app passes the tilt every
+   * frame (pull-ups, dips, lunges); the file has only this one value, so the replay uses it for the whole set (a phone
+   * that was moved during the set replays slightly differently).
+   */
   sensorPitch?: number | null;
 };
 
@@ -122,6 +126,9 @@ export function replay(file: ParsedFile, opts: { exercise?: string } = {}): Repl
   const startAt = warmAt ?? liveAt ?? first;
   const feeds = (t: number) => (warmAt !== null ? t >= warmAt : liveAt !== null ? t > liveAt : true);
   const s = createSession(ex, file.session?.aspect ?? file.aspect, options);
+  const pitch = file.session?.sensorPitch;
+  const setPitch = () => { if (typeof pitch === 'number' && Number.isFinite(pitch)) s.setCameraPitch(pitch); };
+  setPitch();
   let warming = warmAt !== null;
   if (warming) s.warmUp();
   let li = 0, ei = 0;
@@ -135,6 +142,7 @@ export function replay(file: ParsedFile, opts: { exercise?: string } = {}): Repl
     if (warming && liveAt !== null && f.t > liveAt) { s.goLive(); warming = false; }
     while (li < light.length && light[li].t <= f.t) s.setLight(light[li++].on);
     while (ei < events.length && events[ei].t <= f.t) { ei++; s.armNow(); }
+    setPitch();
     const l = s.push(f);
     n++;
     if (armedAt === null && l.armed) armedAt = f.t;

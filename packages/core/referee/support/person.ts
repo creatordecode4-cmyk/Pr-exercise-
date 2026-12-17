@@ -227,6 +227,25 @@ export function createPersonLock() {
 
 export type PersonLock = ReturnType<typeof createPersonLock>;
 
+/**
+ * How many different people the model's poses show (camera coach: "only one person, please"). A pose counts when it
+ * looks like a person (plausibility >= MIN_SCORE) and its torso centre is more than SAME_PERSON torso lengths from
+ * every pose already counted: the model often returns the same body twice, slightly shifted, or a second pose on part
+ * of the same body.
+ */
+export function countPeople(cands: readonly Frame[]): number {
+  const c = C();
+  const seen: { c: V2; size: number }[] = [];
+  const ranked = cands.map((f) => ({ f, p: plausibility(f).score })).filter((x) => x.p >= c.MIN_SCORE).sort((a, b) => b.p - a.p);
+  for (const { f } of ranked) {
+    const place = bodyPlace(f);
+    if (!place) continue;
+    if (seen.some((o) => d2(o.c, place.c) / Math.max(o.size, place.size) <= c.SAME_PERSON)) continue;
+    seen.push(place);
+  }
+  return seen.length;
+}
+
 /** Index of the candidate that is the person: the locked one, else the most person-like. -1 = none. */
 export function pickPose(cands: readonly Frame[], lock: PersonLock): number {
   let best = -1, bestFit = -Infinity;

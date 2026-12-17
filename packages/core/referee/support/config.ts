@@ -768,6 +768,8 @@ export const SUPPORT = {
     MIN_CORE: 5,
     /** This many frames rejected in a row while locked: re-seed (fresh full-picture detection, smoothing dropped). */
     RESEED_FRAMES: 6,
+    /** Two poses whose torso centres are within this many torso lengths are the same person (countPeople). UNTESTED. */
+    SAME_PERSON: 1.0,
     /** Lock: rejected (or nobody) this long = "lost": nothing counts, the screen says so. ms. */
     LOST_MS: 800,
     /** Lost: a plausible pose within REACQUIRE torso lengths of the last place (and size within SCALE) for REACQUIRE_MS is the person again. */
