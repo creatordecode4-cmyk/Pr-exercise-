@@ -2,7 +2,7 @@
 // A finished set is saved on the phone first, so a dropped connection never loses it.
 import { track } from './telemetry';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { referee } from '@pr/core';
+import type { MatchFlags, referee } from '@pr/core';
 import { supabase } from './supabase';
 
 const KEY = 'pr.pendingSets.v1';
@@ -11,7 +11,8 @@ export type PendingSet = {
   sessionId: string;
   exerciseId: string;
   reps: referee.RepEvent[];
-  flags: referee.IntegrityFlags;
+  /** Battle sets also carry the referee version and `approximate` (MatchFlags). */
+  flags: referee.IntegrityFlags | MatchFlags;
   /** Set for a battle set: finished with submit_battle_set (the server judges), never finish_session. */
   battleId?: string;
   /** Live battle: finished with submit_live_set. */
@@ -56,9 +57,16 @@ async function upload(set: PendingSet): Promise<Upload> {
     const { error } = await supabase.from('rep_events').upsert(rows, { onConflict: 'session_id,rep_no', ignoreDuplicates: true });
     if (error) return { state: 'pending', error: error.message };
   }
-  const { data, error } = set.battleId
-    ? await supabase.rpc(set.live ? 'submit_live_set' : 'submit_battle_set', { p_battle: set.battleId, p_flags: set.flags })
-    : await supabase.rpc('finish_session', { p_session_id: set.sessionId, p_flags: set.flags });
+  const submit = (flags: PendingSet['flags']) => set.battleId
+    ? supabase!.rpc(set.live ? 'submit_live_set' : 'submit_battle_set', { p_battle: set.battleId, p_flags: flags })
+    : supabase!.rpc('finish_session', { p_session_id: set.sessionId, p_flags: flags });
+  let { data, error } = await submit(set.flags);
+  // A server without migration 20261221000000 refuses the 'referee' version key. It is information only, so the set
+  // is sent again without it. 'approximate' is never dropped: such a set waits until the server takes it.
+  if (error && /unknown flag referee/.test(error.message) && 'referee' in set.flags) {
+    const { referee: _version, ...rest } = set.flags as MatchFlags;
+    ({ data, error } = await submit(rest));
+  }
   if (error) {
     // Finished by an earlier try whose answer got lost: the XP is already in.
     if (/already finished|already over/.test(error.message)) return { state: 'saved', xp: null, tier: null, capped: false };
