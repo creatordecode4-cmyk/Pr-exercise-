@@ -12,38 +12,47 @@ export const FORM_COLOR: Record<referee.FormLevel, string> = { good: web.camera.
 const OUTLINE = 'rgba(8,6,20,.45)';
 /** Lines and head are drawn a little see-through, so the video under them stays visible. */
 const LINE_ALPHA = 0.85;
+/** Ghost (unsure) limbs: fainter and dashed, so nobody mistakes them for a seen joint. */
+const GHOST_ALPHA = 0.5;
 
 
 /**
  * Draws the figure. `project` maps referee points to canvas px. `scale` = a body length in px, so limbs stay in
  * proportion on any screen. `bad` = body parts with an active fault (drawn red). `alpha` = how opaque each joint is
  * (stickAlphas): a less sure joint and its limbs are drawn fainter. Missing = fully opaque.
+ * `ghost` = joints drawn as thin dashed "ghost" lines (the overlay still has them but they are unsure; no dot);
+ * `fade` = opacity of the whole figure (the overlay fading out after the pose was lost).
  */
 export function drawStick(
   ctx: CanvasRenderingContext2D, pts: Map<referee.Joint, Pt>, project: (x: number, y: number) => Pt,
   level: referee.FormLevel, bad: readonly string[], scale: number, alpha?: Map<referee.Joint, number>,
+  look: { ghost?: ReadonlySet<referee.Joint>; fade?: number } = {},
 ) {
+  const fade = Math.max(0, Math.min(1, look.fade ?? 1));
+  if (fade === 0) return;
+  const isGhost = (j: referee.Joint) => look.ghost?.has(j) ?? false;
   const at = (j: referee.Joint) => { const p = pts.get(j); return p ? project(p[0], p[1]) : null; };
   const op = (j: referee.Joint) => alpha?.get(j) ?? 1;
   const width = Math.min(10, Math.max(3, scale * 0.014));
   const main = FORM_COLOR[level];
-  const segs: { a: Pt; b: Pt; c: string; o: number }[] = [];
+  const segs: { a: Pt; b: Pt; c: string; o: number; g: boolean }[] = [];
   for (const s of ['left', 'right'] as const) {
     for (const [x, y] of LIMBS) {
       const ja = `${s}_${x}` as referee.Joint, jb = `${s}_${y}` as referee.Joint;
       const a = at(ja), b = at(jb);
-      if (a && b) segs.push({ a, b, c: bad.includes(x) && bad.includes(y) ? FORM_COLOR.bad : main, o: Math.min(op(ja), op(jb)) });
+      if (a && b) segs.push({ a, b, c: bad.includes(x) && bad.includes(y) ? FORM_COLOR.bad : main, o: Math.min(op(ja), op(jb)), g: isGhost(ja) || isGhost(jb) });
     }
   }
-  for (const [x, y] of ACROSS) { const a = at(x), b = at(y); if (a && b) segs.push({ a, b, c: main, o: Math.min(op(x), op(y)) }); }
+  for (const [x, y] of ACROSS) { const a = at(x), b = at(y); if (a && b) segs.push({ a, b, c: main, o: Math.min(op(x), op(y)), g: isGhost(x) || isGhost(y) }); }
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   for (const pass of [0, 1]) {
     for (const s of segs) {
-      ctx.globalAlpha = s.o * (pass ? LINE_ALPHA : 1);
+      ctx.globalAlpha = fade * s.o * (pass ? LINE_ALPHA : 1) * (s.g ? GHOST_ALPHA : 1);
       ctx.strokeStyle = pass ? s.c : OUTLINE;
-      ctx.lineWidth = pass ? width : width + 3;
+      ctx.lineWidth = (pass ? width : width + 3) * (s.g ? 0.6 : 1);
+      ctx.setLineDash(s.g ? [width * 1.5, width * 1.5] : []);
       ctx.beginPath(); ctx.moveTo(...s.a); ctx.lineTo(...s.b); ctx.stroke();
     }
   }
@@ -51,19 +60,19 @@ export function drawStick(
   for (const j of referee.REFEREE_JOINTS) {
     if (j === 'nose' || j.endsWith('heel')) continue;
     const p = at(j);
-    if (!p) continue;
+    if (!p || isGhost(j)) continue;
     const r = width * 0.9;
-    ctx.globalAlpha = op(j);
+    ctx.globalAlpha = fade * op(j);
     ctx.fillStyle = OUTLINE; ctx.beginPath(); ctx.arc(p[0], p[1], r + 1.5, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.fill();
   }
   // Head: a thin ring at the nose, sized from the body.
-  const nose = at('nose');
+  const nose = isGhost('nose') ? null : at('nose');
   if (nose) {
     const r = Math.max(width * 3, scale * 0.045);
-    ctx.globalAlpha = op('nose');
+    ctx.globalAlpha = fade * op('nose');
     ctx.lineWidth = width + 3; ctx.strokeStyle = OUTLINE; ctx.beginPath(); ctx.arc(nose[0], nose[1], r, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = op('nose') * LINE_ALPHA;
+    ctx.globalAlpha = fade * op('nose') * LINE_ALPHA;
     ctx.lineWidth = width; ctx.strokeStyle = main; ctx.beginPath(); ctx.arc(nose[0], nose[1], r, 0, Math.PI * 2); ctx.stroke();
   }
   ctx.restore();

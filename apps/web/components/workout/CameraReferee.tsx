@@ -14,7 +14,10 @@ import { db, friendly } from '../../lib/db';
 import { loadPose, type Pose, type PoseStats } from '../../lib/pose/landmarker';
 import { partQuality, qualityMessage, withoutLowerBody, type PartId, type PartQuality } from '../../lib/pose/quality';
 import { saveTestFrame, TEST_FRAMES, TEST_FRAME_GAP_MS } from '../../lib/pose/testFrames';
-import { bodyLength, createStick, fitProject, stickAlphas, updateStick, type Pt } from '../../lib/pose/stick';
+import { bodyLength, fitProject, type Pt } from '../../lib/pose/stick';
+import { frameTime, splitGhost } from '../../lib/pose/overlayFrame';
+import { probeCamera, probeText } from '../../lib/pose/cameraProbe';
+import { coachUi } from '../../lib/referee/coachLine';
 import { drawLabels, drawStick } from '../../lib/pose/stickDraw';
 import { cameraError } from '../../lib/pose/names';
 import { createAudio, type Audio } from '../../lib/referee/audio';
@@ -41,7 +44,9 @@ const SETUP_BUFFER_MS = referee.SETUP.WINDOW_MS * 1.2;
 const OBJECTS_TIP_MS = 8000;
 const orientationApi = () => (typeof screen !== 'undefined' ? screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> } : undefined);
 const LEVEL_TEXT: Record<referee.FormLevel, string> = { good: 'Good form', warn: 'Check form', bad: 'Fix form' };
-const VIEW_TEXT: Record<referee.BodyView, string> = { front: 'Front view', side: 'Side view', back: 'Back view' };
+const VIEW_TEXT: Record<referee.BodyView | 'unsure', string> = { front: 'Front view', side: 'Side view', back: 'Back view', unsure: 'View: unsure' };
+/** Lower body joints: never drawn as ghosts when no knee is seen (close / upper-body view: they would be invented). */
+const BELOW_WAIST = /(hip|knee|ankle|heel|foot_index)$/;
 /** Seen from behind by a phone low and tilted up (pitch from the sensor, else the body). */
 const BACK_LOW_TEXT = 'Back view, low camera';
 const BACK_LOW_TIP_MS = 6000;
@@ -124,7 +129,8 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const debugRef = useRef(debug);
   useEffect(() => { debugRef.current = debug; }, [debug]);
   // Phone tilt for pull-ups / dips (optional, see sensorPitch). Portrait only; no permission prompt is ever shown.
-  const cycleRule = rule.id === 'pullup' || rule.id === 'dip';
+  // Lunges too: the close / low phone's tilt takes the step's perspective out of the torso-drop signal.
+  const cycleRule = rule.id === 'pullup' || rule.id === 'dip' || rule.id === 'reverse_lunge';
   useEffect(() => {
     if (!cycleRule || !tiltWithoutAsking(window as unknown as Record<string, unknown>)) return;
     const on = (e: DeviceOrientationEvent) => {
@@ -146,6 +152,15 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
   const [objectsTip, setObjectsTip] = useState(false);
   const [lockInfo, setLockInfo] = useState<Record<string, string | number> | null>(null);
   const [labels, setLabels] = useState(false);
+  // Camera coach (pull-ups, lunges: referee.REQUIRED): one ranked line about the camera, the fallbacks, the view label.
+  const coachOn = rule.id in referee.REQUIRED;
+  const [coachOut, setCoachOut] = useState<referee.CoachOut | null>(null);
+  const [approxChosen, setApproxChosen] = useState(false);
+  const approxRef = useRef(false);
+  const [overlayState, setOverlayState] = useState<string>('-');
+  // ?debug=1: "Copy camera report" (zoom range, cameras, picture shape); the body's torso size for its wider-view check.
+  const torsoNow = useRef<number | null>(null);
+  const [probeNote, setProbeNote] = useState<string | null>(null);
   const labelsRef = useRef(labels);
   // "Save test frames": only when tapped, TEST_FRAMES pictures with the skeleton go to this phone's downloads.
   const shots = useRef<{ left: number; nextAt: number; saved: number; failed: number }>({ left: 0, nextAt: 0, saved: 0, failed: 0 });
@@ -281,7 +296,11 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
 
     const aspect = () => v.videoWidth / v.videoHeight;
     const ctx = canvas.current!.getContext('2d')!;
-    const stick = createStick();
+    // The drawn figure has its own filter, hold and fade (core overlay); the counting filter never sees it.
+    const overlay = referee.createOverlay();
+    const coach = coachOn ? referee.createCoach() : null;
+    approxRef.current = false; setApproxChosen(false); setCoachOut(null);
+    let people = 1;
     // Before counting: recent frames for the advice chips (setup checks, never a gate). The only gate: the parts the
     // rep is measured on (push-ups: shoulder, elbow, wrist of one arm) clearly seen for about a second.
     const recent: referee.Frame[] = [];
@@ -341,17 +360,28 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
       finishRef.current = () => stop(true, session!, sessionId);
     };
 
-    const draw = (frame: referee.Frame, now: number, level: referee.FormLevel, bad: readonly string[], conf: readonly number[]) => {
+    // `shown`: the lock-checked landmarks before the counting filter (empty = no pose: the overlay holds, then fades).
+    const draw = (shown: referee.Frame, now: number, level: referee.FormLevel, bad: readonly string[], conf: readonly number[], upperOnly: boolean, noFace: boolean) => {
       const c = canvas.current!;
       const w = Math.round(c.clientWidth * devicePixelRatio), h = Math.round(c.clientHeight * devicePixelRatio);
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
       ctx.clearRect(0, 0, w, h);
-      const pts = updateStick(stick, frame, now);
-      const alphas = stickAlphas(stick, now);
+      const ov = overlay.push(Object.keys(shown.j).length ? shown : null, now);
+      if (ov.state !== lastOverlay) { lastOverlay = ov.state; if (debugRef.current) setOverlayState(ov.state); }
+      let pts = new Map<referee.Joint, Pt>(), ghost = new Set<referee.Joint>();
+      if (ov.frame) {
+        const solid = referee.drawableFrame(ov.frame, aspect(), upperOnly, noFace);
+        const kneeSeen = !!(solid.j.left_knee || solid.j.right_knee);
+        // The joints this view may draw at all, whatever their visibility (then the unsure ones become ghosts).
+        const sure = { t: ov.frame.t, j: Object.fromEntries(Object.entries(ov.frame.j).map(([k, l]) => [k, [l![0], l![1], l![2], 1]])) as referee.Frame['j'] };
+        const allowed = new Set((Object.keys(referee.drawableFrame(sure, aspect(), upperOnly, noFace).j) as referee.Joint[]).filter((k) => kneeSeen || !BELOW_WAIST.test(k)));
+        ({ pts, ghost } = splitGhost(ov.frame, solid, allowed));
+      }
+      const look = { ghost, fade: ov.alpha };
       const mirror = facingRef.current === 'user';
-      const at = referee.coverProject(aspect(), w, h, mirror);
+      const at = referee.videoToDisplay(aspect(), w, h, mirror, 'cover');
       const unit = at(0, 1)[1] - at(0, 0)[1]; // px per referee unit (1 = image height)
-      drawStick(ctx, pts, at, level, bad, (bodyLength(pts) ?? 0.6) * unit, alphas);
+      drawStick(ctx, pts, at, level, bad, (bodyLength(pts) ?? 0.6) * unit, undefined, look);
       if (labelsRef.current) drawLabels(ctx, pts, at, (bodyLength(pts) ?? 0.6) * unit);
       const sh = shots.current;
       if (sh.left > 0 && now >= sh.nextAt) {
@@ -370,24 +400,28 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
         const actx = a.getContext('2d')!;
         actx.clearRect(0, 0, aw, ah);
         const fit = fitProject(pts, aw, ah, mirror);
-        if (fit) drawStick(actx, pts, fit.project as (x: number, y: number) => Pt, level, bad, (bodyLength(pts) ?? 0.6) * fit.scale);
+        if (fit) drawStick(actx, pts, fit.project as (x: number, y: number) => Pt, level, bad, (bodyLength(pts) ?? 0.6) * fit.scale, undefined, look);
       }
     };
 
-    const loop = () => {
+    let lastOverlay = '', lastCoachUi = 0;
+    // The frame's capture time (requestVideoFrameCallback metadata) when the browser gives a sane one; a repeated or
+    // older time is skipped (the model and both filters need times that only go forward).
+    const loop = (_at?: number, meta?: { captureTime?: number }) => {
       if (r.stop) return;
-      const now = performance.now();
+      const now = frameTime(meta, performance.now());
       if (v.readyState >= 2 && now > lastT) {
         lastT = now;
         frames++;
         fpsAt ||= now;
         const lowNow = lightState.value.backlit || lightState.value.dark;
         const lift = liftForce ?? lowNow;
-        const det = r.pose!.detect(v, now, { lift, choose: (c) => referee.pickPose(c, body.lock), redetect: body.wantRedetect(now) });
+        const det = r.pose!.detect(v, now, { lift, choose: (c) => { people = referee.countPeople(c); return referee.pickPose(c, body.lock); }, redetect: body.wantRedetect(now) });
         const { tracked } = det;
         // The person, or an empty frame when the pose is not them (an object, a jump, lost): then nothing is counted.
         const person = body.push([det.frame], now);
         const frame = person.frame;
+        torsoNow.current = referee.bodyPlace(frame)?.size ?? null;
         if (person.tip) { setObjectsTip(true); setTimeout(() => setObjectsTip(false), OBJECTS_TIP_MS); } // once per set
         if (person.message !== lastPersonMsg) { lastPersonMsg = person.message; setPersonMsg(person.message); }
         // Saved landmarks = what the referee saw (steadied, after the person lock), so a replay gives the same reps.
@@ -419,7 +453,9 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
           else if (mode === 'countdown' && !g.ready) { mode = 'setup'; session = null; } // arms lost during 3-2-1: wait again
           if (mode === 'countdown') session?.push(frame);
           const vw = viewOf ? viewOf(referee.poseView(frame)) : null;
-          draw(referee.drawableFrame(frame, aspect(), false, vw === 'back'), now, g.ready ? 'good' : 'warn', [], tracked.conf);
+          draw(person.shown, now, g.ready ? 'good' : 'warn', [], tracked.conf, false, vw === 'back');
+          const co = coach?.push({ frame: person.shown, t: now, aspect: aspect(), exercise: rule.id, people, dark: lightState.value.dark || lightState.value.backlit, pitchDeg: sensorPitch.current, view: vw }) ?? null;
+          if (co && now - lastCoachUi > 200) { lastCoachUi = now; setCoachOut(co); }
           let left: number | null = null;
           if (mode === 'countdown') {
             left = countdownLeft(cdStart, now);
@@ -446,7 +482,9 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
           const state = s.push(frame);
           if (state.armed) body.arm(); // counting armed: lock onto the person now in view
           // Seen from behind: no face is drawn (a detector still guesses a nose on the back of the head).
-          draw(referee.drawableFrame(frame, aspect(), state.mode !== 'normal', state.view === 'back'), now, state.level, state.mode === 'normal' ? state.badParts : [], tracked.conf);
+          draw(person.shown, now, state.level, state.mode === 'normal' ? state.badParts : [], tracked.conf, state.mode !== 'normal', state.view === 'back');
+          const co = coach?.push({ frame: person.shown, t: now, aspect: aspect(), exercise: rule.id, people, dark: lightState.value.dark || lightState.value.backlit, pitchDeg: sensorPitch.current, view: state.view }) ?? null;
+          if (co && now - lastCoachUi > 200) { lastCoachUi = now; setCoachOut(co); }
           // Progress bar: two style writes per frame, no React render, no canvas work.
           // The bar follows the counter's own angle (a squat from the front is not the 2D side angle).
           const counted = state.mode === 'normal' && rule.kind === 'reps' ? state.debug[rule.primary.name] : null;
@@ -557,6 +595,9 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     ...Object.fromEntries(events.map((e, i) => [`event${i + 1}`, e])),
     ...(stage === 'live' ? { armed: live?.armed ? 'yes' : 'no' } : {}),
     ...Object.fromEntries(notCounted.map((e, i) => [`not_counted${i + 1}`, e])),
+    ...(poseStats ? { library: `tasks-vision ${poseStats.library}`, ms_median: poseStats.msMedian, ms_p95: poseStats.msP95, has_visibility: String(poseStats.hasVisibility ?? '-'), has_presence: String(poseStats.hasPresence ?? '-') } : {}),
+    overlay: overlayState,
+    ...(coachOut ? { coach_mode: coachOut.mode, coach_view: coachOut.view, coach_msg: coachOut.message.key, coach_parts: Object.entries(coachOut.groups).filter(([, on]) => on).map(([g]) => g).join(',') || '-' } : {}),
     ...(poseStats ? { model: poseStats.tier + (poseStats.switching ? ' → lite' : ''), delegate: poseStats.delegate, turn: `${poseStats.rotation}°`, ms: poseStats.frameMs, lift: poseStats.lifted, low_conf_mode: poseStats.low, num_poses: poseStats.numPoses, redetects: `${poseStats.redetects} (${poseStats.retracks} moved)` } : {}),
     ...(lockInfo ?? {}),
     ...(light ? { light_person: light.person, light_bg: light.ring, light_contrast: light.contrast, light_mean: light.mean, light_state: light.on.backlit ? 'backlit' : light.on.dark ? 'dark' : 'ok' } : {}),
@@ -588,12 +629,35 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
     } catch { setShotNote('Could not save the landmarks on this browser'); }
     setTimeout(() => setShotNote(null), 4000);
   };
+  const armedLive = stage === 'live' && !!live?.armed;
+  const coachLine = coachUi(coachOn ? coachOut : null, { approxChosen: approxChosen || armedLive, armed: armedLive, counted: live?.count ?? 0 });
+  const chooseApprox = () => {
+    approxRef.current = true; setApproxChosen(true);
+    // Pull-ups: start counting now (the same as "I'm hanging"); lunges count by body position anyway.
+    if (sessionRef.current && live?.manualArm) { sessionRef.current.armNow(); sessionLog.current.events.push({ t: performance.now(), kind: 'manual_arm' }); }
+  };
+  // "Count by hand instead": nothing has been counted, so stopping the camera loses nothing; the hand log below is
+  // the existing one (saved on this phone only, no XP).
+  const countByHand = () => {
+    cancel();
+    setTimeout(() => { const el = document.getElementById('amount'); el?.scrollIntoView({ block: 'center' }); el?.focus(); }, 0);
+  };
+  const copyCameraReport = async () => {
+    const track = run.current?.stream.getVideoTracks()[0];
+    if (!track) { setProbeNote('Start the camera first'); return; }
+    setProbeNote('Checking the camera…');
+    try {
+      const text = probeText(await probeCamera(track, facingRef.current, () => torsoNow.current));
+      try { await navigator.clipboard.writeText(text); setProbeNote('Camera report copied'); } catch { setProbeNote(text); }
+    } catch (e) { setProbeNote(`Camera report failed: ${(e as Error).name}`); }
+  };
+  const spot = coachOn ? referee.SPOT_CARD[rule.id] ?? null : null;
   const closeMode = stage === 'live' && live?.mode === 'close';
   const lowCam = stage === 'live' && live?.debug.low_camera === true;
   const upperMode = stage === 'live' && live?.mode === 'upper';
   // The ONE message over the video while counting: most important first (lib/referee/message.ts).
   const picked = pickMessage({
-    note, rep: repResult, banner: (stage === 'live' ? personMsg : null) ?? hint, track: closeMode || upperMode ? null : trackMsg,
+    note, rep: repResult, banner: (stage === 'live' ? personMsg : null) ?? hint, track: coachLine.text ?? (closeMode || upperMode ? null : trackMsg),
     tip: shotNote ?? (objectsTip ? referee.OBJECTS_TIP : null) ?? (backLowTip ? BACK_LOW_TIP : null) ?? live?.tip ?? null,
     idle: live?.phase === 'waiting' ? (hold ? 'Get into position' : guide.posture === 'standing' ? 'Stand tall, your whole body in view' : 'Get in the start position, arms straight') : 'Good form',
     calm: calmBanners(referee),
@@ -642,9 +706,12 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
                 )}
                 {closeMode ? <span className="cam-view close" aria-label="Close mode: counting from your face and shoulders">Close mode</span>
                   : upperMode ? <span className="cam-view close" aria-label="Upper-body view: counting from your head and shoulders, depth is estimated">Upper-body view</span>
+                  : coachOn && coachOut ? <span className="cam-view" aria-label={coachOut.view === 'unsure' ? 'View: unsure' : `Judging from the ${coachOut.view}${lowCam ? ', phone low' : ''}`}>{coachOut.view === 'back' && lowCam ? BACK_LOW_TEXT : VIEW_TEXT[coachOut.view]}</span>
                   : view && <span className="cam-view" aria-label={`Judging from the ${view}${lowCam ? ', phone low' : ''}`}>{view === 'back' && lowCam ? BACK_LOW_TEXT : VIEW_TEXT[view]}</span>}
                 {/* Pull-ups with the bar and wrists off the picture: counted by the body's own range, not chin-over-bar. */}
                 {stage === 'live' && live?.rangeBased && <span className="cam-view range" role="note">{live.rangeLabel ?? referee.RANGE_LABEL}</span>}
+                {/* Count tier: a label on this phone only (no effect on what is sent or on XP). */}
+                {coachOn && armedLive && !live?.rangeBased && <span className="cam-view" role="note">{referee.TIER_TEXT[referee.countTier({ rangeBased: false })]}</span>}
               </div>
               <div className="cam-count" aria-live="polite" aria-atomic="true" onClick={(e) => { if (e.detail === 3) setDebug((d) => !d); }}>
                 {countdown !== null && stage === 'setup' ? (
@@ -670,6 +737,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
             {debug && (
               <dl className="cam-debug" aria-label="Debug values">
                 {Object.entries(debugRows).map(([k, val]) => <div key={k}><dt>{k}</dt><dd>{String(val)}</dd></div>)}
+                <div><dt>camera</dt><dd><button type="button" onClick={() => void copyCameraReport()}>Copy camera report</button>{probeNote && <pre className="cam-probe">{probeNote}</pre>}</dd></div>
               </dl>
             )}
             {scale && stage === 'live' && (
@@ -696,8 +764,20 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
                 </div>
               )}
               {stage === 'setup' && countdown === null && !helpShown && (
-                <p role="status" className="cam-hint bad">{reason ?? 'Looking for you…'}</p>
+                <p role="status" className="cam-hint bad">{coachLine.text ?? reason ?? 'Looking for you…'}</p>
               )}
+              {spot && stage === 'setup' && countdown === null && (
+                <details className="cam-spot">
+                  <summary>{spot.title}</summary>
+                  <ul>{spot.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+                </details>
+              )}
+              {(coachLine.offerApprox && stage === 'live') || coachLine.offerManual ? (
+                <div className="cam-fallback" role="group" aria-label="The camera cannot see enough">
+                  {coachLine.offerApprox && stage === 'live' && <button type="button" className="cam-place" onClick={chooseApprox}>{referee.COACH_TEXT.approx}</button>}
+                  {coachLine.offerManual && <button type="button" className="cam-place" onClick={countByHand}>{referee.COACH_TEXT.manual}</button>}
+                </div>
+              ) : null}
               {placement && (stage === 'setup' || stage === 'starting') && !helpShown && (
                 <button type="button" className="cam-place" onClick={() => setGuideOpen(true)}>How to place the phone</button>
               )}
@@ -708,7 +788,7 @@ export function CameraReferee({ ex, rule, minor, variant }: { ex: CatalogExercis
               {stage === 'live' && live?.manualArm && (
                 // Pull-ups / dips not armed for ~5 s (e.g. a backlit silhouette): the user can say they are in position.
                 // Only the posture and steady-time checks are waived; walking and someone else stepping in still count for nothing.
-                <button type="button" className="cam-place" onClick={() => { sessionRef.current?.armNow(); sessionLog.current.events.push({ t: performance.now(), kind: 'manual_arm' }); }}>{referee.MANUAL_ARM_LABEL}</button>
+                <button type="button" className={coachLine.bigManual ? 'cam-place big' : 'cam-place'} onClick={() => { sessionRef.current?.armNow(); sessionLog.current.events.push({ t: performance.now(), kind: 'manual_arm' }); }}>{referee.MANUAL_ARM_LABEL}</button>
               )}
               {confirmEnd ? (
                 <div className="cam-controls" role="group" aria-label="End this set?">
