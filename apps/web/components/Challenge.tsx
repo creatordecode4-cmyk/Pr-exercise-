@@ -1,14 +1,15 @@
 'use client';
-// Send a turn-based challenge through send_challenge (the server checks you're friends, the time and a daily limit).
+// Send a turn-based ranked challenge through send_challenge (the server checks you're friends, the exercise is one of
+// MATCH_CAMERA_EXERCISES, the time and a daily limit).
 // The battle itself is played in the phone app: the camera referee counts the reps there. The UI says so before
 // and after sending. Live (together-now) battles stay phone-only.
-import { BATTLE_SECONDS, EXPIRY_HOURS, referee } from '@pr/core';
+import { BATTLE_SECONDS, EXPIRY_HOURS, isBetaMatchExercise, MATCH_CAMERA_COPY, MATCH_UPLOAD_COPY, matchExercises } from '@pr/core';
 import { name, sendChallenge, type Card } from '@pr/data';
 import { forwardRef, useState } from 'react';
 import { db, friendly } from '../lib/db';
 import { Sheet } from './Sheet';
 
-const EXERCISES = Object.values(referee.EXERCISES);
+const EXERCISES = matchExercises();
 
 export const ChallengeSheet = forwardRef<HTMLDialogElement, { friends: Card[]; onSent: (text: string) => void }>(function ChallengeSheet({ friends, onSent }, ref) {
   const [friend, setFriend] = useState<string | null>(null);
@@ -35,7 +36,7 @@ export const ChallengeSheet = forwardRef<HTMLDialogElement, { friends: Card[]; o
   return (
     <Sheet ref={ref} id="challenge-title" title="Challenge a friend">
       <p className="banner" role="note" style={{ margin: 0 }}>
-        You send the challenge here. You both play it in the PR Exercise phone app, where the camera referee counts your reps.
+        You send the challenge here. You both play it in the PR Exercise phone app. {MATCH_CAMERA_COPY} {MATCH_UPLOAD_COPY}
       </p>
       {!friends.length ? (
         <p style={{ margin: 0 }}>Battles are with friends. Add one by username first (Add a friend, on this page).</p>
@@ -50,8 +51,13 @@ export const ChallengeSheet = forwardRef<HTMLDialogElement, { friends: Card[]; o
           <fieldset className="stack" style={{ gap: 8 }}>
             <legend className="label">Exercise</legend>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              {EXERCISES.map((e) => <button key={e.id} type="button" aria-pressed={e.id === exercise} onClick={() => setExercise(e.id)}>{e.name}</button>)}
+              {EXERCISES.map((e) => (
+                <button key={e.id} type="button" aria-pressed={e.id === exercise} onClick={() => setExercise(e.id)}>
+                  {e.name}{isBetaMatchExercise(e.id) && <span className="tag beta" style={{ marginLeft: 6 }}>Beta</span>}
+                </button>
+              ))}
             </div>
+            {isBetaMatchExercise(exercise) && <p className="muted small" style={{ margin: 0 }}>Pull-up matches are in Beta: the camera count is less sure.</p>}
           </fieldset>
           <fieldset className="stack" style={{ gap: 8 }}>
             <legend className="label">Time</legend>

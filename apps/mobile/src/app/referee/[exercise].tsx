@@ -4,7 +4,8 @@ import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { formatSeconds, referee } from '@pr/core';
+import { formatSeconds, isBetaMatchExercise, matchFlags, referee } from '@pr/core';
+import { ApproximateButton, MatchSpot } from '../../components/MatchCheck';
 // Camera + pose model load only when a set starts, not at app start (keeps launch light).
 const PoseSource = lazy(() => import('../../pose/PoseSource').then((m) => ({ default: m.PoseSource })));
 import type { PoseSourceHandle, SourceInfo } from '../../pose/types';
@@ -76,6 +77,9 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
   stageRef.current = stage;
   const clock = useRef({ runMs: 0, since: 0 });
   const finishRef = useRef<() => void>(() => undefined);
+  // Match: the player skipped the camera check ("approximate count"). Sent as a flag: the server marks the battle
+  // for review (no XP until a reviewer clears it).
+  const approx = useRef(false);
 
   // Live set timer (excludes pauses) and fps readout. A battle set ends itself when time is up.
   useEffect(() => {
@@ -117,9 +121,10 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
 
   const ready = checks !== null && referee.setupPassed(checks);
 
-  const start = async () => {
+  const start = async (approximate = false) => {
     markSetStarted();
-    if (!ready || !info) return;
+    if (!info || !(ready || (battle && approximate))) return;
+    approx.current = !ready && approximate;
     setError(null);
     setStage('starting');
     try {
@@ -138,9 +143,10 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
   };
 
   // Live: Ready opens your session on the server; the set begins at the server's start time (same moment on both phones).
-  const getReady = async () => {
+  const getReady = async (approximate = false) => {
     markSetStarted();
-    if (!ready || !info) return;
+    if (!info || !(ready || approximate)) return;
+    approx.current = !ready && approximate;
     setError(null);
     setStage('starting');
     try {
@@ -191,7 +197,8 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
     const base = { exerciseId: ex.id, exerciseName: ex.name, kind: ex.kind, secondsPerRep: ex.kind === 'hold' ? ex.secondsPerRep : 0,
       result, sessionId: sessionId.current, recordingSaved };
     setLastSet({ ...base, upload: null });
-    const upload = await finishSet({ sessionId: sessionId.current, exerciseId: ex.id, reps: result.reps, flags: result.flags,
+    const upload = await finishSet({ sessionId: sessionId.current, exerciseId: ex.id, reps: result.reps,
+      flags: battle ? matchFlags(result.flags, approx.current) : result.flags,
       battleId: battle?.id, live: battle?.live });
     setLastSet({ ...base, upload });
     router.replace(battle ? `/battle-result/${battle.id}` : '/set-summary');
@@ -223,6 +230,7 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
           <View style={{ flex: 1 }}>
             <Text style={[type.h3, { textShadowColor: '#000', textShadowRadius: 4 }]}>{ex.name}</Text>
             {ex.tuning === 'untuned' && <Text style={[type.small, { color: color.accent }]}>Beta: thresholds not tuned yet</Text>}
+            {battle && isBetaMatchExercise(ex.id) && <Text style={[type.small, { color: color.accent }]}>Beta match: the camera count is less sure</Text>}
           </View>
           {__DEV__ && <Text style={[type.small, { color: color.text }]} accessibilityLabel={`Frames per second ${fps ?? 'unknown'}`}>{fps === null ? '— fps' : `${Math.round(fps)} fps`}</Text>}
           <IconButton name="camera-reverse-outline" label="Switch camera" onPress={() => cam.current?.flip()} disabled={isLive} />
@@ -230,9 +238,11 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
 
         {battle?.live && stage === 'ready' && lv.phase.phase === 'countdown' && <LiveCountdown n={lv.phase.n} />}
         {battle?.live && (stage === 'setup' || stage === 'starting' || stage === 'ready')
-          ? <LiveLobby lv={lv} me={auth?.user.id ?? ''} checks={checks} setupOk={ready} stage={stage} error={error} onReady={getReady} camera={ex.camera} />
+          ? <LiveLobby lv={lv} me={auth?.user.id ?? ''} checks={checks} setupOk={ready} stage={stage} error={error} onReady={() => getReady(false)}
+              onApproximate={() => getReady(true)} spot={<MatchSpot id={ex.id} />} camera={ex.camera} />
           : stage === 'setup' || stage === 'starting'
-          ? <SetupPanel ex={ex} battleSeconds={battle ? battle.ms / 1000 : null} checks={checks} ready={ready} starting={stage === 'starting'} error={error} onStart={start}
+          ? <SetupPanel ex={ex} battleSeconds={battle ? battle.ms / 1000 : null} checks={checks} ready={ready} starting={stage === 'starting'} error={error} onStart={() => start(false)}
+              onApproximate={battle ? () => start(true) : null}
               dev={__DEV__ ? { record, setRecord, nativeOverlay, setNativeOverlay } : null} />
           : <LiveHud ex={ex} live={live} elapsed={elapsed} limitMs={battle?.ms ?? null} stage={stage} recording={record}
               onPause={pause} onResume={resume} onFinish={finish}
@@ -242,7 +252,7 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
   );
 }
 
-function SetupPanel({ ex, battleSeconds, checks, ready, starting, error, onStart, dev }: {
+function SetupPanel({ ex, battleSeconds, checks, ready, starting, error, onStart, onApproximate, dev }: {
   ex: referee.Exercise;
   battleSeconds: number | null;
   checks: referee.SetupCheck[] | null;
@@ -250,12 +260,14 @@ function SetupPanel({ ex, battleSeconds, checks, ready, starting, error, onStart
   starting: boolean;
   error: string | null;
   onStart: () => void;
+  /** Battle only: start without a passed camera check (approximate, flagged). */
+  onApproximate: (() => void) | null;
   dev: { record: boolean; setRecord: (v: boolean) => void; nativeOverlay: boolean; setNativeOverlay: (v: boolean) => void } | null;
 }) {
   return (
     <View style={[panel, { bottom: space.md }]}>
       <Text style={type.label}>{battleSeconds ? `Battle · ${battleSeconds} s · starts the clock` : 'Before you start'}</Text>
-      <Text style={type.small}>{ex.camera}</Text>
+      {battleSeconds ? <MatchSpot id={ex.id} /> : <Text style={type.small}>{ex.camera}</Text>}
       <SafetyNote />
       <View style={{ gap: space.xs }} accessibilityRole="list">
         {(checks ?? []).map((c) => (
@@ -283,6 +295,7 @@ function SetupPanel({ ex, battleSeconds, checks, ready, starting, error, onStart
           {starting ? 'Starting…' : ready ? 'Start' : 'Fix the checks above to start'}
         </Text>
       </Pressable>
+      {onApproximate && checks && !ready && <ApproximateButton onPress={onApproximate} disabled={starting} />}
       {dev && (
         <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' }}>
           <DevToggle label="Record fixture" on={dev.record} set={dev.setRecord} />

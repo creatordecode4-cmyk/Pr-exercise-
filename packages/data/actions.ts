@@ -1,7 +1,7 @@
 // Writes shared by the phone and web apps. Each one is a server function that checks the caller (RLS-safe,
 // security definer): log_meal, request_friend, send_challenge. A call only counts as done when the server
 // returns its result; its error text is passed on as is (it is written for people).
-import { toLogRows, type MealItem, type MealLabel } from '@pr/core';
+import { isMatchExercise, NOT_A_MATCH_EXERCISE, toLogRows, type MealItem, type MealLabel } from '@pr/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Card } from './social';
 
@@ -22,6 +22,9 @@ export const logMeal = (db: SupabaseClient, label: MealLabel, items: MealItem[],
 export const requestFriend = async (db: SupabaseClient, username: string): Promise<Card> =>
   ({ ...(await call<Omit<Card, 'online'>>(db, 'request_friend', { p_username: username })), online: null });
 
-/** Turn-based challenge to a friend (30, 60 or 90 s). Returns the battle id. Both sets are played in the phone app. */
-export const sendChallenge = (db: SupabaseClient, opponent: string, exerciseId: string, seconds: number) =>
-  call<string>(db, 'send_challenge', { p_opponent: opponent, p_exercise: exerciseId, p_duration: seconds });
+/** Turn-based ranked challenge to a friend (30, 60 or 90 s). Returns the battle id. Both sets are played in the phone app.
+ *  Only MATCH_CAMERA_EXERCISES: checked here for a clear message, and again by the server (send_challenge). */
+export const sendChallenge = async (db: SupabaseClient, opponent: string, exerciseId: string, seconds: number) => {
+  if (!isMatchExercise(exerciseId)) throw new Error(NOT_A_MATCH_EXERCISE);
+  return call<string>(db, 'send_challenge', { p_opponent: opponent, p_exercise: exerciseId, p_duration: seconds });
+};

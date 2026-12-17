@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Share, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BRAND, battleState, opponentOf, referee, stateText, timeLeft, type BattleRow } from '@pr/core';
+import { BRAND, battleState, opponentOf, referee, stateText, timeLeft, type BattleRow, isMatchExercise } from '@pr/core';
 import { Screen } from '../../components/Screen';
 import { Heading } from '../../components/Heading';
 import { GlassCard } from '../../components/GlassCard';
@@ -175,7 +175,7 @@ export default function BattleResult() {
       )}
 
       <View style={{ flex: 1 }} />
-      {finished && <Button label={busy ? 'Sending…' : `Rematch ${friend}`} onPress={busy ? undefined : rematch}
+      {finished && isMatchExercise(b.exercise_id) && <Button label={busy ? 'Sending…' : `Rematch ${friend}`} onPress={busy ? undefined : rematch}
         icon={<Ionicons name="refresh" size={18} color={color.onAccent} />} />}
       {finished && <Button label="Share" variant="secondary" onPress={share} icon={<Ionicons name="share-outline" size={18} color={color.text} />} />}
       <Button label="Back to battles" variant="secondary" onPress={() => router.replace('/battle')} />

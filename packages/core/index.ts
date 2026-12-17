@@ -11,6 +11,7 @@ export * from './plan/levels';
 export * from './journey';
 export * from './nutrition';
 export * from './battle';
+export * from './match';
 export * from './food';
 export * from './theme';
 export * from './errors';

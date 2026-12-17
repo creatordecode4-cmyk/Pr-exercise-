@@ -5,6 +5,8 @@ import { router } from 'expo-router';
 import { previewLeader, previewScore, toWire, type referee, type Link } from '@pr/core';
 import type { useLiveBattle } from '../lib/live';
 import { Button } from './Button';
+import { ApproximateButton } from './MatchCheck';
+import type { ReactNode } from 'react';
 import { color, font, glass, radius, space, type } from '../theme';
 
 type Lv = ReturnType<typeof useLiveBattle>;
@@ -16,8 +18,13 @@ function linkText(l: Link, friend: string) {
   return { text: `${friend} left`, tone: color.red };
 }
 
-export function LiveLobby({ lv, me, checks, setupOk, stage, error, onReady, camera }: {
-  lv: Lv; me: string; checks: referee.SetupCheck[] | null; setupOk: boolean; stage: string; error: string | null; onReady: () => void; camera: string;
+export function LiveLobby({ lv, me, checks, setupOk, stage, error, onReady, onApproximate, spot, camera }: {
+  lv: Lv; me: string; checks: referee.SetupCheck[] | null; setupOk: boolean; stage: string; error: string | null; onReady: () => void;
+  /** Ready without a passed camera check: approximate count, flagged for review (no XP until cleared). */
+  onApproximate: () => void;
+  /** The match camera check card (phone spot). */
+  spot: ReactNode;
+  camera: string;
 }) {
   const b = lv.battle as (Lv['battle'] & { ready_challenger?: boolean; ready_opponent?: boolean }) | null;
   const link = linkText(lv.link, lv.friend);
@@ -55,7 +62,7 @@ export function LiveLobby({ lv, me, checks, setupOk, stage, error, onReady, came
                 You: {mineReady ? 'ready' : 'not ready'} · {lv.friend}: {theirReady || b.status === 'live' ? 'ready' : 'not ready'}
               </Text>
             )}
-            <Text style={type.small}>{camera}</Text>
+            {spot ?? <Text style={type.small}>{camera}</Text>}
             {(checks ?? []).filter((c) => !c.ok).map((c) => (
               <Text key={c.id} style={[type.small, { color: color.red }]}>✕ {c.label}: {c.fix}</Text>
             ))}
@@ -65,6 +72,9 @@ export function LiveLobby({ lv, me, checks, setupOk, stage, error, onReady, came
               ? <Text style={[type.body, { fontFamily: font.bodyBold }]}>You're ready. {b.status === 'live' ? 'Starting…' : `Waiting for ${lv.friend}…`}</Text>
               : <Button label={stage === 'starting' ? 'Getting ready…' : setupOk ? 'Ready' : 'Fix the checks above'}
                   onPress={setupOk && b.status === 'accepted' && stage === 'setup' && lv.offset !== undefined ? onReady : undefined} />}
+            {stage === 'setup' && !setupOk && checks !== null && b.status === 'accepted' && lv.offset !== undefined && (
+              <ApproximateButton onPress={onApproximate} />
+            )}
             {b.status === 'pending' && b.challenger_id === me && <Button label="Switch to a normal battle" variant="secondary" onPress={convert} />}
             <Text style={type.small}>Only rep results go to your friend's phone and the server. No video.</Text>
           </>

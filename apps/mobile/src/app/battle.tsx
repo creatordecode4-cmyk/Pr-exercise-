@@ -1,9 +1,10 @@
-// 1v1 Battle: inbox, pick a friend + exercise + time, send. Async only (live battles: later phase).
+// 1v1 Battle: inbox, pick a friend + exercise + time, send. Every battle is a ranked camera match: only
+// MATCH_CAMERA_EXERCISES can be picked (the server refuses the rest).
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BATTLE_RULES, BATTLE_SECONDS, battleState, opponentOf, rankFromXp, referee, stateText, timeLeft, type BattleRow } from '@pr/core';
+import { BATTLE_RULES, BATTLE_SECONDS, battleState, isBetaMatchExercise, MATCH_CAMERA_COPY, MATCH_UPLOAD_COPY, matchExercises, opponentOf, rankFromXp, stateText, timeLeft, type BattleRow } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
@@ -17,7 +18,7 @@ import { color, font, radius, space, touch, type } from '../theme';
 import { ErrorNote } from '../components/ErrorNote';
 import { TextLink } from '../components/TextLink';
 
-const EXERCISES = Object.values(referee.EXERCISES);
+const EXERCISES = matchExercises();
 
 export default function Battle() {
   const { session } = useAuth();
@@ -81,7 +82,7 @@ export default function Battle() {
 
       <Text style={type.label}>Exercise</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-        {EXERCISES.map((e) => <Chip key={e.id} label={e.name} selected={e.id === exercise} onPress={() => setExercise(e.id)} />)}
+        {EXERCISES.map((e) => <Chip key={e.id} label={isBetaMatchExercise(e.id) ? `${e.name} · Beta` : e.name} selected={e.id === exercise} onPress={() => setExercise(e.id)} />)}
       </View>
       <Text style={type.label}>Time</Text>
       <View style={{ flexDirection: 'row', gap: space.sm }}>
@@ -101,6 +102,8 @@ export default function Battle() {
       </View>
 
       <GlassCard style={{ gap: space.xs }}>
+        <Text style={type.small}>{MATCH_CAMERA_COPY} {MATCH_UPLOAD_COPY}</Text>
+        {isBetaMatchExercise(exercise) && <Text style={type.small}>Pull-up matches are in Beta: the camera count is less sure, so set the phone up carefully.</Text>}
         <Text style={type.label}>Rules</Text>
         {BATTLE_RULES.map((r) => (
           <View key={r} style={{ flexDirection: 'row', gap: space.sm }}>

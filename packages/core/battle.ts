@@ -5,8 +5,10 @@ export const BATTLE_SECONDS = [30, 60, 90] as const;
 export const EXPIRY_HOURS = 48;
 
 export const BATTLE_RULES = [
-  'Same exercise, same time limit, same side-view camera check.',
+  'Every battle is a ranked match: push-ups, squats, pull-ups or planks, counted by your camera.',
+  'Same exercise, same time limit, same camera check.',
   'Only valid reps count. Form score breaks a tie.',
+  'Plank: every 2 s of good hold is 1 rep, so the longest good hold wins.',
   `Your friend has ${EXPIRY_HOURS} hours to answer.`,
   'Win +120 XP, lose +30 XP (a little more or less by rank gap).',
   'Sets that look scripted are reviewed before any XP is given.',
