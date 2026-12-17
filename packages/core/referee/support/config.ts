@@ -836,6 +836,36 @@ export const SUPPORT = {
     LOW_PITCH_DEG: 15,
   },
   /**
+   * Camera coach (support/coach.ts): which body parts the camera sees and the one message to fix it. UNTESTED starting
+   * values from the close-camera research notes. Never changes what is counted.
+   */
+  COACH: {
+    /** A joint becomes ok at this visibility and stays ok down to DROP. */
+    ADMIT: 0.6,
+    DROP: 0.4,
+    /** Something is in view at all when a joint reaches this visibility. */
+    PRESENT: 0.3,
+    /** A joint closer than this share of the picture to a border is "cut" at that border. */
+    EDGE: 0.03,
+    /** More ok/not-ok changes than this within 1 s = flickering = not ok. */
+    MAX_FLIPS_PER_S: 3,
+    /** Seen after this long ok; lost after this long not ok. ms. */
+    SEEN_MS: 1000,
+    LOST_MS: 500,
+    /** A message is shown at least this long, and the same one again at most once per REPEAT_MS. ms. */
+    HOLD_MS: 2000,
+    REPEAT_MS: 8000,
+    /** Not ok this long: offer the approximate count / counting by hand; the manual start button grows. ms. */
+    APPROX_AFTER_MS: 10000,
+    MANUAL_BIG_AFTER_MS: 5000,
+    /** Front / side / back label: a new label must hold this long. ms. */
+    VIEW_HOLD_MS: 1000,
+    /** Torso (shoulders to hips) shorter than this share of the picture height = too far. */
+    FAR_TORSO: 0.1,
+    /** Phone tilted more than this (degrees, motion sensor) = "tilt the phone" (a guess; pull-ups from the floor need ~30). */
+    MAX_PITCH_DEG: 45,
+  },
+  /**
    * Lunges with the phone CLOSE (0.5-1.5 m, feet and often knees out of the picture): counted by how far the shoulders
    * and hips come down, per torso length L (support/torso-drop.ts). ALL VALUES ARE UNTESTED STARTING VALUES from the
    * close-camera research notes, checked on synthetic stick bodies only (tests/lunge-close.test.ts).

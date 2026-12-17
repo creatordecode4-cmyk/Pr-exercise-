@@ -11,6 +11,8 @@ export * from './bar.ts';
 export * from './guide.ts';
 export { SUPPORT, type Level as SupportLevel } from './support/config.ts';
 export { createBodyTracker, pickPose, plausibility, bodyPlace, LOST_MESSAGE, OBJECTS_TIP, type LockState, type TrackOut } from './support/person.ts';
+export { createCoach, countTier, edgeOf, COACH_TEXT, GROUPS, REQUIRED, SPOT_CARD, TIER_TEXT, type CoachOut, type CoachMessage, type CountTier, type ViewMode, type Group as BodyGroup, type Edge as PictureEdge } from './support/coach.ts';
+export { LUNGE_APPROX_TIP, LUNGE_TYPE_UNVERIFIED, LUNGE_DROP_PARTIAL } from './support/torso-drop.ts';
 export { trustedView, hiddenParts, sideOn, sidePoints, torsoDrop, torsoTilt, floorY, inferredHipOffset, withInferredLine, createLegModel } from './support/body.ts';
 export { CHEAT_MESSAGES, KNEES_HIDDEN_MESSAGES, KNEE_PUSHUP_STRICT, NOT_STANDING, grade, createLatch, createSupportJudge, bounce, anchored, type SupportLive } from './support/judge.ts';
 export { genuine, genuineFrame, lowerBodySeen, drawableFrame, plausibleHips } from './support/visible.ts';
