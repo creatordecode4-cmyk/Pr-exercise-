@@ -143,6 +143,11 @@ export type SupportSpec = {
    */
   cycle?: () => CycleModel;
   /**
+   * Lunges: when no foot was seen during the first standing dwell (phone close, feet out of the picture), count by
+   * the shoulders' and hips' drop per torso length instead (support/torso-drop.ts, count tier "approximate").
+   */
+  torsoDrop?: boolean;
+  /**
    * Upper-body joints count as genuinely seen down to this distance from the picture edge (picture heights), instead of
    * SUPPORT.EDGE. Pull-ups and dips filmed from the floor: the elbows really are near the top edge. Legs keep EDGE.
    */

@@ -17,7 +17,7 @@
 // shoulder height. Thresholds: config.ts SUPPORT.SQUAT_COUNT. Synthetic data only; check with real recordings.
 import { angle, bestChain, dist } from '../geometry.ts';
 import type { AngleSource, BodyView, Measure, PoseView, TrackedMeasure, Vec } from '../types.ts';
-import { sideOn, torsoTilt } from './body.ts';
+import { sideOn, torsoTilt, torsoTiltLevel } from './body.ts';
 import { SUPPORT } from './config.ts';
 
 const DEG = 180 / Math.PI;
@@ -276,7 +276,8 @@ export function createStandingCheck(o: { travels?: boolean } = {}) {
   const C = Q();
   let hist: { t: number; x: number; T: number; width: number | null }[] = [];
   return {
-    push(p: PoseView, t: number, inRep: boolean): boolean | null {
+    /** `pitchDeg`: the phone's tilt from its motion sensor (degrees up), taken out of the 3D tilt; null = none. */
+    push(p: PoseView, t: number, inRep: boolean, pitchDeg: number | null = null): boolean | null {
       const hip = mid(p.get('left_hip'), p.get('right_hip'));
       const sh = mid(p.get('left_shoulder'), p.get('right_shoulder'));
       if (!hip || !sh) { hist = []; return false; }
@@ -295,7 +296,7 @@ export function createStandingCheck(o: { travels?: boolean } = {}) {
         if (slide > C.WALK.SPEED || grow > C.WALK.GROW) return false;
       }
       if (inRep) return null;
-      const tilt = torsoTilt(p);
+      const tilt = torsoTiltLevel(p, pitchDeg);
       return tilt === null ? null : tilt < SUPPORT.STANDING.UPRIGHT_DEG;
     },
     reset() { hist = []; },

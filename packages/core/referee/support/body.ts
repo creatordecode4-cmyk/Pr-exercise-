@@ -65,6 +65,21 @@ export const torsoTilt: Measure = (p) => {
   return Math.atan2(run, Math.abs(drop)) * DEG;
 };
 
+/**
+ * torsoTilt with the camera's pitch (degrees up from level, e.g. the phone's motion sensor) taken out of the 3D points:
+ * a phone tilted up sees an upright body leaning back by the pitch in its own axes (y down, z away). null pitch = torsoTilt.
+ */
+export function torsoTiltLevel(p: PoseView, pitchDeg: number | null): number | null {
+  if (pitchDeg === null) return torsoTilt(p);
+  const sp = sidePoints(p, ['shoulder', 'hip'], true);
+  if (!sp) return null;
+  if (!sp.world) return torsoTilt(p);
+  const th = (pitchDeg * Math.PI) / 180, c = Math.cos(th), s = Math.sin(th);
+  const lv = (v: Vec): Vec => [v[0], v[1] * c - (v[2] ?? 0) * s, v[1] * s + (v[2] ?? 0) * c];
+  const [run, drop] = flat(lv(sp.pts[0]), lv(sp.pts[1]), true);
+  return Math.atan2(run, Math.abs(drop)) * DEG;
+}
+
 /** Floor height (y) under the hands: the lowest seen wrist or elbow (forearm plank), in the given space. */
 export function floorY(p: PoseView, world: boolean): number | null {
   const ys: number[] = [];

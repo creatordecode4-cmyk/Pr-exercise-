@@ -71,6 +71,7 @@ export const reverseLunge: RepExercise = {
     travels: true,
     anyView: true,
     minAttemptMs: SUPPORT.LUNGE.MIN_ATTEMPT_MS,
+    torsoDrop: true,
     frontTip: LUNGE_FRONT_TIP,
     // No 'hands_on_knees': arms hanging by the sides pass the front knee at the bottom of every lunge (a false tip).
     cheats: ['hand_anchor', 'lean'],

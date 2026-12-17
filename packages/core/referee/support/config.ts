@@ -835,6 +835,69 @@ export const SUPPORT = {
     /** Camera pitch (degrees up from level, motion sensor else the hanging upper arm in 3D) at or over this = "low camera". */
     LOW_PITCH_DEG: 15,
   },
+  /**
+   * Lunges with the phone CLOSE (0.5-1.5 m, feet and often knees out of the picture): counted by how far the shoulders
+   * and hips come down, per torso length L (support/torso-drop.ts). ALL VALUES ARE UNTESTED STARTING VALUES from the
+   * close-camera research notes, checked on synthetic stick bodies only (tests/lunge-close.test.ts).
+   */
+  TORSO_DROP: {
+    /** Standing still this long (hips moving under STILL_L_PER_S) sets L and the standing height. ms. */
+    DWELL_MS: 1000,
+    STILL_L_PER_S: 0.35,
+    /** Counting filter (1 Euro): min cutoff Hz and speed coefficient. Never used for drawing. */
+    COUNT_MIN_CUT: 0.8,
+    COUNT_BETA: 0.4,
+    /** Gap longer than this resets the filter. ms. */
+    GAP_MS: 300,
+    /** An attempt starts when the drop passes ENTER (L). */
+    ENTER: 0.1,
+    /** The peak is confirmed after a fall of max(CONFIRM_ABS, CONFIRM_REL x peak). */
+    CONFIRM_ABS: 0.06,
+    CONFIRM_REL: 0.25,
+    /** Counts only with a peak of at least MIN_PEAK (L); under it the dip is logged silently (never a rep) ... */
+    MIN_PEAK: 0.2,
+    /**
+     * ... and MIN_PEAK_NO_KNEES with the knees not seen (lunge vs squat / a plain step back cannot be checked; a step
+     * back toward a low phone leaves about 0.3 L of perspective in the signal on synthetic data).
+     */
+    MIN_PEAK_NO_KNEES: 0.45,
+    /** ... and at least REL_PEAK of the median of the first REL_REPS counted peaks. */
+    REL_PEAK: 0.45,
+    REL_REPS: 3,
+    /** Committed once back this share of the peak (RETURN_FLIP when the other leg led this rep). */
+    RETURN: 0.5,
+    RETURN_FLIP: 0.35,
+    /** No new attempt for this long after a commit (on top of MIN_REP_MS between reps). ms. */
+    REFRACTORY_MS: 300,
+    /** The standing height is frozen while the drop is over this (L). */
+    FREEZE: 0.1,
+    /** A dip starting within ECHO_MS of a commit with a peak under ECHO_REL x the previous peak is ignored. */
+    ECHO_MS: 600,
+    ECHO_REL: 0.4,
+    /** Under this peak (L) the lunge counts with the "go lower" tip. */
+    FULL_PEAK: 0.45,
+    /** Knee height difference left vs right, (knee - hip) / L at depth: at least LUNGE = a lunge, under SQUAT = squat-like. */
+    ASYM_LUNGE: 0.2,
+    ASYM_SQUAT: 0.12,
+    /** Squat-like in lunge mode: true = logged, not counted; false = counted with a note. */
+    SQUAT_STRICT: true,
+    /** Torso length growing more than this share during an attempt = moved toward the phone: not counted. */
+    MAX_L_GROWTH: 0.15,
+    /** Shoulder width / L: at least FRONT = front view, at least OBLIQUE = oblique, else side. */
+    VIEW_FRONT: 0.6,
+    VIEW_OBLIQUE: 0.3,
+    /**
+     * Take the perspective of stepping toward / away from the phone out of the drop (true), with the horizon from the
+     * camera pitch (motion sensor, else the standing torso in 3D, else level) and FOCAL = focal length in picture
+     * heights (0.5 / tan(half the vertical field of view); about 0.78 for a 65° phone camera; a guess per device).
+     */
+    PERSPECTIVE: true,
+    FOCAL: 0.78,
+    /** After a commit a new attempt needs the drop back under max(ENTER, REARM x the last peak). */
+    REARM: 0.35,
+    /** Torso mode is chosen when an ankle was seen in under this share of the standing dwell's frames. */
+    FEET_SEEN_SHARE: 0.6,
+  },
   /** Squats (and later lunges). */
   SQUAT: {
     /**

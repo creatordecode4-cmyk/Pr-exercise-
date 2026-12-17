@@ -33,7 +33,7 @@ function knee(h: P3, a: P3): P3 {
  * Body at depth u (0 standing, 1 bottom) of a lunge with the front foot at zf and the rear foot at zr (metres along the
  * facing direction), `lead` = the leg in front. Hip over the middle of the feet, slightly toward the front foot.
  */
-function lungeBody(u: number, zf: number, zr: number, lead: 'left' | 'right', depth: number): Body {
+export function lungeBody(u: number, zf: number, zr: number, lead: 'left' | 'right', depth: number): Body {
   const zc = zf * 0.55 + zr * 0.45;
   // Hip height: from standing down to `depth`, but never more than the legs reach.
   const reach = (z: number, ay: number) => Math.sqrt(Math.max(0, (THIGH + SHIN - 0.002) ** 2 - (z - zc) ** 2)) + ay;
@@ -87,6 +87,8 @@ export type LungePlan = {
   /** Seconds with no detection, after this many reps (person lost and back). */
   lostAfter?: number;
   lostSecs?: number;
+  /** Seconds held still at the bottom of each rep. */
+  bottomHold?: number;
   /** Walking: shift the start of the walk along the facing direction (m). */
   walkFrom?: number;
 };
@@ -131,7 +133,10 @@ export function lungeSet(plan: LungePlan, shot: Shot): Frame[] {
       const f = kind === 'reverse' ? base : base + S * v, rr = kind === 'reverse' ? base - S * v : base;
       emit(lungeBody(0.05 * v, f, rr, lead, depth));
     }
-    for (let k = 1; k <= m; k++) emit(lungeBody(0.05 + 0.95 * (1 - Math.cos((2 * Math.PI * k) / m)) / 2, zf, zr, lead, depth));
+    for (let k = 1; k <= m; k++) {
+      emit(lungeBody(0.05 + 0.95 * (1 - Math.cos((2 * Math.PI * k) / m)) / 2, zf, zr, lead, depth));
+      if (plan.bottomHold && k === Math.round(m / 2)) for (let h = 0; h < frames(plan.bottomHold); h++) emit(lungeBody(1, zf, zr, lead, depth));
+    }
     for (let k = 1; k <= step && kind !== 'split'; k++) {
       const v = k / step;
       // Walking: the rear foot comes forward to the front foot. Others: the stepping foot comes back.
