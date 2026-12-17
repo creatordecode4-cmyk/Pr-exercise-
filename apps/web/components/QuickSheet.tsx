@@ -1,6 +1,6 @@
 'use client';
 // The "+" sheet. A native <dialog>: focus stays inside, Esc closes, the page behind is inert.
-// "Start workout" opens the exercise library (camera referee in the browser). "Log food" and "Challenge a friend"
+// "Start workout" opens today's practice from the level plan (no camera). "Log food" and "Challenge a friend"
 // open their forms on the Nutrition and Arena pages (#log / #challenge, or an event when you're already there).
 import Link from 'next/link';
 import { forwardRef } from 'react';
@@ -8,7 +8,7 @@ import { ChallengeIcon, FoodIcon, WorkoutIcon } from './Icons';
 
 
 const ACTIONS = [
-  { href: '/workout/', open: 'workout', icon: WorkoutIcon, title: 'Start workout', note: 'Pick an exercise. Your camera counts and checks your reps.' },
+  { href: '/workout/', open: 'workout', icon: WorkoutIcon, title: 'Start workout', note: 'Today’s practice for your level. You tick off your own sets.' },
   { href: '/nutrition/#log', open: 'log', icon: FoodIcon, title: 'Log food', note: 'Search common foods and log a meal.' },
   { href: '/arena/#challenge', open: 'challenge', icon: ChallengeIcon, title: 'Challenge a friend', note: 'Send it here. You both play it in the phone app.' },
 ];
