@@ -9,7 +9,7 @@ export * from './recording.ts';
 export { keyJoints, inFrame, EDGE_MARGIN, fromFlat, FACE_JOINTS, coverProject, videoToDisplay, REFEREE_JOINTS } from './frame.ts';
 export * from './bar.ts';
 export * from './guide.ts';
-export { SUPPORT, type Level as SupportLevel } from './support/config.ts';
+export { SUPPORT, MATCH_CAMERA_EXERCISES, type MatchCameraExercise, type Level as SupportLevel } from './support/config.ts';
 export { createBodyTracker, countPeople, pickPose, plausibility, bodyPlace, LOST_MESSAGE, OBJECTS_TIP, type LockState, type TrackOut } from './support/person.ts';
 export { createCoach, countTier, edgeOf, COACH_TEXT, GROUPS, REQUIRED, SPOT_CARD, TIER_TEXT, type CoachOut, type CoachMessage, type CountTier, type ViewMode, type Group as BodyGroup, type Edge as PictureEdge } from './support/coach.ts';
 export { createOverlay, type OverlayOut } from './support/overlay.ts';

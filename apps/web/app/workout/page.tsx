@@ -1,12 +1,14 @@
 'use client';
-// Start workout: the home-workout library, grouped by category. Each exercise says what it needs and whether the
-// camera can judge it (fully or best effort; manual-only ones are hidden, see HIDE_MANUAL_ONLY). Sets that didn't reach the server are offered here.
+// Start workout: today's practice from the level plan (no camera; see PlanWorkout). Camera sets that didn't reach the
+// server are still offered here. The camera library (camera test pages) only shows with ?debug=1: solo workouts never
+// open the camera; it is kept working for ranked matches (MATCH_CAMERA_EXERCISES, wired in a later PR).
 import { byCategory, SAFETY_NOTE } from '@pr/core';
 import { saveCameraSet } from '@pr/data';
 import Link from 'next/link';
 import { useState } from 'react';
 import { Shell } from '../../components/Shell';
 import { CameraTag } from '../../components/workout/CameraTag';
+import { PlanWorkout } from '../../components/workout/PlanWorkout';
 import { db, friendly } from '../../lib/db';
 import { listPending, removePending, type PendingSet } from '../../lib/referee/feedback';
 
@@ -39,22 +41,22 @@ function Pending() {
   );
 }
 
+/** Debug only (?debug=1): the camera test pages. */
 function Library() {
   return (
-    <div className="stack" style={{ gap: 'var(--s-lg)', maxWidth: 720 }}>
+    <div className="stack" id="camera" style={{ gap: 'var(--s-lg)', maxWidth: 720 }}>
       <div className="stack" style={{ gap: 4 }}>
-        <span className="label">Home workout</span>
-        <h1 style={{ margin: 0 }}>Start <em className="serif">workout</em></h1>
-        <p className="muted small" style={{ margin: 0 }}>Pick an exercise. “Camera” ones are counted and checked by your camera, on this device. {SAFETY_NOTE}</p>
+        <span className="label">Debug</span>
+        <h2 style={{ margin: 0 }}>Camera test pages</h2>
+        <p className="muted small" style={{ margin: 0 }}>Not part of solo workouts. “Camera” ones are counted and checked by your camera, on this device. {SAFETY_NOTE}</p>
       </div>
-      <Pending />
       {byCategory().map((c) => (
         <section key={c.id} className="stack" aria-labelledby={`cat-${c.id}`} style={{ gap: 'var(--s-sm)' }}>
           <h2 id={`cat-${c.id}`} className="group-title" style={{ margin: 0 }}>{c.name}</h2>
           <ul className="list" role="list">
             {c.items.map((e) => (
               <li key={e.id}>
-                <Link href={`/workout/${e.id}/`} className="list-row">
+                <Link href={`/workout/${e.id}/?debug=1`} className="list-row">
                   <span className="stack" style={{ gap: 4, minWidth: 0 }}>
                     <strong>{e.name}</strong>
                     <span className="muted small">{e.difficulty} · {EQUIP[e.equipment]} · {e.muscles.slice(0, 2).join(', ')}</span>
@@ -70,4 +72,16 @@ function Library() {
   );
 }
 
-export default function Page() { return <Shell><Library /></Shell>; }
+function Workout() {
+  // Shell renders this only on the client, after sign-in, so location is there on the first render.
+  const [debug] = useState(() => new URLSearchParams(location.search).get('debug') === '1');
+  return (
+    <div className="stack" style={{ gap: 'var(--s-lg)' }}>
+      <Pending />
+      <PlanWorkout debug={debug} />
+      {debug && <Library />}
+    </div>
+  );
+}
+
+export default function Page() { return <Shell><Workout /></Shell>; }

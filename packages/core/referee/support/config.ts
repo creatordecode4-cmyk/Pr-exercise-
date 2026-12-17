@@ -14,6 +14,13 @@
 //     loose trousers give leg points that are confidently wrong.
 //   - A fault worked out from inferred (not seen) joints is scaled down by INFERRED_WEIGHT.
 
+/**
+ * The ONLY exercises the camera is used for: ranked 1v1 matches (wired in a later PR). Solo workouts never open the
+ * camera. Ids are the exercises table / catalog ids ('pushup', 'pullup'; the spec's 'push_up' / 'pull_up' do not exist).
+ */
+export const MATCH_CAMERA_EXERCISES = ['pushup', 'squat', 'pullup', 'plank'] as const;
+export type MatchCameraExercise = (typeof MATCH_CAMERA_EXERCISES)[number];
+
 export const SUPPORT = {
   /**
    * Real videos (Dec 2026): with the legs out of frame the detector INVENTS hips, knees and ankles, and the cheat

@@ -1,5 +1,6 @@
 'use client';
-// Exercise detail: how-to, cues, what the camera can judge, then the camera referee and/or a manual log.
+// Exercise detail: how-to, cues and a manual log. The camera referee (and the camera notes) only show with ?debug=1:
+// solo workouts never open the camera; it is kept for ranked matches (wired in a later PR).
 // Manual sets are unverified: saved on this device only, never sent as reps, no XP.
 import { findExercise, parseManualAmount, referee, SAFETY_NOTE, UNDER_18_NOTE, type CatalogExercise } from '@pr/core';
 import Link from 'next/link';
@@ -56,6 +57,8 @@ function Detail({ id }: { id: string }) {
   const { profile } = useMe();
   // Push-up page: full or knee push-up (remembered on this device). Shell renders on the client, so localStorage is there.
   const [shownId, setShownId] = useState(() => exerciseForPage(id, localStorage));
+  // Shell renders this only on the client, so location is there. Camera only on the debug test page.
+  const [debug] = useState(() => new URLSearchParams(location.search).get('debug') === '1');
   const ex = findExercise(shownId);
   const variant = variantOf(shownId);
   const choose = (v: PushupVariant) => { saveVariant(localStorage, v); setShownId(VARIANT_EXERCISE[v]); };
@@ -64,9 +67,9 @@ function Detail({ id }: { id: string }) {
   const minor = profile.age !== null && profile.age < 18;
   return (
     <div className="stack" style={{ gap: 'var(--s-lg)', maxWidth: 720 }}>
-      <Link href="/workout/" className="small back-link">← All exercises</Link>
+      <Link href={debug ? '/workout/?debug=1' : '/workout/'} className="small back-link">{debug ? '← Camera test pages' : '← Start workout'}</Link>
       <div className="stack" style={{ gap: 6 }}>
-        <div className="row" style={{ gap: 8 }}><span className="label">{ex.difficulty}</span><CameraTag ex={ex} /></div>
+        <div className="row" style={{ gap: 8 }}><span className="label">{ex.difficulty}</span>{debug && <CameraTag ex={ex} />}</div>
         <h1 style={{ margin: 0 }}>{ex.name}</h1>
         <p style={{ margin: 0 }}>{ex.howTo}</p>
       </div>
@@ -75,12 +78,12 @@ function Detail({ id }: { id: string }) {
         <h2 id="form-title" style={{ margin: 0 }}>Form cues</h2>
         <ul style={{ margin: 0, paddingLeft: 20 }}>{ex.cues.map((c) => <li key={c}>{c}</li>)}</ul>
         <p className="muted small" style={{ margin: 0 }}>Works: {ex.muscles.join(', ')}. Needs: {EQUIP[ex.equipment]}.</p>
-        <p className="muted small" style={{ margin: 0 }}><strong>Camera:</strong> {ex.cameraNote}</p>
+        {debug && <p className="muted small" style={{ margin: 0 }}><strong>Camera:</strong> {ex.cameraNote}</p>}
         <p className="small" style={{ margin: 0 }}>{SAFETY_NOTE}</p>
         {minor && <p className="banner" style={{ margin: 0 }}>{UNDER_18_NOTE}</p>}
       </section>
 
-      {rule && <CameraReferee key={`cam-${ex.id}`} ex={ex} rule={rule} minor={minor} variant={variant ? { value: variant, onChange: choose } : undefined} />}
+      {debug && rule && <CameraReferee key={`cam-${ex.id}`} ex={ex} rule={rule} minor={minor} variant={variant ? { value: variant, onChange: choose } : undefined} />}
       <ManualLog key={`log-${ex.id}`} ex={ex} />
     </div>
   );
