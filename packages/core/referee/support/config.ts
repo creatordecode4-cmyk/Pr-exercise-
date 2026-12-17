@@ -757,6 +757,19 @@ export const SUPPORT = {
     /** Lock: one frame moving the body centre more than JUMP torso lengths, or its size by SCALE, is not the person. */
     JUMP: 0.9,
     SCALE: 1.5,
+    /**
+     * Lock layer, frame to frame (close-camera research notes, UNTESTED starting values): the body centre may move at
+     * most STEP_JUMP torso lengths per frame (counted at 30 fps, at most STEP_FRAMES frames for a gap), the size may
+     * change at most STEP_SCALE per frame, and at least MIN_CORE of the 12 core joints must be seen (0.5).
+     */
+    STEP_JUMP: 0.25,
+    STEP_SCALE: 1.22,
+    STEP_FRAMES: 4,
+    MIN_CORE: 5,
+    /** This many frames rejected in a row while locked: re-seed (fresh full-picture detection, smoothing dropped). */
+    RESEED_FRAMES: 6,
+    /** Two poses whose torso centres are within this many torso lengths are the same person (countPeople). UNTESTED. */
+    SAME_PERSON: 1.0,
     /** Lock: rejected (or nobody) this long = "lost": nothing counts, the screen says so. ms. */
     LOST_MS: 800,
     /** Lost: a plausible pose within REACQUIRE torso lengths of the last place (and size within SCALE) for REACQUIRE_MS is the person again. */
@@ -834,6 +847,118 @@ export const SUPPORT = {
   BACK: {
     /** Camera pitch (degrees up from level, motion sensor else the hanging upper arm in 3D) at or over this = "low camera". */
     LOW_PITCH_DEG: 15,
+  },
+  /**
+   * The drawn skeleton (support/overlay.ts): its own filter, separate from the counting one. UNTESTED starting values
+   * from the close-camera research notes.
+   */
+  OVERLAY: {
+    /** 1 Euro for drawing: min cutoff (Hz; the counting filters use 0.5-1) and speed coefficient. */
+    MIN_CUT: 2.0,
+    BETA: 0.6,
+    /** No pose: hold the last figure this long, then fade out over FADE_MS. ms. */
+    HOLD_MS: 400,
+    FADE_MS: 500,
+    /** While held, move on at the last speed for at most EXTRAP_MS, damped by EXTRAP_DAMP. */
+    EXTRAP_MS: 70,
+    EXTRAP_DAMP: 0.5,
+    /** Back after a gap longer than this: the filter starts over at the new place. ms. */
+    RESET_GAP_MS: 300,
+    /** Joints under this visibility are drawn as dashed ghost lines. */
+    GHOST_VIS: 0.5,
+  },
+  /**
+   * Camera coach (support/coach.ts): which body parts the camera sees and the one message to fix it. UNTESTED starting
+   * values from the close-camera research notes. Never changes what is counted.
+   */
+  COACH: {
+    /** A joint becomes ok at this visibility and stays ok down to DROP. */
+    ADMIT: 0.6,
+    DROP: 0.4,
+    /** Something is in view at all when a joint reaches this visibility. */
+    PRESENT: 0.3,
+    /** A joint closer than this share of the picture to a border is "cut" at that border. */
+    EDGE: 0.03,
+    /** More ok/not-ok changes than this within 1 s = flickering = not ok. */
+    MAX_FLIPS_PER_S: 3,
+    /** Seen after this long ok; lost after this long not ok. ms. */
+    SEEN_MS: 1000,
+    LOST_MS: 500,
+    /** A message is shown at least this long, and the same one again at most once per REPEAT_MS. ms. */
+    HOLD_MS: 2000,
+    REPEAT_MS: 8000,
+    /** Not ok this long: offer the approximate count / counting by hand; the manual start button grows. ms. */
+    APPROX_AFTER_MS: 10000,
+    MANUAL_BIG_AFTER_MS: 5000,
+    /** Front / side / back label: a new label must hold this long. ms. */
+    VIEW_HOLD_MS: 1000,
+    /** Torso (shoulders to hips) shorter than this share of the picture height = too far. */
+    FAR_TORSO: 0.1,
+    /** Phone tilted more than this (degrees, motion sensor) = "tilt the phone" (a guess; pull-ups from the floor need ~30). */
+    MAX_PITCH_DEG: 45,
+  },
+  /**
+   * Lunges with the phone CLOSE (0.5-1.5 m, feet and often knees out of the picture): counted by how far the shoulders
+   * and hips come down, per torso length L (support/torso-drop.ts). ALL VALUES ARE UNTESTED STARTING VALUES from the
+   * close-camera research notes, checked on synthetic stick bodies only (tests/lunge-close.test.ts).
+   */
+  TORSO_DROP: {
+    /** Standing still this long (hips moving under STILL_L_PER_S) sets L and the standing height. ms. */
+    DWELL_MS: 1000,
+    STILL_L_PER_S: 0.35,
+    /** Counting filter (1 Euro): min cutoff Hz and speed coefficient. Never used for drawing. */
+    COUNT_MIN_CUT: 0.8,
+    COUNT_BETA: 0.4,
+    /** Gap longer than this resets the filter. ms. */
+    GAP_MS: 300,
+    /** An attempt starts when the drop passes ENTER (L). */
+    ENTER: 0.1,
+    /** The peak is confirmed after a fall of max(CONFIRM_ABS, CONFIRM_REL x peak). */
+    CONFIRM_ABS: 0.06,
+    CONFIRM_REL: 0.25,
+    /** Counts only with a peak of at least MIN_PEAK (L); under it the dip is logged silently (never a rep) ... */
+    MIN_PEAK: 0.2,
+    /**
+     * ... and MIN_PEAK_NO_KNEES with the knees not seen (lunge vs squat / a plain step back cannot be checked; a step
+     * back toward a low phone leaves about 0.3 L of perspective in the signal on synthetic data).
+     */
+    MIN_PEAK_NO_KNEES: 0.45,
+    /** ... and at least REL_PEAK of the median of the first REL_REPS counted peaks. */
+    REL_PEAK: 0.45,
+    REL_REPS: 3,
+    /** Committed once back this share of the peak (RETURN_FLIP when the other leg led this rep). */
+    RETURN: 0.5,
+    RETURN_FLIP: 0.35,
+    /** No new attempt for this long after a commit (on top of MIN_REP_MS between reps). ms. */
+    REFRACTORY_MS: 300,
+    /** The standing height is frozen while the drop is over this (L). */
+    FREEZE: 0.1,
+    /** A dip starting within ECHO_MS of a commit with a peak under ECHO_REL x the previous peak is ignored. */
+    ECHO_MS: 600,
+    ECHO_REL: 0.4,
+    /** Under this peak (L) the lunge counts with the "go lower" tip. */
+    FULL_PEAK: 0.45,
+    /** Knee height difference left vs right, (knee - hip) / L at depth: at least LUNGE = a lunge, under SQUAT = squat-like. */
+    ASYM_LUNGE: 0.2,
+    ASYM_SQUAT: 0.12,
+    /** Squat-like in lunge mode: true = logged, not counted; false = counted with a note. */
+    SQUAT_STRICT: true,
+    /** Torso length growing more than this share during an attempt = moved toward the phone: not counted. */
+    MAX_L_GROWTH: 0.15,
+    /** Shoulder width / L: at least FRONT = front view, at least OBLIQUE = oblique, else side. */
+    VIEW_FRONT: 0.6,
+    VIEW_OBLIQUE: 0.3,
+    /**
+     * Take the perspective of stepping toward / away from the phone out of the drop (true), with the horizon from the
+     * camera pitch (motion sensor, else the standing torso in 3D, else level) and FOCAL = focal length in picture
+     * heights (0.5 / tan(half the vertical field of view); about 0.78 for a 65° phone camera; a guess per device).
+     */
+    PERSPECTIVE: true,
+    FOCAL: 0.78,
+    /** After a commit a new attempt needs the drop back under max(ENTER, REARM x the last peak). */
+    REARM: 0.35,
+    /** Torso mode is chosen when an ankle was seen in under this share of the standing dwell's frames. */
+    FEET_SEEN_SHARE: 0.6,
   },
   /** Squats (and later lunges). */
   SQUAT: {

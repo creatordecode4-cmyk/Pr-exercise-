@@ -1,6 +1,7 @@
 import { movingAverage, oneEuro, poseView } from './geometry.ts';
 import { trustedView } from './support/body.ts';
 import { SUPPORT } from './support/config.ts';
+import { chooseLungeCounter, createTorsoDropCounter } from './support/torso-drop.ts';
 import { createCycleCounter, type CycleCues, type GateReason, type LightFlags, type TraceRow } from './support/cycle.ts';
 import type { AngleSource, BodyView, Decision, Fault, Frame, Exercise, HoldExercise, Measure, Phase, PoseView, RepEvent, RepExercise, SupportSpec } from './types.ts';
 
@@ -165,6 +166,14 @@ export function createRepCounter(ex: RepExercise, opts: JudgeOptions = {}): RepC
   const sup = supportOf(ex, opts);
   // Pull-ups and dips (support checks on): one attempt per full cycle, see support/cycle.ts.
   if (sup?.cycle) return createCycleCounter(ex, sup.cycle(), { MIN_REP_MS, TOO_FAST }, (f) => viewFor(f, sup), { strict: opts.strictReturn, aspect: opts.aspect });
+  // Lunges with the feet out of the picture (phone close): the torso-drop counter, chosen once per set.
+  if (sup?.torsoDrop) return chooseLungeCounter(createAngleCounter(ex, opts), createTorsoDropCounter({ MIN_REP_MS, TOO_FAST }, (f) => viewFor(f, sup)));
+  return createAngleCounter(ex, opts);
+}
+
+/** The angle state machine (push-ups, squats, lunges with the feet seen). */
+function createAngleCounter(ex: RepExercise, opts: JudgeOptions): RepCounter {
+  const sup = supportOf(ex, opts);
   const { top, start, bottom, hysteresis: H } = ex.primary;
   // Web (support checks asked for): a rep also ends relative to its own peak, and the counter arms a little below the
   // lockout angle (config SUPPORT.REP). The phone app keeps the old fixed levels.

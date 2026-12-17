@@ -1316,3 +1316,80 @@ by range (it used to say "chin over the bar", which a back view cannot see).
 - The motion sensor is used only in portrait and only where no permission prompt is needed (not iOS Safari).
 - Phone too close (1.2 m): a shoulder leaves the picture at the top of the pull and reps are missed (never invented);
   the guide says 1.5-2 m. A single-shoulder midpoint estimate was not built.
+
+---
+
+# Close / low phone (pull-ups, lunges), steadier skeleton, camera coach, count labels (REFEREE_VERSION 2026.12-counting-33)
+
+User report: phones are kept close (0.5-1.5 m) and low. Pull-ups with the phone on the floor lose the shoulders,
+elbows and head at the top; lunges with the phone in front lose the feet; the skeleton shook, vanished and stuck to the
+fridge or table. **Every threshold is an UNTESTED starting value** in `packages/core/referee/support/config.ts`
+(`TORSO_DROP`, `COACH`, `OVERLAY`, `PERSON`). **All counting results below are SYNTHETIC** (stick bodies through a
+pinhole camera); no real close / low video was available.
+
+## What changed
+
+- **Drawn skeleton** (`support/overlay.ts`, web `lib/pose/overlayFrame.ts`, `stickDraw.ts`): its own 1 Euro filter
+  (2 Hz, faster than counting) on the lock-checked landmarks; the counting filter never sees it and it never feeds
+  counting. No pose: hold 0.4 s (moving on at its last speed, damped, at most 70 ms), then fade 0.5 s; a gap over
+  300 ms restarts the filter at the new place. Unsure joints are drawn as dashed ghosts (never pure guesses, never legs
+  in a close view). Times come from `requestVideoFrameCallback`'s capture time when sane; repeated / older times are
+  skipped. One video-to-screen transform (`frame.ts videoToDisplay`, cover / contain, mirror once) with a 4-corner test
+  in portrait / landscape, mirrored / not.
+- **Lock layer** (`support/person.ts`): per-frame limits (hip jump 0.25 torso, size change 22 %, scaled by the frame
+  gap), at least 5 of 12 core joints, a fresh full-picture detection after 6 rejections in a row; a box as wide at the
+  hips as at the shoulders no longer scores as a person; `countPeople` ignores the model's duplicate poses.
+- **Camera coach** (`support/coach.ts`, web `lib/referee/coachLine.ts`), pull-ups and lunges only: per-joint ok with
+  hysteresis (admit 0.6, drop 0.4, 3 % inside the edge, seen 1 s / lost 0.5 s), groups, view mode, ONE ranked line
+  (nobody > several people > a needed part cut at a named edge > too far > too dark > tilt), held 2 s, repeated at most
+  every 8 s. After 10 s not ok: "Continue with approximate count" (pull-ups: starts counting like "I'm hanging"; lunges:
+  just stops the nagging) and "Count by hand instead" (only while nothing is counted: stops the camera, focuses the
+  existing hand log, which is saved on the phone only, no XP). After 5 s the "I'm hanging" button gets bigger. View
+  label with 1 s hysteresis, "View: unsure" when the pose is poor. A spot card per exercise during setup.
+- **Lunges without feet** (`support/torso-drop.ts`): torso-drop counter (hip and shoulder drop per torso length,
+  perspective-corrected with the phone tilt), lunge vs squat from knee asymmetry, chosen automatically when the feet are
+  seen less than 60 % of the dwell. The web now reads the tilt sensor for lunges too.
+- **Count tier labels** (client only): "Counted by body position (approximate)" for range-based counts, "Verified
+  count" otherwise. Nothing new is sent; the server and `finish_session` are unchanged.
+- **Debug (`?debug=1`)**: library version, median / p95 model time, whether results carry visibility and presence,
+  overlay state, coach mode / view / message; "Copy camera report" (zoom range, sets the minimum zoom if under 1 and
+  measures whether the body got smaller, cameras with 8-character ids, asks for 4:3). Nothing in counting depends on it.
+- **Replay**: uses the saved phone tilt for the whole set (the app passes it every frame).
+
+## Synthetic results (counted / missed / phantom / double)
+
+Pull-ups (`tests/pullup-close.test.ts`, 3 seeds each, noise 0.004):
+
+| case | floor 1.2 m in front | low behind (wrists cut) | close upright 1 m | tier |
+|---|---|---|---|---|
+| 4 pull-ups, top cut off | 4/0/0/0 | 4/0/0/0 | 4/0/0/0 | approximate |
+| 3 shallow (elbow 85°) | 3/0/0/0 | 3/0/0/0 | 0/3/0/0 (elbows seen: judged strictly, known limit) | approximate / verified |
+| walking about 6 s | 0 attempts | 0 | 0 | - |
+| phone knocked while hanging | 0 attempts | 0 | 0 | - |
+| landmarks lost 0.3-0.5 s at top / bottom, 4 reps | 4/0/0/0 | 4/0/0/0 | 4/0/0/0 | approximate |
+| silhouette (joints flicker 0.35-0.75), 4 reps | 2-3 counted, 0 phantom | 2-3, 0 | 0-2, 0 | approximate |
+
+Lunges (`node --experimental-strip-types packages/core/referee/tests/lunge-close.ts`): 6/6, 0 phantom, 0 double at
+low 0.9 m (with tilt sensor), low 1.3 m, hip 1.2 m, ankles masked, knees and ankles masked, 2D only, 15 fps with
+timestamp jitter; shallow 3/3; 5 s pause at the bottom 3/3; 0 counted for squat, step back without bending, marching,
+someone walking past.
+
+## Screens (`close-low/`, Chromium fake camera, still photo, 390 px)
+
+- `pullup-live-390.jpg`: one message line, the figure from the overlay, the manual start button.
+- `pullup-debug-390.jpg`, `lunge-debug-390.jpg`: library 1.4.0, median / p95 ms, visibility and presence true, overlay
+  live, coach mode / view. `pushup-no-coach-390.jpg`: other exercises have no coach.
+- Chromium checks (27): spot card only for pull-ups / lunges, debug rows, camera report copied, a single person is not
+  called "several", nothing finished on the server, no page errors. Earlier pull-up / dip / lunge checks still pass.
+
+## Not built / not tested / risks
+
+- **Silhouette / frame-differencing fallback for pull-ups: NOT built.** A dark silhouette misses reps (never invents).
+- Pull-up source switch re-anchor marker, kip filter and nose-only counting were not added as new code; the existing
+  range-based counter passes the listed cases. A real floor video may behave differently.
+- Static object with a person's proportions: shape alone cannot tell it from a person standing still; only boxy shapes
+  are rejected. Counting still needs the session's own arming.
+- Forward lunges toward a close phone are rejected (body grows > 15 %). At 0.9 m with no tilt sensor (iOS Safari) the
+  lunge counter waits for the standing check.
+- Approximate counts are submitted like any counted rep (no bonus, no new field); the server decides XP as before.
+- Zoom / 4:3 behaviour, `captureTime` and the overlay feel were not seen on a real phone. The fake camera has no zoom.

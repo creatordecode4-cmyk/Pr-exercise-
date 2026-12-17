@@ -94,9 +94,10 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   const supJudge = sup ? createSupportJudge(ex, sup) : null;
   const neededJoints = sup ? sup.needed.flatMap((part) => [`left_${part}`, `right_${part}`] as Joint[]) : null;
   // Pull-ups and dips: the nose is optional (out of the top of the picture when filmed from below, unseen from behind).
+  // Lunges too: a phone close and low cuts the head off, and a lunge never needs it.
   // Support checks: "tracking jumped" only when the jump holds REP.JUMP_FRAMES frames (one blurred frame never voids a rep).
   const integrity = createIntegrity(neededJoints ? { ...ex, joints: neededJoints } : any ? { ...ex, joints: any.joints } : ex, aspect,
-    { nose: sup?.cycle === undefined, jumpFrames: opts.support ? SUPPORT.REP.JUMP_FRAMES : 1 });
+    { nose: sup?.cycle === undefined && !sup?.torsoDrop, jumpFrames: opts.support ? SUPPORT.REP.JUMP_FRAMES : 1 });
   // Phone close under the face: its own counter and its own frame check (only head and shoulders are in view).
   const repCounter = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
   // Pull-ups and dips: the cycle counter keeps its own position gate (hanging / supported) and judges from the front too.
@@ -122,6 +123,8 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     cueLog.reset();
   };
   const position = sup?.position ? createPositionGate() : null;
+  /** Phone tilt from the motion sensor (degrees up, web), taken out of the standing check's 3D torso tilt. */
+  let sensorPitch: number | null = null;
   // Standing exercises (squat): standing in view, not walking. Push-ups: in a push-up position.
   const standing = sup?.position === 'standing' ? createStandingCheck({ travels: sup.travels }) : null;
   const live = faultsOf(ex, opts).filter((f) => f.live);
@@ -185,7 +188,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     /** Pull-ups / dips: lighting from the web check (support/light.ts). No-op for other exercises. */
     setLight(l: LightFlags) { if (cycle) repCounter!.setLight(l); },
     /** Pull-ups / dips: phone tilt from the motion sensor (degrees up from level, null = none). Shown and logged only. */
-    setCameraPitch(deg: number | null) { if (cycle) repCounter!.setCameraPitch?.(deg); },
+    setCameraPitch(deg: number | null) { sensorPitch = deg === null || !Number.isFinite(deg) ? null : deg; repCounter?.setCameraPitch?.(deg); },
     /**
      * Warm-up: judge frames (gate, baselines) without recording reps, until goLive(). The web calls it at the start of
      * the 3-2-1 so counting is already armed at "Go".
@@ -241,7 +244,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       if (position && repCounter) {
         const inRep = repCounter.phase === 'goingDown' || repCounter.phase === 'bottom' || repCounter.phase === 'goingUp';
         const was = position.active;
-        const v = standing ? standing.push(p, frame.t, inRep) : inPushupPosition(p, sup!.position as 'prone' | 'pike');
+        const v = standing ? standing.push(p, frame.t, inRep, sensorPitch) : inPushupPosition(p, sup!.position as 'prone' | 'pike');
         inPos = position.push(v, frame.t);
         // Armed: a frame out of position is handled by the gate's own LOST_MS (a dropout or one odd frame never drops
         // the rep). Not armed yet: an out-of-position frame ends the shadow attempt.

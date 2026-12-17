@@ -24,6 +24,9 @@ export const LOST_MESSAGE = 'I lost you, step back into view';
 export const OBJECTS_TIP = 'Keep objects like a fridge or table out of the picture, and make sure only you are in view';
 
 type V2 = [number, number];
+/** The 12 core joints for the lock layer's "enough of the body seen" check. */
+const CORE: readonly Joint[] = ['left_shoulder', 'right_shoulder', 'left_elbow', 'right_elbow', 'left_wrist', 'right_wrist',
+  'left_hip', 'right_hip', 'left_knee', 'right_knee', 'left_ankle', 'right_ankle'];
 const seenAt = (f: Frame, k: Joint, v = 0.5) => { const p = f.j[k]; return p && p[3] >= v ? p : null; };
 const mid = (a: readonly number[] | null, b: readonly number[] | null): V2 | null =>
   a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : a ? [a[0], a[1]] : b ? [b[0], b[1]] : null;
@@ -60,6 +63,9 @@ export function plausibility(f: Frame): Plausibility {
   if (place.size < c.TORSO_MIN || place.size > c.TORSO_MAX) hit(0.5, `torso ${place.size.toFixed(2)} of the picture`);
   const ls = seenAt(f, 'left_shoulder'), rs = seenAt(f, 'right_shoulder');
   if (ls && rs && d2(ls, rs) / place.size > c.WIDTH_PER_TORSO_MAX) hit(0.4, 'shoulders too wide for the torso');
+  // Hips as wide as the shoulders' limit too: a box (a fridge's corners) is wide at the top and the bottom alike.
+  const lh = seenAt(f, 'left_hip'), rh = seenAt(f, 'right_hip');
+  if (lh && rh && d2(lh, rh) / place.size > c.WIDTH_PER_TORSO_MAX) hit(0.3, 'hips too wide for the torso');
   // Bones in the picture no longer than a person's (per torso length): only without world points (a phone on the
   // floor looking up makes the near legs look long; the world lengths below do not have that problem).
   for (const s of ['left', 'right'] as const) {
@@ -124,6 +130,8 @@ export function createPersonLock() {
   let lastOk: number | null = null; // last frame accepted as the person (locked)
   let backSince: number | null = null; // lost: a candidate near the last place since
   let prev: { c: V2; size: number } | null = null; // last accepted place (for the one-frame jump check)
+  let prevT: number | null = null; // when `prev` was taken
+  let rejectRun = 0; // locked: frames rejected in a row
   let episodes = 0, inEpisode = false;
   let lastScore: Plausibility = { score: 0, why: [] };
 
@@ -137,6 +145,8 @@ export function createPersonLock() {
     /** Lost / not-a-person episodes in this set (for the one-time tip). */
     get episodes() { return episodes; },
     get score() { return lastScore; },
+    /** Locked and the frames keep being rejected: this many in a row (the tracker re-seeds at RESEED_FRAMES). */
+    get rejectRun() { return rejectRun; },
     /** Counting armed (true): lock onto the person now seen. false (set over): let go. */
     arm(on: boolean) { armed = on; if (!on) { lock = null; state = 'searching'; prev = null; } },
     /** How well a candidate fits: plausibility, minus a share for being away from the lock (pickPose). */
@@ -172,7 +182,7 @@ export function createPersonLock() {
             if (moved > c.JUMP || ratio > c.SCALE) { prev = place; return empty(t); }
           }
           prev = place;
-          if (armed && place) { lock = { ...place }; state = 'locked'; lastOk = t; }
+          if (armed && place) { lock = { ...place }; state = 'locked'; lastOk = t; prevT = t; rejectRun = 0; }
         }
         return nobody || pl.score < c.MIN_SCORE ? (nobody ? f : empty(t)) : f;
       }
@@ -185,24 +195,30 @@ export function createPersonLock() {
       const ok = !nobody && pl.score >= c.MIN_SCORE && place !== null && (() => {
         const ref = state === 'lost' ? lock! : prev ?? lock!;
         const { moved, ratio } = distance(ref, place);
-        return state === 'lost' ? moved <= c.REACQUIRE && ratio <= c.SCALE : moved <= c.JUMP && ratio <= c.SCALE;
+        if (state === 'lost') return moved <= c.REACQUIRE && ratio <= c.SCALE;
+        // Frame to frame (the lock layer): the hip centre moves under STEP_JUMP torso lengths per frame (frames counted
+        // at 30 fps, at most STEP_FRAMES), the size changes under STEP_SCALE, and enough core joints are seen.
+        const frames = prevT === null ? 1 : Math.min(c.STEP_FRAMES, Math.max(1, (t - prevT) / 33.3));
+        const core = CORE.filter((k) => seenAt(f, k)).length;
+        return moved <= Math.min(c.JUMP, c.STEP_JUMP * frames) && ratio <= Math.min(c.SCALE, 1 + (c.STEP_SCALE - 1) * frames) && core >= c.MIN_CORE;
       })();
       if (state === 'lost') {
         if (ok) {
           backSince ??= t;
-          if (t - backSince >= c.REACQUIRE_MS) { state = 'locked'; backSince = null; prev = place; lastOk = t; episode(false); return f; }
+          if (t - backSince >= c.REACQUIRE_MS) { state = 'locked'; backSince = null; prev = place; prevT = t; rejectRun = 0; lastOk = t; episode(false); return f; }
         } else backSince = null;
         if (lastOk !== null && t - lastOk > c.RELEASE_MS) { lock = null; state = 'searching'; prev = null; }
         return empty(t);
       }
       if (ok && place) {
         lastOk = t;
-        prev = place;
+        prev = place; prevT = t; rejectRun = 0;
         lock = { c: [lock.c[0] + c.FOLLOW * (place.c[0] - lock.c[0]), lock.c[1] + c.FOLLOW * (place.c[1] - lock.c[1])], size: lock.size + c.FOLLOW * (place.size - lock.size) };
         state = 'locked';
         episode(false);
         return f;
       }
+      rejectRun++;
       if (lastOk !== null && t - lastOk > c.LOST_MS) { state = 'lost'; episode(true); }
       return empty(t);
     },
@@ -210,6 +226,25 @@ export function createPersonLock() {
 }
 
 export type PersonLock = ReturnType<typeof createPersonLock>;
+
+/**
+ * How many different people the model's poses show (camera coach: "only one person, please"). A pose counts when it
+ * looks like a person (plausibility >= MIN_SCORE) and its torso centre is more than SAME_PERSON torso lengths from
+ * every pose already counted: the model often returns the same body twice, slightly shifted, or a second pose on part
+ * of the same body.
+ */
+export function countPeople(cands: readonly Frame[]): number {
+  const c = C();
+  const seen: { c: V2; size: number }[] = [];
+  const ranked = cands.map((f) => ({ f, p: plausibility(f).score })).filter((x) => x.p >= c.MIN_SCORE).sort((a, b) => b.p - a.p);
+  for (const { f } of ranked) {
+    const place = bodyPlace(f);
+    if (!place) continue;
+    if (seen.some((o) => d2(o.c, place.c) / Math.max(o.size, place.size) <= c.SAME_PERSON)) continue;
+    seen.push(place);
+  }
+  return seen.length;
+}
 
 /** Index of the candidate that is the person: the locked one, else the most person-like. -1 = none. */
 export function pickPose(cands: readonly Frame[], lock: PersonLock): number {
@@ -222,8 +257,10 @@ export function pickPose(cands: readonly Frame[], lock: PersonLock): number {
 }
 
 export type TrackOut = {
-  /** The frame for the referee and the figure: steadied, or empty when it is not the person. */
+  /** The frame for the referee: steadied (counting filter), or empty when it is not the person. */
   frame: Frame;
+  /** The same pose before the counting filter (lock-checked, labels fixed): what the drawn skeleton filters itself (overlay.ts). */
+  shown: Frame;
   state: LockState;
   /** Which candidate was used (-1 = none). */
   picked: number;
@@ -259,7 +296,11 @@ export function createBodyTracker() {
       const bad = lock.state === 'lost' || lock.state === 'not_person' || (lock.score.why.length > 0 && lock.score.score < c.MIN_SCORE);
       badSince = bad ? badSince ?? t : null;
       const due = lastRedetect === null ? false : t - lastRedetect >= c.REDETECT_MS;
-      const urgent = badSince !== null && t - badSince >= c.REDETECT_BAD_MS && (lastRedetect === null || t - lastRedetect >= c.REDETECT_BAD_MS);
+      // Lock layer: RESEED_FRAMES rejected in a row = the tracker is stuck on something else: re-seed now (the
+      // smoothing state is dropped too), at most once per REDETECT_BAD_MS.
+      const stuck = lock.rejectRun >= c.RESEED_FRAMES && (lastRedetect === null || t - lastRedetect >= c.REDETECT_BAD_MS);
+      if (stuck) steady.reset();
+      const urgent = stuck || (badSince !== null && t - badSince >= c.REDETECT_BAD_MS && (lastRedetect === null || t - lastRedetect >= c.REDETECT_BAD_MS));
       if (lastRedetect === null) lastRedetect = t;
       if (due || urgent) { lastRedetect = t; return true; }
       return false;
@@ -272,10 +313,11 @@ export function createBodyTracker() {
       const i = pickPose(cands, lock);
       const raw = i >= 0 ? cands[i] : { t, j: {} };
       const checked = lock.push({ ...raw, t });
-      const frame = steady.push(checked.j && Object.keys(checked.j).length ? chir.push(checked) : checked);
+      const shown = checked.j && Object.keys(checked.j).length ? chir.push(checked) : checked;
+      const frame = steady.push(shown);
       const tip = !tipShown && lock.episodes >= C().TIP_AFTER;
       if (tip) tipShown = true;
-      return { frame, state: lock.state, picked: i, score: lock.score, message: lock.state === 'lost' ? LOST_MESSAGE : null, tip };
+      return { frame, shown, state: lock.state, picked: i, score: lock.score, message: lock.state === 'lost' ? LOST_MESSAGE : null, tip };
     },
   };
 }

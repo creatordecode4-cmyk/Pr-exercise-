@@ -429,6 +429,13 @@ div.cam canvas.cam-avatar[hidden] { display: none; }
 .pg-help-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pg-help-head h3 { font-size: 16px; }
 .cam-place { justify-self: center; min-height: 44px; font-size: 14px; background: var(--cam-scrim); color: var(--cam-text); border-color: rgba(255,255,255,.35); }
+/* "I'm hanging, start counting" after ~5 s of a poor camera view: bigger, easy to hit from the bar. */
+.cam-place.big { min-height: 56px; font-size: 17px; font-weight: 700; padding-inline: 22px; }
+.cam-fallback { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.cam-spot { justify-self: center; max-width: 34rem; background: var(--cam-scrim); color: var(--cam-text); border-radius: 12px; padding: 8px 12px; font-size: 14px; }
+.cam-spot summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.cam-spot ul { margin: 4px 0 0; padding-left: 1.1rem; }
+.cam-probe { white-space: pre-wrap; font-size: 11px; margin: 4px 0 0; max-width: 18rem; }
 @media (orientation: landscape) and (max-height: 500px) {
   .pg-help { top: calc(60px + env(safe-area-inset-top)); max-height: calc(100% - 60px - 70px); }
   .pg-screen { max-height: 120px; }

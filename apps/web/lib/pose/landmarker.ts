@@ -15,6 +15,7 @@
 //  - the points are cleaned over time (track.ts) before the referee sees them.
 import type { PoseLandmarker, PoseLandmarkerResult } from '@mediapipe/tasks-vision';
 import { referee } from '@pr/core';
+import { msPercentiles, TASKS_VISION_VERSION } from './modelStats';
 import { BLAZEPOSE_NAMES, flatten } from './names';
 import { createRotationChooser, keyScore, looksHorizontal, ROTATIONS, rotatedSize, unrotate, unrotateWorld, type Mark, type Rot } from './rotate';
 import { createLandmarkFilter, type Tracked } from './track';
@@ -60,7 +61,13 @@ export type PoseStats = {
   /** Re-detections run, and how many of them moved the tracking onto another pose. */
   redetects: number;
   retracks: number;
+  /** Debug: the model library version, the median and 95th-percentile model time of the last frames (ms), and
+   * whether the results carry visibility and presence (the referee reads visibility; none = everything looks unsure). */
+  library: string; msMedian: number; msP95: number; hasVisibility: boolean | null; hasPresence: boolean | null;
 };
+
+/** Model times kept for the median / p95 (frames). */
+const MS_WINDOW = 120;
 
 /**
  * `lift`: give the model a shadow-lifted copy of the frame (gamma + light contrast, core config SUPPORT.LIGHT), never
@@ -178,6 +185,8 @@ export async function loadPose(): Promise<Pose> {
   let probeQueue: Rot[] = [];
   let probeScores: Partial<Record<Rot, number>> = {};
   let frameNo = 0, timedMs = 0, timedN = 0, avgMs = 0, judged = false;
+  const msTimes: number[] = [];
+  let hasVisibility: boolean | null = null, hasPresence: boolean | null = null;
   let switching: Promise<void> | null = null;
   let closed = false;
 
@@ -270,6 +279,9 @@ export async function loadPose(): Promise<Pose> {
         filter.reset(); // take the new place at once (not held as a pose jump)
       }
       const took = performance.now() - start;
+      msTimes.push(took); if (msTimes.length > MS_WINDOW) msTimes.shift();
+      const first = res.landmarks[0]?.[0] as { visibility?: number; presence?: number } | undefined;
+      if (first) { hasVisibility = typeof first.visibility === 'number'; hasPresence = typeof first.presence === 'number'; }
 
       // Speed check, once: FULL too slow on this phone -> LITE.
       frameNo++;
@@ -302,7 +314,7 @@ export async function loadPose(): Promise<Pose> {
       return { frame, tracked, poses: cands.length, picked, fromRedetect: !!src?.fresh };
     },
     get stats() {
-      return { tier: models.tier, delegate: models.delegate, rotation: chooser.current, frameMs: Math.round(avgMs), switching: switching !== null, lifted: lastLifted, low: filter.low, numPoses, redetects, retracks };
+      return { tier: models.tier, delegate: models.delegate, rotation: chooser.current, frameMs: Math.round(avgMs), switching: switching !== null, lifted: lastLifted, low: filter.low, numPoses, redetects, retracks, library: TASKS_VISION_VERSION, msMedian: msPercentiles(msTimes)[0], msP95: msPercentiles(msTimes)[1], hasVisibility, hasPresence };
     },
     lightSample(video, frame) {
       const vw = video.videoWidth, vh = video.videoHeight;
