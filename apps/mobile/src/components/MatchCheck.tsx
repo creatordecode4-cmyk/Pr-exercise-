@@ -6,13 +6,13 @@ import { Button } from './Button';
 import { font, type } from '../theme';
 
 /** Match camera check: where to put the phone (PR #35 spot card) and what leaves the phone. */
-export function MatchSpot({ id }: { id: string }) {
+export function MatchSpot({ id, copy = MATCH_CAMERA_COPY }: { id: string; copy?: string }) {
   const spot = matchSpot(id);
   return (
     <View style={{ gap: 2 }} accessible accessibilityLabel={`${spot.title}${spot.beta ? ', Beta' : ''}. ${spot.lines.join(' ')}`}>
       <Text style={[type.body, { fontFamily: font.bodyBold }]}>{spot.title}{spot.beta ? '  · Beta' : ''}</Text>
       {spot.lines.map((l) => <Text key={l} style={type.small}>• {l}</Text>)}
-      <Text style={type.small}>{MATCH_CAMERA_COPY}</Text>
+      <Text style={type.small}>{copy}</Text>
     </View>
   );
 }
