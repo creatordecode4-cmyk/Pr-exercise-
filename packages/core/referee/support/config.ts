@@ -757,6 +757,17 @@ export const SUPPORT = {
     /** Lock: one frame moving the body centre more than JUMP torso lengths, or its size by SCALE, is not the person. */
     JUMP: 0.9,
     SCALE: 1.5,
+    /**
+     * Lock layer, frame to frame (close-camera research notes, UNTESTED starting values): the body centre may move at
+     * most STEP_JUMP torso lengths per frame (counted at 30 fps, at most STEP_FRAMES frames for a gap), the size may
+     * change at most STEP_SCALE per frame, and at least MIN_CORE of the 12 core joints must be seen (0.5).
+     */
+    STEP_JUMP: 0.25,
+    STEP_SCALE: 1.22,
+    STEP_FRAMES: 4,
+    MIN_CORE: 5,
+    /** This many frames rejected in a row while locked: re-seed (fresh full-picture detection, smoothing dropped). */
+    RESEED_FRAMES: 6,
     /** Lock: rejected (or nobody) this long = "lost": nothing counts, the screen says so. ms. */
     LOST_MS: 800,
     /** Lost: a plausible pose within REACQUIRE torso lengths of the last place (and size within SCALE) for REACQUIRE_MS is the person again. */
@@ -834,6 +845,25 @@ export const SUPPORT = {
   BACK: {
     /** Camera pitch (degrees up from level, motion sensor else the hanging upper arm in 3D) at or over this = "low camera". */
     LOW_PITCH_DEG: 15,
+  },
+  /**
+   * The drawn skeleton (support/overlay.ts): its own filter, separate from the counting one. UNTESTED starting values
+   * from the close-camera research notes.
+   */
+  OVERLAY: {
+    /** 1 Euro for drawing: min cutoff (Hz; the counting filters use 0.5-1) and speed coefficient. */
+    MIN_CUT: 2.0,
+    BETA: 0.6,
+    /** No pose: hold the last figure this long, then fade out over FADE_MS. ms. */
+    HOLD_MS: 400,
+    FADE_MS: 500,
+    /** While held, move on at the last speed for at most EXTRAP_MS, damped by EXTRAP_DAMP. */
+    EXTRAP_MS: 70,
+    EXTRAP_DAMP: 0.5,
+    /** Back after a gap longer than this: the filter starts over at the new place. ms. */
+    RESET_GAP_MS: 300,
+    /** Joints under this visibility are drawn as dashed ghost lines. */
+    GHOST_VIS: 0.5,
   },
   /**
    * Camera coach (support/coach.ts): which body parts the camera sees and the one message to fix it. UNTESTED starting

@@ -80,12 +80,15 @@ export function fromFlat(flat: ArrayLike<number>, names: readonly string[], aspe
 }
 
 /**
- * Where image points land on screen when the camera preview fills a view (cropping the overflow),
- * the way the camera's own overlay draws. `aspect` = image width / height.
- * Returns screen px for a referee point (x in 0..aspect, y in 0..1). Front camera previews are mirrored.
+ * THE one video-to-screen transform (the figure, the saved test frames and the corner markers all use it, so they can
+ * never disagree). `fit`: 'cover' fills the view and crops the overflow (the camera preview's object-fit: cover),
+ * 'contain' shows the whole picture with bars. `aspect` = image width / height. Returns screen px for a referee point
+ * (x in 0..aspect, y in 0..1). `mirrored` (front camera previews are shown mirrored) is applied here, once: the figure
+ * must not be mirrored again on top.
  */
-export function coverProject(aspect: number, viewW: number, viewH: number, mirrored: boolean) {
-  const heightLeads = aspect > viewW / viewH;
+export function videoToDisplay(aspect: number, viewW: number, viewH: number, mirrored: boolean, fit: 'cover' | 'contain' = 'cover') {
+  const wider = aspect > viewW / viewH;
+  const heightLeads = fit === 'cover' ? wider : !wider;
   const w = heightLeads ? viewH * aspect : viewW;
   const h = heightLeads ? viewH : viewW / aspect;
   const left = (viewW - w) / 2, top = (viewH - h) / 2;
@@ -93,4 +96,9 @@ export function coverProject(aspect: number, viewW: number, viewH: number, mirro
     const nx = x / aspect;
     return [left + (mirrored ? 1 - nx : nx) * w, top + y * h];
   };
+}
+
+/** The camera preview fills its view (object-fit: cover): videoToDisplay with fit 'cover'. */
+export function coverProject(aspect: number, viewW: number, viewH: number, mirrored: boolean) {
+  return videoToDisplay(aspect, viewW, viewH, mirrored, 'cover');
 }
