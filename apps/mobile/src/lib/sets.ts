@@ -2,7 +2,7 @@
 // A finished set is saved on the phone first, so a dropped connection never loses it.
 import { track } from './telemetry';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { MatchFlags, referee } from '@pr/core';
+import type { MatchFlags, RecentSet, referee } from '@pr/core';
 import { supabase } from './supabase';
 
 const KEY = 'pr.pendingSets.v1';
@@ -118,3 +118,34 @@ export type LastSet = {
 let last: LastSet | null = null;
 export const getLastSet = () => last;
 export const setLastSet = (s: LastSet | null) => { last = s; };
+
+// ---------- recent results per exercise, on the phone only (the practice bot's target) ----------
+
+const RECENT_KEY = 'pr.recentSets.v1';
+const RECENT_KEEP = 5;
+type RecentStore = Record<string, RecentSet[]>;
+
+async function readRecent(): Promise<RecentStore> {
+  try {
+    const raw = await AsyncStorage.getItem(RECENT_KEY);
+    const v = raw ? JSON.parse(raw) : {};
+    return v && typeof v === 'object' ? (v as RecentStore) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Remembers a finished set's valid reps (and plank seconds) on this phone. Never uploaded. */
+export async function rememberSet(exerciseId: string, valid: number, holdS: number): Promise<void> {
+  const all = await readRecent();
+  all[exerciseId] = [...(all[exerciseId] ?? []), { valid, holdS }].slice(-RECENT_KEEP);
+  await AsyncStorage.setItem(RECENT_KEY, JSON.stringify(all)).catch(() => {});
+}
+
+/** The last few sets of one exercise on this phone, oldest first (empty when there are none). */
+export async function recentSets(exerciseId: string): Promise<RecentSet[]> {
+  const list = (await readRecent())[exerciseId];
+  return Array.isArray(list)
+    ? list.filter((r) => r && Number.isFinite(r.valid) && Number.isFinite(r.holdS)).map((r) => ({ valid: r.valid, holdS: r.holdS }))
+    : [];
+}

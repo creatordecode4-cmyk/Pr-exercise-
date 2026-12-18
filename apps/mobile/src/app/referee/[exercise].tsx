@@ -1,10 +1,12 @@
 // AI Referee: setup check -> live set -> upload -> summary.
+// Practice vs BOT (?bot=1): the same camera referee, but nothing goes to the server (no session, no upload, no XP,
+// no rank); the bot's score comes from its schedule, fixed before the match (lib/arena).
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { formatSeconds, isBetaMatchExercise, matchFlags, referee } from '@pr/core';
+import { BOT_CAMERA_COPY, formatSeconds, isBetaMatchExercise, matchFlags, playerScore, referee } from '@pr/core';
 import { ApproximateButton, MatchSpot } from '../../components/MatchCheck';
 // Camera + pose model load only when a set starts, not at app start (keeps launch light).
 const PoseSource = lazy(() => import('../../pose/PoseSource').then((m) => ({ default: m.PoseSource })));
@@ -12,7 +14,9 @@ import type { PoseSourceHandle, SourceInfo } from '../../pose/types';
 import { Skeleton } from '../../components/Skeleton';
 import { Button } from '../../components/Button';
 import { usePhoneMotion } from '../../lib/motion';
-import { finishSet, setLastSet, startBattleSet, startSession } from '../../lib/sets';
+import { finishSet, rememberSet, setLastSet, startBattleSet, startSession } from '../../lib/sets';
+import { getBotMatch, setBotMatch, setBotResult, type BotMatch } from '../../lib/arena';
+import { BotLobby, BotOpponent } from '../../components/BotPanels';
 import { useAuth } from '../../lib/auth';
 import { useLiveBattle } from '../../lib/live';
 import { LiveLobby, LiveCountdown, LiveOpponent } from '../../components/LivePanels';
@@ -27,8 +31,9 @@ type Stage = 'setup' | 'starting' | 'ready' | 'live' | 'paused' | 'saving';
 const UI_EVERY_MS = 33; // redraw at most ~30 times a second
 
 export default function Referee() {
-  const { exercise: id, battle, seconds, live } = useLocalSearchParams<{ exercise: string; battle?: string; seconds?: string; live?: string }>();
+  const { exercise: id, battle, seconds, live, bot: botParam } = useLocalSearchParams<{ exercise: string; battle?: string; seconds?: string; live?: string; bot?: string }>();
   const ex = referee.EXERCISES[id ?? ''];
+  const bot = botParam === '1' ? getBotMatch() : null;
   const consent = useCameraConsent();
   // The camera does not start until the one-time consent is given.
   if (consent.state === 'loading') return <View style={{ flex: 1, backgroundColor: color.bg }} />;
@@ -41,12 +46,24 @@ export default function Referee() {
       </SafeAreaView>
     );
   }
+  // The practice match lives in memory only: after an app restart it is gone, so go back to the Arena.
+  if (botParam === '1' && (!bot || bot.exerciseId !== ex.id)) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: color.bg, padding: space.xl, gap: space.lg, justifyContent: 'center' }}>
+        <Text style={type.h3}>This practice match is no longer open.</Text>
+        <Button label="Back to the Arena" variant="secondary" onPress={() => router.replace('/battle')} />
+      </SafeAreaView>
+    );
+  }
+  if (bot) return <RefereeFor ex={ex} battle={null} bot={bot} />;
   // Battle mode: a fixed time limit set by the battle (the server re-checks it). No pause, no early finish.
   const limit = battle ? Number(seconds) : NaN;
   return <RefereeFor ex={ex} battle={battle && limit > 0 ? { id: battle, ms: limit * 1000, live: live === '1' } : null} />;
 }
 
-function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string; ms: number; live: boolean } | null }) {
+function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: { id: string; ms: number; live: boolean } | null; bot?: BotMatch | null }) {
+  // Battle or practice match: a fixed time limit, no pause, no early finish.
+  const limitMs = battle?.ms ?? (bot ? bot.seconds * 1000 : null);
   const cam = useRef<PoseSourceHandle>(null);
   const { session: auth } = useAuth();
   const lv = useLiveBattle(battle?.live ? battle.id : null, auth?.user.id);
@@ -88,12 +105,12 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
       if (stageRef.current === 'live') {
         const ms = c.runMs + (Date.now() - c.since);
         setElapsed(ms);
-        if (battle && ms >= battle.ms) finishRef.current();
+        if (limitMs && ms >= limitMs) finishRef.current();
       }
       setFps(cam.current?.fps() ?? null);
-    }, battle ? 200 : 500);
+    }, limitMs ? 200 : 500);
     return () => clearInterval(t);
-  }, [battle]);
+  }, [limitMs]);
 
   const onFrame = useCallback((f: referee.Frame) => {
     const s = stageRef.current;
@@ -126,6 +143,7 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
     if (!info || !(ready || (battle && approximate))) return;
     approx.current = !ready && approximate;
     setError(null);
+    if (bot) return begin(info); // practice vs BOT: no server session
     setStage('starting');
     try {
       sessionId.current = battle ? await startBattleSet(battle.id) : await startSession(ex.id);
@@ -134,7 +152,10 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
       setStage('setup');
       return;
     }
-    session.current = referee.createSession(ex, info.aspect);
+    begin(info);
+  };
+  const begin = (i: SourceInfo) => {
+    session.current = referee.createSession(ex, i.aspect);
     recorded.current = [];
     clock.current = { runMs: 0, since: Date.now() };
     setElapsed(0);
@@ -178,10 +199,19 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
   };
 
   const finish = async () => {
-    if (!session.current || !sessionId.current || !info || stageRef.current === 'saving') return;
+    if (!session.current || (!bot && !sessionId.current) || !info || stageRef.current === 'saving') return;
     stageRef.current = 'saving'; // the timer may call this again before React re-renders
     setStage('saving');
     const result = session.current.finish();
+    const valid = result.reps.filter((r) => r.valid).length;
+    void rememberSet(ex.id, valid, ex.kind === 'hold' ? valid * ex.secondsPerRep : 0); // on this phone only (bot target)
+    if (bot) {
+      // Practice vs BOT: nothing is uploaded, no XP, no rank. The bot's final score is its whole fixed schedule.
+      setBotResult({ match: bot, you: playerScore(ex.id, valid), bot: bot.schedule.length });
+      setBotMatch(null);
+      router.replace('/arena-result');
+      return;
+    }
     let recordingSaved: string | null = null;
     if (record && recorded.current.length) {
       recordingSaved = await saveRecording({
@@ -195,9 +225,9 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
       }).catch((e) => `not saved: ${String(e)}`);
     }
     const base = { exerciseId: ex.id, exerciseName: ex.name, kind: ex.kind, secondsPerRep: ex.kind === 'hold' ? ex.secondsPerRep : 0,
-      result, sessionId: sessionId.current, recordingSaved };
+      result, sessionId: sessionId.current!, recordingSaved };
     setLastSet({ ...base, upload: null });
-    const upload = await finishSet({ sessionId: sessionId.current, exerciseId: ex.id, reps: result.reps,
+    const upload = await finishSet({ sessionId: sessionId.current!, exerciseId: ex.id, reps: result.reps,
       flags: battle ? matchFlags(result.flags, approx.current) : result.flags,
       battleId: battle?.id, live: battle?.live });
     setLastSet({ ...base, upload });
@@ -230,7 +260,7 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
           <View style={{ flex: 1 }}>
             <Text style={[type.h3, { textShadowColor: '#000', textShadowRadius: 4 }]}>{ex.name}</Text>
             {ex.tuning === 'untuned' && <Text style={[type.small, { color: color.accent }]}>Beta: thresholds not tuned yet</Text>}
-            {battle && isBetaMatchExercise(ex.id) && <Text style={[type.small, { color: color.accent }]}>Beta match: the camera count is less sure</Text>}
+            {(battle || bot) && isBetaMatchExercise(ex.id) && <Text style={[type.small, { color: color.accent }]}>Beta match: the camera count is less sure</Text>}
           </View>
           {__DEV__ && <Text style={[type.small, { color: color.text }]} accessibilityLabel={`Frames per second ${fps ?? 'unknown'}`}>{fps === null ? '— fps' : `${Math.round(fps)} fps`}</Text>}
           <IconButton name="camera-reverse-outline" label="Switch camera" onPress={() => cam.current?.flip()} disabled={isLive} />
@@ -241,20 +271,23 @@ function RefereeFor({ ex, battle }: { ex: referee.Exercise; battle: { id: string
           ? <LiveLobby lv={lv} me={auth?.user.id ?? ''} checks={checks} setupOk={ready} stage={stage} error={error} onReady={() => getReady(false)}
               onApproximate={() => getReady(true)} spot={<MatchSpot id={ex.id} />} camera={ex.camera} />
           : stage === 'setup' || stage === 'starting'
-          ? <SetupPanel ex={ex} battleSeconds={battle ? battle.ms / 1000 : null} checks={checks} ready={ready} starting={stage === 'starting'} error={error} onStart={() => start(false)}
+          ? <SetupPanel ex={ex} battleSeconds={limitMs ? limitMs / 1000 : null} bot={bot} checks={checks} ready={ready} starting={stage === 'starting'} error={error} onStart={() => start(false)}
               onApproximate={battle ? () => start(true) : null}
               dev={__DEV__ ? { record, setRecord, nativeOverlay, setNativeOverlay } : null} />
-          : <LiveHud ex={ex} live={live} elapsed={elapsed} limitMs={battle?.ms ?? null} stage={stage} recording={record}
+          : <LiveHud ex={ex} live={live} elapsed={elapsed} limitMs={limitMs} stage={stage} recording={record} practice={!!bot}
               onPause={pause} onResume={resume} onFinish={finish}
-              opponent={battle?.live ? <LiveOpponent lv={lv} me={auth?.user.id ?? ''} mine={live} /> : null} />}
+              opponent={battle?.live ? <LiveOpponent lv={lv} me={auth?.user.id ?? ''} mine={live} />
+                : bot ? <BotOpponent m={bot} elapsed={elapsed} you={playerScore(ex.id, live?.valid ?? 0)} /> : null} />}
       </View>
     </SafeAreaView>
   );
 }
 
-function SetupPanel({ ex, battleSeconds, checks, ready, starting, error, onStart, onApproximate, dev }: {
+function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, onStart, onApproximate, dev }: {
   ex: referee.Exercise;
   battleSeconds: number | null;
+  /** Practice vs BOT: who you play (with the BOT badge). */
+  bot: BotMatch | null;
   checks: referee.SetupCheck[] | null;
   ready: boolean;
   starting: boolean;
@@ -266,8 +299,9 @@ function SetupPanel({ ex, battleSeconds, checks, ready, starting, error, onStart
 }) {
   return (
     <View style={[panel, { bottom: space.md }]}>
-      <Text style={type.label}>{battleSeconds ? `Battle · ${battleSeconds} s · starts the clock` : 'Before you start'}</Text>
-      {battleSeconds ? <MatchSpot id={ex.id} /> : <Text style={type.small}>{ex.camera}</Text>}
+      <Text style={type.label}>{bot ? `Practice match · ${battleSeconds} s · starts the clock` : battleSeconds ? `Battle · ${battleSeconds} s · starts the clock` : 'Before you start'}</Text>
+      {bot && <BotLobby m={bot} />}
+      {battleSeconds ? <MatchSpot id={ex.id} copy={bot ? BOT_CAMERA_COPY : undefined} /> : <Text style={type.small}>{ex.camera}</Text>}
       <SafetyNote />
       <View style={{ gap: space.xs }} accessibilityRole="list">
         {(checks ?? []).map((c) => (
@@ -306,7 +340,7 @@ function SetupPanel({ ex, battleSeconds, checks, ready, starting, error, onStart
   );
 }
 
-function LiveHud({ ex, live, elapsed, limitMs, stage, recording, onPause, onResume, onFinish, opponent }: {
+function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPause, onResume, onFinish, opponent }: {
   ex: referee.Exercise;
   live: referee.Live | null;
   elapsed: number;
@@ -314,6 +348,8 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, onPause, onResu
   limitMs: number | null;
   stage: Stage;
   recording: boolean;
+  /** Practice vs BOT: nothing is sent. */
+  practice: boolean;
   onPause: () => void;
   onResume: () => void;
   onFinish: () => void;
@@ -345,7 +381,7 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, onPause, onResu
         )}
         {recording && <Text style={[type.small, { color: color.accent }]}>● Recording landmarks (dev)</Text>}
         {limitMs ? (
-          <Text style={type.small} accessibilityLiveRegion="polite">{stage === 'saving' ? 'Time! Sending your reps…' : 'Battle set: it ends when the time is up.'}</Text>
+          <Text style={type.small} accessibilityLiveRegion="polite">{stage === 'saving' ? (practice ? 'Time!' : 'Time! Sending your reps…') : practice ? 'Practice match: it ends when the time is up.' : 'Battle set: it ends when the time is up.'}</Text>
         ) : (
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button style={{ flex: 1 }} variant="secondary" label={stage === 'paused' ? 'Resume' : 'Pause'} onPress={stage === 'paused' ? onResume : onPause} />
