@@ -1,20 +1,25 @@
 // Camera + on-device pose model (MediaPipe BlazePose via react-native-pose-detection).
 // Needs a development build: Expo Go has no native pose code. See README "AI referee: dev build".
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
-import { JOINT_NAMES, PoseCamera, useCameraPermission, type PoseCameraRef } from 'react-native-pose-detection';
-import { referee } from '@pr/core';
+import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import Constants from 'expo-constants';
+import { JOINT_NAMES, PoseCamera, useCameraPermission, type LogEntry, type PoseCameraRef } from 'react-native-pose-detection';
+import { CAMERA_ATTEMPTS, cameraReport, keepLast, referee, retryCamera, type CameraFailure } from '@pr/core';
 import { Button } from '../components/Button';
 import { color, space, type } from '../theme';
 import type { PoseSourceHandle, PoseSourceProps, SourceInfo } from './types';
 
 export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function PoseSource(
-  { style, detecting, onFrame, onInfo, nativeOverlay, children },
+  { style, detecting, onFrame, onInfo, onFatal, nativeOverlay, children },
   ref,
 ) {
   const perm = useCameraPermission();
   const cam = useRef<PoseCameraRef>(null);
   const info = useRef<SourceInfo | null>(null);
+  // Which CAMERA_ATTEMPTS entry runs. A new value re-mounts PoseCamera (key), so the library starts fresh.
+  const [attempt, setAttempt] = useState(0);
+  const failures = useRef<CameraFailure[]>([]);
+  const logs = useRef<string[]>([]);
   const [fatal, setFatal] = useState<string | null>(null);
 
   useImperativeHandle(ref, () => ({
@@ -36,7 +41,20 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
       />
     );
   }
-  if (fatal) return <Notice style={style} text={`Camera stopped: ${fatal}`} />;
+  // The screen shows the error over everything (onFatal); without it, show the whole text here.
+  if (fatal) return onFatal ? <View style={[{ backgroundColor: '#000' }, style]} /> : <Notice style={style} text={fatal} />;
+
+  const settings = CAMERA_ATTEMPTS[attempt]!;
+  const onError = (code: string, message: string) => {
+    failures.current.push({ attempt, code, message });
+    if (retryCamera(attempt, code)) {
+      setAttempt(attempt + 1);
+      return;
+    }
+    const report = cameraReport({ failures: failures.current, logs: logs.current, device: deviceLine() });
+    setFatal(report);
+    onFatal?.(report);
+  };
 
   const setInfo = (next: SourceInfo) => {
     info.current = next;
@@ -46,9 +64,15 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
   return (
     <View style={[{ overflow: 'hidden', backgroundColor: '#000' }, style]}>
       <PoseCamera
+        key={attempt}
         ref={cam}
         style={StyleSheet.absoluteFill}
         facing="front"
+        delegate={settings.delegate}
+        analysisResolution={settings.analysisResolution}
+        // The detector's own steps (which delegate failed, and why) arrive only as log lines.
+        logLevel={{ detector: 'info', camera: 'warn', engine: 'warn' }}
+        onLog={(entries) => { logs.current = keepLast(logs.current, entries.map(logLine), 40); }}
         detection={detecting}
         data={{ mode: 'live', landmarks: true }}
         overlay={nativeOverlay ? { color: color.accent } : false}
@@ -60,7 +84,7 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
           setInfo({ aspect: Math.min(width, height) / Math.max(width, height), mirrored: e.facing === 'front' });
         }}
         onCameraChange={(e) => info.current && setInfo({ ...info.current, mirrored: e.facing === 'front' })}
-        onError={(e) => e.fatal && setFatal(e.message)}
+        onError={(e) => e.fatal && onError(e.code, e.message)}
         onPose={(p) => {
           const i = info.current;
           if (i) onFrame(referee.fromFlat(p.landmarks, JOINT_NAMES, i.aspect, p.timestamp));
@@ -70,6 +94,18 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
     </View>
   );
 });
+
+function logLine(e: LogEntry): string {
+  const data = e.data ? ` ${JSON.stringify(e.data)}` : '';
+  return `${e.level} ${e.category}: ${e.message}${data}`;
+}
+
+/** Phone and app facts for the copied report. No account data. */
+function deviceLine(): string {
+  const c = Platform.constants as { Brand?: string; Model?: string; Manufacturer?: string };
+  const phone = [c.Manufacturer ?? c.Brand, c.Model].filter(Boolean).join(' ') || 'unknown phone';
+  return `${Platform.OS} ${String(Platform.Version)}, ${phone}, app ${Constants.expoConfig?.version ?? '?'}`;
+}
 
 function Notice({ text, action, style }: { text: string; action?: { label: string; onPress: () => void }; style?: PoseSourceProps['style'] }) {
   return (

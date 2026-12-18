@@ -24,3 +24,4 @@ export * from './streaks';
 export * from './catalog';
 export * from './webTheme';
 export * from './rankEmblem';
+export * from './cameraRecovery';

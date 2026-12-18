@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { STAGES, battleState, macroTargets, mock, opponentOf, overallRank, rankFromXp, timeLeft, type Rank } from '@pr/core';
+import { STAGES, battleState, macroTargets, opponentOf, overallRank, rankFromXp, timeLeft, type Rank } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
@@ -28,7 +28,6 @@ export default function Home() {
   const name = profile?.display_name || 'there';
   const [rank, setRank] = useState<Rank | null>(null);
   const [rankError, setRankError] = useState<string | null>(null);
-  // STUB: last set stays mock until set history is built.
   const { data: food } = useFoodToday(session?.user.id);
   const { data: j, error: jError, reload: jReload } = useJourney(profile);
   const { data: social } = useSocial(session?.user.id);
@@ -75,16 +74,9 @@ export default function Home() {
         </View>
         {!j && jError && <ErrorNote what="load your plan" error={jError} onRetry={jReload} />}
         <Text style={[type.h2, { fontVariant: ['tabular-nums'] }]}>{j?.nextTask ? taskText(j.nextTask) : j ? 'All done this week' : ' '}</Text>
-        {j?.nextTask && !j.pausedNow && (
-          <Button label="Open AI referee" onPress={() => router.push(`/referee/${j.nextTask!.exerciseId}`)}
-            icon={<Ionicons name="camera-outline" size={18} color={color.onAccent} />} />
-        )}
+        {/* Training has no camera; the camera is only for Arena matches. */}
         <Button variant="secondary" label="Your Journey" onPress={() => router.push('/journey')}
           icon={<Ionicons name="map-outline" size={18} color={color.text} />} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Ionicons name="checkmark" size={14} color={color.mint} />
-          <Text style={type.small}>{mock.home.lastSet}</Text>
-        </View>
       </GlassCard>
 
       {invite && social ? (
@@ -100,7 +92,7 @@ export default function Home() {
           <Button label="Open" style={{ borderRadius: radius.md }} onPress={() => router.push('/battle')} />
         </GlassCard>
       ) : (
-        <Button variant="secondary" label="Challenge a friend" onPress={() => router.push('/battle')}
+        <Button variant="secondary" label="1v1 Battle in the Arena" onPress={() => router.push('/battle')}
           icon={<Ionicons name="flash-outline" size={18} color={color.text} />} />
       )}
 

@@ -15,6 +15,11 @@ export type PoseSourceProps = {
   detecting: boolean;
   onFrame: (frame: referee.Frame) => void;
   onInfo: (info: SourceInfo) => void;
+  /**
+   * The camera or pose model could not start, after one automatic retry on safer settings.
+   * Gets the whole copyable report. The screen should show it above everything else.
+   */
+  onFatal?: (report: string) => void;
   /** Dev: also draw the library's own skeleton, to check ours lines up. */
   nativeOverlay?: boolean;
   /** Drawn over the preview. */

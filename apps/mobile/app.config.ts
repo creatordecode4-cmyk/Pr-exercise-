@@ -1,12 +1,23 @@
 // Dynamic part of the Expo config; app.json holds the rest. The store name comes from brand.ts,
 // the one place the temporary name lives.
 import type { ConfigContext, ExpoConfig } from 'expo/config';
+import { withAppBuildGradle } from 'expo/config-plugins';
 import { BRAND } from '../../packages/core/brand.ts';
 
 const CAMERA = 'The camera counts your reps and checks your form; that video never leaves your phone. ' +
   'When you scan a meal, that one photo is sent to our server for nutrition analysis.';
 
-export default ({ config }: ConfigContext): ExpoConfig => ({
+// Store the pose model (.task) uncompressed in the APK. The release APK had it DEFLATED; MediaPipe
+// may need to map the asset straight from the APK. The model is already incompressible, so the APK
+// barely grows. UNVERIFIED as the cause of the camera start failure: removes one suspect.
+const NO_COMPRESS = "androidResources { noCompress 'task' } // pose model: see app.config.ts";
+const withUncompressedModel = (c: ExpoConfig) => withAppBuildGradle(c, (mod) => {
+  if (!mod.modResults.contents.includes(NO_COMPRESS))
+    mod.modResults.contents = mod.modResults.contents.replace(/^android \{\n/m, (m) => `${m}    ${NO_COMPRESS}\n`);
+  return mod;
+});
+
+export default ({ config }: ConfigContext): ExpoConfig => withUncompressedModel({
   ...config,
   name: BRAND.name,
   slug: config.slug ?? 'pr-exercise',
