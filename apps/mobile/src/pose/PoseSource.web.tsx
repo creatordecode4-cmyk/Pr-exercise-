@@ -7,12 +7,13 @@ import type { referee } from '@pr/core';
 import { color, space, type } from '../theme';
 import type { PoseSourceHandle, PoseSourceProps } from './types';
 
-type Replay = { aspect: number; frames: referee.Frame[] };
+// `fatal`: a test-only camera failure report, to check the full-screen error view in a browser.
+type Replay = { aspect: number; frames: referee.Frame[]; fatal?: string };
 const replay = (): Replay | null =>
   process.env.EXPO_PUBLIC_POSE_REPLAY === '1' ? ((globalThis as { __POSE_REPLAY__?: Replay }).__POSE_REPLAY__ ?? null) : null;
 
 export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function PoseSource(
-  { style, detecting, onFrame, onInfo, children },
+  { style, detecting, onFrame, onInfo, onFatal, children },
   ref,
 ) {
   const at = useRef(0);
@@ -22,7 +23,8 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
   const r = replay();
 
   useEffect(() => {
-    if (r) onInfo({ aspect: r.aspect, mirrored: false });
+    if (r?.fatal) onFatal?.(r.fatal);
+    else if (r) onInfo({ aspect: r.aspect, mirrored: false });
   }, [r !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

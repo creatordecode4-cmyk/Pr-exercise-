@@ -1,10 +1,6 @@
 // STUB: static mock data for Phase 1 screens. Revisit when there is a backend / local store.
 import type { Exercise } from './types';
 
-export const home = {
-  lastSet: 'Push-ups done · form 94% · +40 XP',
-};
-
 export const exercises: Exercise[] = [
   { id: 'pushup', name: 'Push-up', group: 'Push', level: 'Medium', muscle: 'chest', best: 42, unit: 'reps' },
   { id: 'diamond_pushup', name: 'Diamond push-up', group: 'Push', level: 'Hard', muscle: 'triceps', best: 24, unit: 'reps' },

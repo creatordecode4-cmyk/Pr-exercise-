@@ -13,6 +13,7 @@ const PoseSource = lazy(() => import('../../pose/PoseSource').then((m) => ({ def
 import type { PoseSourceHandle, SourceInfo } from '../../pose/types';
 import { Skeleton } from '../../components/Skeleton';
 import { Button } from '../../components/Button';
+import { CameraError } from '../../components/CameraError';
 import { usePhoneMotion } from '../../lib/motion';
 import { finishSet, rememberSet, setLastSet, startBattleSet, startSession } from '../../lib/sets';
 import { getBotMatch, setBotMatch, setBotResult, type BotMatch } from '../../lib/arena';
@@ -69,6 +70,9 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   const lv = useLiveBattle(battle?.live ? battle.id : null, auth?.user.id);
   const [stage, setStage] = useState<Stage>('setup');
   const [info, setInfo] = useState<SourceInfo | null>(null);
+  // The camera's fatal report (after PoseSource's own retry). Shown above everything; camKey re-mounts it.
+  const [camFail, setCamFail] = useState<string | null>(null);
+  const [camKey, setCamKey] = useState(0);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [frame, setFrame] = useState<referee.Frame | null>(null);
   const [checks, setChecks] = useState<referee.SetupCheck[] | null>(null);
@@ -243,17 +247,24 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
       <View style={{ flex: 1 }} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
         <Suspense fallback={<View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator color={color.accent} accessibilityLabel="Starting the camera" /></View>}>
         <PoseSource
+          key={camKey}
           ref={cam}
           style={{ flex: 1 }}
           detecting={stage !== 'saving' && stage !== 'paused'}
           onFrame={onFrame}
           onInfo={setInfo}
+          onFatal={setCamFail}
           nativeOverlay={nativeOverlay}
         >
           {info && <Skeleton frame={frame} aspect={info.aspect} mirrored={info.mirrored} width={size.w} height={size.h} bad={bad} />}
         </PoseSource>
         </Suspense>
 
+        {/* Everything below sits over the camera; a camera failure replaces all of it. */}
+        {camFail ? (
+          <CameraError report={camFail} onBack={() => router.back()}
+            onRetry={() => { setCamFail(null); setInfo(null); setCamKey((k) => k + 1); }} />
+        ) : <>
         {/* Top bar */}
         <View style={{ position: 'absolute', top: space.md, left: space.md, right: space.md, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
           <IconButton name="close" label={battle?.live && stage === 'ready' ? 'Leave the live battle' : 'Leave without saving'} onPress={() => router.back()} disabled={isLive || stage === 'saving'} />
@@ -278,6 +289,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
               onPause={pause} onResume={resume} onFinish={finish}
               opponent={battle?.live ? <LiveOpponent lv={lv} me={auth?.user.id ?? ''} mine={live} />
                 : bot ? <BotOpponent m={bot} elapsed={elapsed} you={playerScore(ex.id, live?.valid ?? 0)} /> : null} />}
+        </>}
       </View>
     </SafeAreaView>
   );
