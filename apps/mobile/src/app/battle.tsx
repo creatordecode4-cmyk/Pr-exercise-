@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BOT_CAMERA_COPY, BOT_MATCH_SECONDS, BOT_PRACTICE_NOTE, battleState, isBetaMatchExercise, matchExercises, opponentOf, stateText, timeLeft, type BattleRow, type MatchCameraExercise } from '@pr/core';
+import { BOT_MATCH_SECONDS, battleState, isBetaMatchExercise, matchExercises, opponentOf, stateText, timeLeft, type BattleRow, type MatchCameraExercise } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
@@ -88,8 +88,8 @@ export default function Battle() {
       {startError && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="polite">{startError}</Text>}
 
       <GlassCard style={{ gap: space.xs }}>
-        <Text style={type.small}>{BOT_PRACTICE_NOTE}</Text>
-        <Text style={type.small}>{BOT_CAMERA_COPY} You play {BOT_MATCH_SECONDS} s; most valid reps wins (plank: the longest good hold).</Text>
+        {/* One line, not two that both said "on your phone, nothing uploaded". */}
+        <Text style={type.small}>Practice match vs a BOT: no rank or XP. Your camera counts reps on your phone; nothing is uploaded. {BOT_MATCH_SECONDS} s, most valid reps wins (plank: the longest good hold).</Text>
         {isBetaMatchExercise(exercise) && <Text style={type.small}>Pull-ups are in Beta: the camera count is less sure, so set the phone up carefully.</Text>}
       </GlassCard>
 

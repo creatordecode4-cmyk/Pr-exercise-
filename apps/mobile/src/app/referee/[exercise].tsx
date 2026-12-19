@@ -6,7 +6,7 @@ import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BOT_CAMERA_COPY, canPlayWithoutCamera, formatSeconds, isBetaMatchExercise, matchFlags, playerScore, referee } from '@pr/core';
+import { BOT_CAMERA_COPY, BOT_PRACTICE_NOTE, autoCountdownDue, canPlayWithoutCamera, countdownLeft, formatSeconds, isBetaMatchExercise, matchFlags, playerScore, prestartMode, referee, startButton, type PrestartMode } from '@pr/core';
 import { ApproximateButton, MatchSpot } from '../../components/MatchCheck';
 // Camera + pose model load only when a set starts, not at app start (keeps launch light).
 const PoseSource = lazy(() => import('../../pose/PoseSource').then((m) => ({ default: m.PoseSource })));
@@ -17,7 +17,8 @@ import { CameraError } from '../../components/CameraError';
 import { usePhoneMotion } from '../../lib/motion';
 import { finishSet, rememberSet, setLastSet, startBattleSet, startSession } from '../../lib/sets';
 import { getBotMatch, setBotMatch, setBotResult, type BotMatch } from '../../lib/arena';
-import { BotLobby, BotOpponent } from '../../components/BotPanels';
+import { BotName, BotOpponent } from '../../components/BotPanels';
+import { SetupChecks } from '../../components/SetupChecks';
 import { useAuth } from '../../lib/auth';
 import { useLiveBattle } from '../../lib/live';
 import { LiveLobby, LiveCountdown, LiveOpponent } from '../../components/LivePanels';
@@ -98,6 +99,11 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   stageRef.current = stage;
   const clock = useRef({ runMs: 0, since: 0 });
   const finishRef = useRef<() => void>(() => undefined);
+  // Practice vs BOT: the checks are advice only and a 3 s countdown starts the match (by itself once all checks pass).
+  const mode: PrestartMode = prestartMode({ bot, battle });
+  const [countFrom, setCountFrom] = useState<number | null>(null);
+  const [countNow, setCountNow] = useState(0);
+  const autoUsed = useRef(false);
   // Match: the player skipped the camera check ("approximate count"). Sent as a flag: the server marks the battle
   // for review (no XP until a reviewer clears it).
   const approx = useRef(false);
@@ -122,10 +128,11 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     if (s === 'setup' && info) {
       const w = setupFrames.current;
       w.push(f);
-      while (w.length && f.t - w[0].t > referee.SETUP.WINDOW_MS) w.shift();
-      if (now - lastCheck.current > 250) {
+      while (w.length && f.t - w[0].t > referee.MATCH_SETUP.WINDOW_MS) w.shift();
+      if (now - lastCheck.current > 200) {
         lastCheck.current = now;
-        setChecks(referee.checkSetup(ex, w, { aspect: info.aspect, phoneMotion: motion.current }));
+        // Faster, gentler pre-start thresholds (about 0.5 s hold). The referee's own rep checks are unchanged.
+        setChecks(referee.checkSetup(ex, w, { aspect: info.aspect, phoneMotion: motion.current, tuning: referee.MATCH_SETUP }));
       }
     } else if (s === 'live' && session.current) {
       const l = session.current.push(f);
@@ -144,7 +151,9 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
 
   const start = async (approximate = false) => {
     markSetStarted();
-    if (!info || !(ready || (battle && approximate))) return;
+    if (!info) return;
+    // Practice vs BOT may start with failed checks (advice only); everything else needs them passed.
+    if (mode === 'required' && !(ready || (battle && approximate))) return;
     approx.current = !ready && approximate;
     setError(null);
     if (bot) return begin(info); // practice vs BOT: no server session
@@ -182,6 +191,34 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
       setStage('setup');
     }
   };
+  // Practice countdown: once all checks pass it starts by itself (once per screen); Start / Start anyway starts it too.
+  const counting = countFrom !== null;
+  useEffect(() => {
+    if (stage !== 'setup' || !info) return;
+    if (autoCountdownDue({ mode, ready, autoUsed: autoUsed.current, counting })) {
+      autoUsed.current = true;
+      setCountFrom(Date.now());
+    }
+  }, [mode, ready, counting, stage, info]);
+  useEffect(() => {
+    if (countFrom === null) return;
+    setCountNow(Date.now());
+    const t = setInterval(() => {
+      const now = Date.now();
+      setCountNow(now);
+      if (countdownLeft(countFrom, now) === 0) {
+        clearInterval(t);
+        setCountFrom(null);
+        void start(false);
+      }
+    }, 100);
+    return () => clearInterval(t);
+  }, [countFrom]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onStartPress = () => {
+    if (mode === 'advice') { autoUsed.current = true; setCountFrom(Date.now()); } else void start(false);
+  };
+  const cancelCount = () => { autoUsed.current = true; setCountFrom(null); };
+
   const livePhase = lv.phase.phase;
   useEffect(() => {
     if (!battle?.live || !info || stageRef.current !== 'ready' || livePhase !== 'live' || lv.phase.phase !== 'live') return;
@@ -283,7 +320,9 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
           ? <LiveLobby lv={lv} me={auth?.user.id ?? ''} checks={checks} setupOk={ready} stage={stage} error={error} onReady={() => getReady(false)}
               onApproximate={() => getReady(true)} spot={<MatchSpot id={ex.id} />} camera={ex.camera} />
           : stage === 'setup' || stage === 'starting'
-          ? <SetupPanel ex={ex} battleSeconds={limitMs ? limitMs / 1000 : null} bot={bot} checks={checks} ready={ready} starting={stage === 'starting'} error={error} onStart={() => start(false)}
+          ? <SetupPanel ex={ex} battleSeconds={limitMs ? limitMs / 1000 : null} bot={bot} checks={checks} ready={ready} starting={stage === 'starting'} error={error}
+              mode={mode} countLeft={countFrom === null ? null : countdownLeft(countFrom, countNow)} onCancelCount={cancelCount}
+              onStart={onStartPress}
               onApproximate={battle ? () => start(true) : null}
               dev={__DEV__ ? { record, setRecord, nativeOverlay, setNativeOverlay } : null} />
           : <LiveHud ex={ex} live={live} elapsed={elapsed} limitMs={limitMs} stage={stage} recording={record} practice={!!bot}
@@ -296,7 +335,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   );
 }
 
-function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, onStart, onApproximate, dev }: {
+function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, mode, countLeft, onCancelCount, onStart, onApproximate, dev }: {
   ex: referee.Exercise;
   battleSeconds: number | null;
   /** Practice vs BOT: who you play (with the BOT badge). */
@@ -305,44 +344,62 @@ function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, on
   ready: boolean;
   starting: boolean;
   error: string | null;
+  /** advice: practice vs BOT, Start always on; required: battles and solo sets. */
+  mode: PrestartMode;
+  /** Practice countdown: seconds left, or null when not counting. */
+  countLeft: number | null;
+  onCancelCount: () => void;
   onStart: () => void;
   /** Battle only: start without a passed camera check (approximate, flagged). */
   onApproximate: (() => void) | null;
   dev: { record: boolean; setRecord: (v: boolean) => void; nativeOverlay: boolean; setNativeOverlay: (v: boolean) => void } | null;
 }) {
-  return (
-    <View style={[panel, { bottom: space.md }]}>
-      <Text style={type.label}>{bot ? `Practice match · ${battleSeconds} s · starts the clock` : battleSeconds ? `Battle · ${battleSeconds} s · starts the clock` : 'Before you start'}</Text>
-      {bot && <BotLobby m={bot} />}
-      {battleSeconds ? <MatchSpot id={ex.id} copy={bot ? BOT_CAMERA_COPY : undefined} /> : <Text style={type.small}>{ex.camera}</Text>}
-      <SafetyNote />
-      <View style={{ gap: space.xs }} accessibilityRole="list">
-        {(checks ?? []).map((c) => (
-          <View key={c.id} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }} accessible accessibilityLabel={`${c.label}: ${c.ok ? 'OK' : c.fix}`}>
-            <Ionicons name={c.ok ? 'checkmark-circle' : 'close-circle'} size={18} color={c.ok ? color.mint : color.red} />
-            <View style={{ flex: 1 }}>
-              <Text style={[type.body, { fontFamily: font.bodyBold }]}>{c.label}</Text>
-              {!c.ok && <Text style={type.small}>{c.fix}</Text>}
-            </View>
-          </View>
-        ))}
-        {!checks && <Text style={type.small}>Starting the camera…</Text>}
+  // Small panel: header, the failed checks (max 3 lines), stop-if-pain, Start. Phone-spot tips fold away.
+  const [tips, setTips] = useState(false);
+  const btn = startButton(mode, ready, starting);
+  if (countLeft !== null) {
+    return (
+      <View style={[panel, { bottom: space.md, alignItems: 'center' }]} accessible accessibilityLiveRegion="assertive"
+        accessibilityLabel={`Starting in ${countLeft}`}>
+        <Text style={type.label}>Get in position</Text>
+        <Text style={[type.number, { fontSize: 64, color: color.accent }]}>{countLeft || 'Go'}</Text>
+        {mode === 'advice' && !ready && <Text style={type.small}>Some camera checks still fail: the count may be less sure.</Text>}
+        <Button label="Cancel" variant="secondary" style={{ alignSelf: 'stretch' }} onPress={onCancelCount} />
       </View>
+    );
+  }
+  return (
+    <View style={[panel, { bottom: space.md, gap: space.sm }]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
+        <Text style={type.label}>{bot ? `Practice · ${battleSeconds} s · vs` : battleSeconds ? `Battle · ${battleSeconds} s` : 'Before you start'}</Text>
+        {bot && <BotName name={bot.name} />}
+      </View>
+      <SetupChecks checks={checks} advice={mode === 'advice'} />
+      <SafetyNote compact />
       {error && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="polite">{error}</Text>}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Start set"
-        accessibilityState={{ disabled: !ready || starting }}
-        disabled={!ready || starting}
+        accessibilityLabel={btn.label === 'Start' ? 'Start set' : btn.label}
+        accessibilityHint={mode === 'advice' ? 'Starts a 3 second countdown' : undefined}
+        accessibilityState={{ disabled: !btn.enabled }}
+        disabled={!btn.enabled}
         onPress={onStart}
         style={{ minHeight: touch + 8, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center',
-          backgroundColor: ready ? color.accent : 'rgba(255,255,255,0.08)' }}
+          backgroundColor: btn.enabled ? color.accent : 'rgba(255,255,255,0.08)' }}
       >
-        <Text style={{ fontFamily: font.bodyBold, fontSize: 15, color: ready ? color.onAccent : color.muted }}>
-          {starting ? 'Starting…' : ready ? 'Start' : 'Fix the checks above to start'}
-        </Text>
+        <Text style={{ fontFamily: font.bodyBold, fontSize: 15, color: btn.enabled ? color.onAccent : color.muted }}>{btn.label}</Text>
       </Pressable>
       {onApproximate && checks && !ready && <ApproximateButton onPress={onApproximate} disabled={starting} />}
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: tips }} onPress={() => setTips(!tips)}
+        style={{ minHeight: 36, justifyContent: 'center' }}>
+        <Text style={[type.small, { color: color.blue }]}>{tips ? 'Hide setup tips' : 'Setup tips'}</Text>
+      </Pressable>
+      {tips && (
+        <View style={{ gap: space.xs }}>
+          {battleSeconds ? <MatchSpot id={ex.id} copy={bot ? BOT_CAMERA_COPY : undefined} /> : <Text style={type.small}>{ex.camera}</Text>}
+          {bot && <Text style={type.small}>{BOT_PRACTICE_NOTE}</Text>}
+        </View>
+      )}
       {dev && (
         <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' }}>
           <DevToggle label="Record fixture" on={dev.record} set={dev.setRecord} />

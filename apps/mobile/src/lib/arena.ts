@@ -31,13 +31,17 @@ export type BotMatch = {
 export type BotResult = { match: BotMatch; you: number; bot: number; tap?: boolean };
 
 const NAMES_KEY = 'pr.botNames.v1';
+let lastNames: string[] = [];
 
 /** Builds the bot for one match from your recent sets on this phone (else the level plan, else a default). */
 export async function prepareBotMatch(exerciseId: MatchCameraExercise): Promise<BotMatch> {
   const seconds = BOT_MATCH_SECONDS;
-  const [recent, names] = await Promise.all([recentSets(exerciseId), readNames()]);
+  const [recent, stored] = await Promise.all([recentSets(exerciseId), readNames()]);
+  // If the phone's storage can't be read, fall back to this run's own memory, so the name still never repeats.
+  const names = stored.length ? stored : lastNames;
   const name = pickBotName(names);
-  await AsyncStorage.setItem(NAMES_KEY, JSON.stringify(rememberBotName(names, name))).catch(() => {});
+  lastNames = rememberBotName(names, name);
+  await AsyncStorage.setItem(NAMES_KEY, JSON.stringify(lastNames)).catch(() => {});
   const { target } = botTarget(exerciseId, seconds, recent);
   return { exerciseId, seconds, name, target, schedule: botSchedule(exerciseId, target, seconds) };
 }

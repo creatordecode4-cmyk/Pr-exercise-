@@ -1,7 +1,7 @@
 // Practice bot UI pieces. The BOT badge is ALWAYS shown next to the bot's name (lobby, in-match, result):
 // a bot is never presented as a real person.
 import { Text, View } from 'react-native';
-import { BOT_LABEL, BOT_PRACTICE_NOTE, botScoreAt, formatSeconds } from '@pr/core';
+import { BOT_LABEL, BOT_PRACTICE_NOTE, botLeadText, botScoreAt, formatSeconds } from '@pr/core';
 import { Avatar } from './Avatar';
 import { color, font, type } from '../theme';
 import type { BotMatch } from '../lib/arena';
@@ -45,7 +45,8 @@ export function BotOpponent({ m, elapsed, you }: { m: BotMatch; elapsed: number;
   const hold = m.exerciseId === 'plank';
   const bot = botScoreAt(m.schedule, elapsed);
   const shown = hold ? formatSeconds(bot) : `${bot} valid`;
-  const lead = you > bot ? 'You lead' : you < bot ? `${m.name} leads` : 'Level';
+  // The name is already on this line: "BOT leads", not the name a second time.
+  const lead = botLeadText(you, bot);
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
       accessible accessibilityLabel={`${m.name}, BOT: ${shown}. ${lead}.`}>
