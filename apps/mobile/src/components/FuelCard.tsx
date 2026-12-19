@@ -52,7 +52,7 @@ function Ring({ value, max }: { value: number; max: number }) {
       style={{ width: SIZE, height: SIZE, alignItems: 'center', justifyContent: 'center' }}
     >
       <Svg width={SIZE} height={SIZE} style={{ position: 'absolute' }}>
-        <Circle cx={SIZE / 2} cy={SIZE / 2} r={r} stroke="rgba(255,255,255,0.08)" strokeWidth={STROKE} fill="none" />
+        <Circle cx={SIZE / 2} cy={SIZE / 2} r={r} stroke={color.track} strokeWidth={STROKE} fill="none" />
         <Circle
           cx={SIZE / 2} cy={SIZE / 2} r={r} stroke={value > max && max > 0 ? color.red : color.accent} strokeWidth={STROKE} fill="none"
           strokeLinecap="round" strokeDasharray={`${c} ${c}`} strokeDashoffset={c * (1 - p)}

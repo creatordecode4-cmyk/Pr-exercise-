@@ -87,7 +87,7 @@ export function LiveCountdown({ n }: { n: 3 | 2 | 1 | null }) {
   return (
     <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
       <Text accessibilityLiveRegion="assertive" accessibilityLabel={n === null ? 'Get ready' : String(n)}
-        style={[type.number, { fontSize: n === null ? 48 : 140, color: color.accent, textShadowColor: '#000', textShadowRadius: 12 }]}>
+        style={[type.number, { fontSize: n === null ? 48 : 140, color: color.battle, textShadowColor: '#000', textShadowRadius: 12 }]}>
         {n === null ? 'Get ready' : n}
       </Text>
     </View>
@@ -122,6 +122,6 @@ function compare(mine: referee.Live, theirs: ReturnType<typeof useLiveBattle>['p
 
 const panel = {
   position: 'absolute' as const, left: space.md, right: space.md,
-  backgroundColor: 'rgba(7,11,22,0.86)', borderColor: glass.border, borderWidth: 1, borderRadius: radius.lg,
+  backgroundColor: color.scrim, borderColor: glass.border, borderWidth: 1, borderRadius: radius.lg,
   padding: space.lg, gap: space.md,
 };

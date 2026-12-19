@@ -13,6 +13,7 @@ import { Empty, ErrorBox, Skeleton } from '../../components/States';
 import { db } from '../../lib/db';
 import { useLoad } from '../../lib/hooks';
 import { useMe } from '../../lib/session';
+import { PageIcon } from '../../components/Icons';
 
 const JUDGED = ['done', 'flagged'];
 const clock = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -33,7 +34,7 @@ function Arena() {
   return (
     <>
       <div className="head">
-        <h1>Battle <em className="serif">Arena</em></h1>
+        <h1><PageIcon tab="battle" />Battle <em className="serif">Arena</em></h1>
         <span className="muted">Friends, challenges and replays of your battles.</span>
       </div>
       <p className="banner" role="note">

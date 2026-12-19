@@ -11,7 +11,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#070B16",
+        "backgroundColor": "#0B0C0E",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -58,7 +58,7 @@
         {
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
-          "backgroundColor": "#070B16"
+          "backgroundColor": "#0B0C0E"
         }
       ],
       [
@@ -70,7 +70,7 @@
       ]
     ],
     "scheme": "prexercise",
-    "backgroundColor": "#070B16",
+    "backgroundColor": "#0B0C0E",
     "extra": {
       "eas": {
         "projectId": "2489dce3-d127-4ee7-8a89-fed4622d58b8"

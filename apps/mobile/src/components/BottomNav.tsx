@@ -2,16 +2,17 @@ import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, font, glass, radius, touch } from '../theme';
+import { color, font, radius, surfaceRaised, TAB_HEADER, touch } from '../theme';
 
 type Icon = keyof typeof Ionicons.glyphMap;
 
 // href null = screen not built yet (later phase). Shown disabled, not hidden, so the nav keeps its shape.
 const ITEMS: { label: string; icon: Icon; href: '/home' | '/train' | '/battle' | '/food' | null }[] = [
-  { label: 'Home', icon: 'home-outline', href: '/home' },
-  { label: 'Train', icon: 'swap-horizontal-outline', href: '/train' },
-  { label: 'Battle', icon: 'flash-outline', href: '/battle' },
-  { label: 'Food', icon: 'restaurant-outline', href: '/food' },
+  // Same icon as each screen's header (TAB_HEADER), outline style in the bar.
+  { label: 'Home', icon: `${TAB_HEADER.home.icon}-outline`, href: '/home' },
+  { label: 'Train', icon: `${TAB_HEADER.train.icon}-outline`, href: '/train' },
+  { label: 'Battle', icon: `${TAB_HEADER.battle.icon}-outline`, href: '/battle' },
+  { label: 'Food', icon: `${TAB_HEADER.food.icon}-outline`, href: '/food' },
   { label: 'Ranks', icon: 'trophy-outline', href: null },
 ];
 
@@ -26,14 +27,12 @@ export function BottomNav() {
         paddingTop: 6,
         paddingBottom: Math.max(bottom, 8),
         paddingHorizontal: 8,
-        backgroundColor: color.bg,
-        borderTopWidth: glass.borderWidth,
-        borderTopColor: glass.border,
+        backgroundColor: surfaceRaised,
       }}
     >
       {ITEMS.map(({ label, icon, href }) => {
         const active = href === path;
-        const tint = active ? color.accent : href ? color.muted : 'rgba(165,176,208,0.4)';
+        const tint = active ? color.accent : href ? color.muted : color.disabled;
         return (
           <Pressable
             key={label}
@@ -48,11 +47,11 @@ export function BottomNav() {
               alignItems: 'center',
               justifyContent: 'center',
               borderRadius: radius.md,
-              backgroundColor: active ? 'rgba(255,196,0,0.12)' : 'transparent',
+              backgroundColor: active ? color.accentSoft : 'transparent',
             }}
           >
-            <Ionicons name={icon} size={20} color={tint} />
-            <Text style={{ fontFamily: font.bodyBold, fontSize: 10, marginTop: 2, color: tint }}>{label}</Text>
+            <Ionicons name={icon} size={22} color={tint} />
+            <Text style={{ fontFamily: font.bodyBold, fontSize: 11, marginTop: 2, color: tint }}>{label}</Text>
           </Pressable>
         );
       })}

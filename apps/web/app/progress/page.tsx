@@ -13,6 +13,7 @@ import { db } from '../../lib/db';
 import { useLoad } from '../../lib/hooks';
 import { useJourney } from '../../lib/useJourney';
 import { useMe } from '../../lib/session';
+import { PageIcon } from '../../components/Icons';
 
 const WEEKS = 8;
 const noon = (d: string) => new Date(`${d}T12:00`);
@@ -159,7 +160,7 @@ function Progress() {
   );
 }
 
-function Head() { return <div className="head"><h1>Your <em className="serif">progress</em></h1></div>; }
+function Head() { return <div className="head"><h1><PageIcon tab="progress" />Your <em className="serif">progress</em></h1></div>; }
 
 /** Encouraging, never shaming. */
 function streakLine(current: number, best: number, paused: boolean) {
