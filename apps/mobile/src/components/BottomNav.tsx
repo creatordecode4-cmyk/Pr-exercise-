@@ -2,7 +2,7 @@ import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, font, radius, surfaceRaised, TAB_HEADER, touch } from '../theme';
+import { color, font, radius, TAB_HEADER, touch } from '../theme';
 
 type Icon = keyof typeof Ionicons.glyphMap;
 
@@ -27,7 +27,7 @@ export function BottomNav() {
         paddingTop: 6,
         paddingBottom: Math.max(bottom, 8),
         paddingHorizontal: 8,
-        backgroundColor: surfaceRaised,
+        backgroundColor: color.surfaceRaised,
       }}
     >
       {ITEMS.map(({ label, icon, href }) => {

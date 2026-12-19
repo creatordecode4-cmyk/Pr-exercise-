@@ -1,7 +1,9 @@
 /* Layout and components. Every colour, radius, space, shadow, blur and touch size is a CSS variable from
    packages/core/webTheme.ts (set in layout.tsx). Mobile-first: 48px targets (--touch), safe-area insets, nothing wider than 390px.
-   Look: near-black page, solid cards with no border (--card), one lime accent (--accent) for main buttons and progress,
-   orange (--battle / --flame) only for battle and streak. Controls (buttons, inputs, chips) keep one thin outline so they read
+   Two themes (html[data-theme] = light | dark | system, set before paint from localStorage, default light):
+   solid cards with no border (--card, soft shadow in Light), one accent for main buttons and progress (--accent as
+   text: lime in Dark, deep green in Light; --accent-fill / --grad: lime behind dark text in both), orange
+   (--battle / --flame as text, --battle-fill as a fill) only for battle and streak. Controls (buttons, inputs, chips) keep one thin outline so they read
    as tappable. Blur is 0 now; the .blur rules stay so fixed layers still get a solid background. */
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--bg); }
@@ -46,7 +48,7 @@ html.lite .blur { background: var(--glass-solid); -webkit-backdrop-filter: none;
 .side > button.primary { margin-top: var(--s-md); }
 .side .who { margin-top: auto; display: grid; gap: var(--s-sm); }
 main { padding: var(--s-xxl); max-width: 1200px; width: 100%; min-width: 0; }
-.skip { position: absolute; left: -9999px; min-height: var(--touch); display: inline-flex; align-items: center; } .skip:focus { left: 16px; top: 16px; z-index: 30; background: var(--accent); color: var(--on-accent); padding: 0 var(--s-lg); border-radius: var(--r-sm); }
+.skip { position: absolute; left: -9999px; min-height: var(--touch); display: inline-flex; align-items: center; } .skip:focus { left: 16px; top: 16px; z-index: 30; background: var(--accent-fill); color: var(--on-accent); padding: 0 var(--s-lg); border-radius: var(--r-sm); }
 .topbar, .tabbar { display: none; }
 
 @media (max-width: 800px) {
@@ -217,7 +219,7 @@ button.list-row { width: 100%; text-align: left; font: inherit; cursor: pointer;
 .cal td { padding: 0; text-align: center; border: 0; }
 .cal-day { display: grid; place-items: center; aspect-ratio: 1; max-width: 44px; margin: 0 auto; border-radius: var(--r-sm); font-size: 14px; font-weight: 700;
   color: var(--muted); border: 1px solid transparent; }
-.cal-day.c-done { background: var(--battle); color: var(--on-battle); }
+.cal-day.c-done { background: var(--battle-fill); color: var(--on-battle); }
 .cal-day.c-missed { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--text); border-color: var(--red); }
 .cal-day.c-rest, .cal-day.c-paused { background: var(--control); color: var(--text); }
 .cal-day.c-planned, .cal-day.c-pending { border: 2px dashed var(--accent); color: var(--text); }
@@ -409,7 +411,7 @@ div.cam canvas.cam-avatar[hidden] { display: none; }
 .pg-panel.pg-wide { grid-column: 1 / -1; }
 .pg-panel { margin: 0; display: grid; gap: 4px; justify-items: center; align-content: start; color: var(--text); }
 .pg-cap { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: center; text-align: center; }
-.pg-best { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); }
+.pg-best { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); }
 .pg-screen { width: 100%; height: auto; max-height: 220px; }
 .pg-screen.pg-squat { max-width: 130px; }
 .pg-screen.pg-pushup { max-width: 220px; }
@@ -443,3 +445,7 @@ div.cam canvas.cam-avatar[hidden] { display: none; }
 /* Page title icon chip (PageIcon): a different icon per main screen; Battle wears the battle accent. */
 .page-icon { display: inline-grid; place-items: center; width: 40px; height: 40px; margin-right: 10px; vertical-align: -6px; border-radius: 12px; background: var(--tint); color: var(--accent); }
 .page-icon.battle { background: color-mix(in srgb, var(--battle) 16%, transparent); color: var(--battle); }
+
+/* Theme picker (Light / Dark / Match phone): a small select in the sidebar and the phone top bar. */
+.theme-pick select { width: auto; min-width: var(--touch); padding: 0 10px; font-size: 16px; font-weight: 700; border-radius: var(--r-pill); }
+.side .theme-pick select { width: 100%; }

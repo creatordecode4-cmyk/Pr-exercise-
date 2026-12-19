@@ -112,7 +112,7 @@ export default function FoodScan() {
           {/* Labels list what was detected. The model gives no positions, so they sit along the bottom, not on the food. */}
           <View style={{ position: 'absolute', left: 8, right: 8, bottom: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {phase === 'scanning'
-              ? <Chip label="Reading your meal…" />
+              ? <Chip label="Reading your meal…" style={{ backgroundColor: color.scrim }} />
               : items.map((i) => <Chip key={i.key} label={`${i.name} · ~${roundKcal(i.kcal * i.portion)}`} style={{ backgroundColor: color.scrim }} />)}
           </View>
         </View>

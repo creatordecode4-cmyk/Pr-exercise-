@@ -1,5 +1,5 @@
 // Draws the stick figure (see stick.ts for the smoothing and fitting maths).
-import { referee, web } from '@pr/core';
+import { referee, webCamera } from '@pr/core';
 import { JOINT_LABELS } from './quality';
 import type { Pt } from './stick';
 
@@ -7,7 +7,7 @@ const LIMBS: [string, string][] = [
   ['shoulder', 'elbow'], ['elbow', 'wrist'], ['shoulder', 'hip'], ['hip', 'knee'], ['knee', 'ankle'], ['ankle', 'foot_index'],
 ];
 const ACROSS: [referee.Joint, referee.Joint][] = [['left_shoulder', 'right_shoulder'], ['left_hip', 'right_hip']];
-export const FORM_COLOR: Record<referee.FormLevel, string> = { good: web.camera.good, warn: web.camera.warn, bad: web.camera.bad };
+export const FORM_COLOR: Record<referee.FormLevel, string> = { good: webCamera.good, warn: webCamera.warn, bad: webCamera.bad };
 /** A soft dark edge so the thin lines still read on a bright video. */
 const OUTLINE = 'rgba(8,6,20,.45)';
 /** Lines and head are drawn a little see-through, so the video under them stays visible. */

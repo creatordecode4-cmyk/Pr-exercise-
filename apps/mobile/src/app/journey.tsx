@@ -129,8 +129,8 @@ function StagePath({ stage }: { stage: number }) {
             <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' }}>
               <View style={{ flex: 1, height: 2, backgroundColor: i === 0 ? 'transparent' : i <= stage ? color.accent : color.track }} />
               <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center',
-                backgroundColor: done ? color.accent : 'transparent', borderWidth: 2,
-                borderColor: done || now ? color.accent : color.line }}>
+                backgroundColor: done ? color.accentFill : 'transparent', borderWidth: 2,
+                borderColor: done ? color.accentFill : now ? color.accent : color.line }}>
                 {done && <Ionicons name="checkmark" size={14} color={color.onAccent} />}
                 {now && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color.accent }} />}
               </View>

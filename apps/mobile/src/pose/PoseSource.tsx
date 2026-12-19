@@ -129,7 +129,7 @@ function deviceLine(): string {
 function Notice({ text, action, style }: { text: string; action?: { label: string; onPress: () => void }; style?: PoseSourceProps['style'] }) {
   return (
     <View style={[{ justifyContent: 'center', alignItems: 'center', padding: space.xl, gap: space.lg, backgroundColor: '#000' }, style]}>
-      <Text style={[type.body, { textAlign: 'center', color: color.muted }]}>{text}</Text>
+      <Text style={[type.body, { textAlign: 'center', color: color.camMuted }]}>{text}</Text>
       {action && <Button label={action.label} onPress={action.onPress} />}
     </View>
   );

@@ -39,7 +39,7 @@ export function LiveLobby({ lv, me, checks, setupOk, stage, error, onReady, onAp
   };
 
   return (
-    <View style={[panel, { bottom: space.md }]}>
+    <View style={[panel(), { bottom: space.md }]}>
       <Text style={type.label}>Live battle{b ? ` · ${b.duration_s} s` : ''}</Text>
       <SafetyNote compact />
       {!b ? <Text style={type.small}>{lv.error ? `Could not load the battle: ${lv.error}` : 'Loading…'}</Text>
@@ -85,7 +85,7 @@ export function LiveCountdown({ n }: { n: 3 | 2 | 1 | null }) {
   return (
     <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
       <Text accessibilityLiveRegion="assertive" accessibilityLabel={n === null ? 'Get ready' : String(n)}
-        style={[type.number, { fontSize: n === null ? 48 : 140, color: color.battle, textShadowColor: '#000', textShadowRadius: 12 }]}>
+        style={[type.number, { fontSize: n === null ? 48 : 140, color: color.battleFill, textShadowColor: '#000', textShadowRadius: 12 }]}>
         {n === null ? 'Get ready' : n}
       </Text>
     </View>
@@ -118,8 +118,9 @@ function compare(mine: referee.Live, theirs: ReturnType<typeof useLiveBattle>['p
   return previewLeader(fake, theirs);
 }
 
-const panel = {
+/** A panel over the camera. A function: it reads the live (theme) colours. */
+const panel = () => ({
   position: 'absolute' as const, left: space.md, right: space.md,
   backgroundColor: color.scrim, borderColor: glass.border, borderWidth: 1, borderRadius: radius.lg,
   padding: space.lg, gap: space.md,
-};
+});
