@@ -1,5 +1,6 @@
 // Live battle UI pieces for the referee screen: lobby (setup + Ready), the synced 3-2-1, and the opponent's live counter.
 import { SafetyNote } from './SafetyNote';
+import { SetupChecks } from './SetupChecks';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { previewLeader, previewScore, toWire, type referee, type Link } from '@pr/core';
@@ -40,7 +41,7 @@ export function LiveLobby({ lv, me, checks, setupOk, stage, error, onReady, onAp
   return (
     <View style={[panel, { bottom: space.md }]}>
       <Text style={type.label}>Live battle{b ? ` · ${b.duration_s} s` : ''}</Text>
-      <SafetyNote />
+      <SafetyNote compact />
       {!b ? <Text style={type.small}>{lv.error ? `Could not load the battle: ${lv.error}` : 'Loading…'}</Text>
         : !open ? (
           <>
@@ -63,10 +64,7 @@ export function LiveLobby({ lv, me, checks, setupOk, stage, error, onReady, onAp
               </Text>
             )}
             {spot ?? <Text style={type.small}>{camera}</Text>}
-            {(checks ?? []).filter((c) => !c.ok).map((c) => (
-              <Text key={c.id} style={[type.small, { color: color.red }]}>✕ {c.label}: {c.fix}</Text>
-            ))}
-            {checks === null && <Text style={type.small}>Starting the camera…</Text>}
+            <SetupChecks checks={checks} advice={false} />
             {error && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="polite">{error}</Text>}
             {stage === 'ready'
               ? <Text style={[type.body, { fontFamily: font.bodyBold }]}>You're ready. {b.status === 'live' ? 'Starting…' : `Waiting for ${lv.friend}…`}</Text>

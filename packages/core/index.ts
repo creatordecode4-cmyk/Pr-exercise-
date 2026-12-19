@@ -26,3 +26,4 @@ export * from './webTheme';
 export * from './rankEmblem';
 export * from './cameraRecovery';
 export * from './tapCount';
+export * from './prestart';
