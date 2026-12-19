@@ -200,7 +200,7 @@ export default function Train() {
   if (!state) {
     return (
       <Screen>
-        <Heading text="Train" highlight="Train" />
+        <Heading tab="train" text="Train" highlight="Train" />
         <Text style={type.small} accessibilityLiveRegion="polite">Loading your plan…</Text>
       </Screen>
     );
@@ -245,7 +245,7 @@ export default function Train() {
     <Screen>
       <View style={{ gap: space.xs }}>
         <Text style={type.label}>{PRACTICE_LABEL}</Text>
-        <Heading text="Train" highlight="Train" />
+        <Heading tab="train" text="Train" highlight="Train" />
         <Text style={type.small}>{TRAIN_NOTE}</Text>
       </View>
 

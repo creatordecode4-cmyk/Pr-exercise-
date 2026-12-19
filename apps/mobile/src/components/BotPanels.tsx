@@ -1,7 +1,7 @@
 // Practice bot UI pieces. The BOT badge is ALWAYS shown next to the bot's name (lobby, in-match, result):
 // a bot is never presented as a real person.
 import { Text, View } from 'react-native';
-import { BOT_LABEL, BOT_PRACTICE_NOTE, botScoreAt, formatSeconds } from '@pr/core';
+import { BOT_LABEL, BOT_PRACTICE_NOTE, botLeadText, botScoreAt, formatSeconds } from '@pr/core';
 import { Avatar } from './Avatar';
 import { color, font, type } from '../theme';
 import type { BotMatch } from '../lib/arena';
@@ -9,8 +9,8 @@ import type { BotMatch } from '../lib/arena';
 export function BotBadge() {
   return (
     <View accessibilityLabel="bot, not a real person" style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6,
-      backgroundColor: '#2F56D6' /* white text 6.1:1 */ }}>
-      <Text style={{ fontFamily: font.bodyBold, fontSize: 11, letterSpacing: 1, color: '#fff' }}>{BOT_LABEL}</Text>
+      backgroundColor: color.blueFill /* white text 6.1:1 */ }}>
+      <Text style={{ fontFamily: font.bodyBold, fontSize: 11, letterSpacing: 1, color: color.onFill }}>{BOT_LABEL}</Text>
     </View>
   );
 }
@@ -45,7 +45,8 @@ export function BotOpponent({ m, elapsed, you }: { m: BotMatch; elapsed: number;
   const hold = m.exerciseId === 'plank';
   const bot = botScoreAt(m.schedule, elapsed);
   const shown = hold ? formatSeconds(bot) : `${bot} valid`;
-  const lead = you > bot ? 'You lead' : you < bot ? `${m.name} leads` : 'Level';
+  // The name is already on this line: "BOT leads", not the name a second time.
+  const lead = botLeadText(you, bot);
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
       accessible accessibilityLabel={`${m.name}, BOT: ${shown}. ${lead}.`}>

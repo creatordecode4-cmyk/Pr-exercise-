@@ -1,22 +1,17 @@
-import { Platform, View, type ViewProps } from 'react-native';
-import { glass, radius, space } from '../theme';
+import { View, type ViewProps } from 'react-native';
+import { color, radius, space, surface } from '../theme';
 
-// Shortcut: real backdrop blur only on web. On native the cards sit on a flat background, so blur
-// would be invisible. Revisit with expo-blur when a card overlays imagery or scrolling content.
-const webBlur = Platform.OS === 'web' ? ({ backdropFilter: `blur(${glass.blur}px)` } as object) : null;
+/** Card outline, only where it means something: the opponent (blue), the winner (accent), battle (orange), an error (red). */
+export type CardTone = 'blue' | 'accent' | 'battle' | 'red';
+const TONE: Record<CardTone, string> = { blue: color.blueLine, accent: color.accent, battle: color.battle, red: color.redLine };
 
-export function GlassCard({ style, ...rest }: ViewProps) {
+/** Solid card: one flat surface, no border, no blur (the new look has fewer glass layers). Name kept so screens stay as they are. */
+export function GlassCard({ style, tone, ...rest }: ViewProps & { tone?: CardTone }) {
   return (
     <View
       style={[
-        {
-          backgroundColor: glass.fill,
-          borderColor: glass.border,
-          borderWidth: glass.borderWidth,
-          borderRadius: radius.lg,
-          padding: space.lg,
-        },
-        webBlur,
+        { backgroundColor: surface, borderRadius: radius.lg, padding: space.lg },
+        tone ? { borderWidth: 1.5, borderColor: TONE[tone] } : null,
         style,
       ]}
       {...rest}

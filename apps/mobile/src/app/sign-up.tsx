@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, Switch, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { AGE_GATE_TEXT, MIN_AGE } from '@pr/core';
 import { TextLink } from '../components/TextLink';
@@ -11,7 +11,7 @@ import { Button } from '../components/Button';
 import { GlassCard } from '../components/GlassCard';
 import { supabase } from '../lib/supabase';
 import { signInWithGoogle, useAuth } from '../lib/auth';
-import { color, space, touch, type } from '../theme';
+import { color, font, glass, radius, space, touch, type } from '../theme';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -77,11 +77,24 @@ export default function SignUp() {
       )}
 
       {mode === 'signUp' && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: touch }}>
-          <Switch value={oldEnough} onValueChange={setOldEnough} accessibilityLabel={`I am ${MIN_AGE} or older`}
-            trackColor={{ true: color.accent, false: '#3A4057' }} thumbColor={color.text} />
-          <Text style={[type.body, { flex: 1 }]}>I am {MIN_AGE} or older</Text>
-        </View>
+        // One tap: the whole row is the checkbox (large target). Same rule and wording as before.
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: oldEnough }}
+          aria-checked={oldEnough}
+          accessibilityLabel={`I am ${MIN_AGE} or older`}
+          accessibilityHint={`PR Exercise is for people ${MIN_AGE} and older`}
+          onPress={() => { setOldEnough(!oldEnough); if (errors.form === AGE_GATE_TEXT) setErrors({}); }}
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: touch + 16,
+            paddingHorizontal: space.lg, borderRadius: radius.md, borderWidth: 1.5,
+            borderColor: oldEnough ? color.accent : glass.border, backgroundColor: pressed ? 'rgba(255,255,255,0.06)' : glass.fill })}
+        >
+          <Ionicons name={oldEnough ? 'checkbox' : 'square-outline'} size={28} color={oldEnough ? color.accent : color.muted} />
+          <View style={{ flex: 1 }}>
+            <Text style={[type.body, { fontFamily: font.bodyBold }]}>I am {MIN_AGE} or older</Text>
+            <Text style={type.small}>Tap to confirm. PR Exercise is for people {MIN_AGE} and older.</Text>
+          </View>
+        </Pressable>
       )}
       <TextLink label="How we use your data (privacy policy)" onPress={() => router.push('/privacy')} style={{ color: color.blue }} />
 

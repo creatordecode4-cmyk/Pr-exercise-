@@ -25,7 +25,7 @@ function Row({ label, value, onChange, disabled }: { label: string; value: boole
     <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space.md }}>
       <Text style={[type.body, { flex: 1 }]}>{label}</Text>
       <Switch value={value} onValueChange={onChange} disabled={disabled} accessibilityLabel={label}
-        trackColor={{ true: color.accent, false: '#3A4057' }} thumbColor={color.text} />
+        trackColor={{ true: color.accent, false: color.off }} thumbColor={color.text} />
     </View>
   );
 }

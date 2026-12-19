@@ -127,14 +127,14 @@ function StagePath({ stage }: { stage: number }) {
         return (
           <View key={s} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' }}>
-              <View style={{ flex: 1, height: 2, backgroundColor: i === 0 ? 'transparent' : i <= stage ? color.accent : 'rgba(255,255,255,0.12)' }} />
+              <View style={{ flex: 1, height: 2, backgroundColor: i === 0 ? 'transparent' : i <= stage ? color.accent : color.track }} />
               <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center',
                 backgroundColor: done ? color.accent : 'transparent', borderWidth: 2,
-                borderColor: done || now ? color.accent : 'rgba(255,255,255,0.2)' }}>
+                borderColor: done || now ? color.accent : color.line }}>
                 {done && <Ionicons name="checkmark" size={14} color={color.onAccent} />}
                 {now && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color.accent }} />}
               </View>
-              <View style={{ flex: 1, height: 2, backgroundColor: i === STAGES.length - 1 ? 'transparent' : i < stage ? color.accent : 'rgba(255,255,255,0.12)' }} />
+              <View style={{ flex: 1, height: 2, backgroundColor: i === STAGES.length - 1 ? 'transparent' : i < stage ? color.accent : color.track }} />
             </View>
             <Text style={[type.small, { fontSize: 11, color: now ? color.accent : done ? color.text : color.muted, fontFamily: now ? font.bodyBold : font.body }]}>{s}</Text>
           </View>
@@ -155,7 +155,7 @@ function WeekStrip({ week, today }: { week: PlannedDay[]; today: string }) {
         return (
           <View key={w} accessible accessibilityLabel={`${w}: ${day ? (day.kind === 'test' ? 'test' : 'training') : 'rest'}${isToday ? ', today' : ''}`}
             style={{ flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: radius.md - 6,
-              backgroundColor: day ? 'rgba(255,196,0,0.12)' : 'transparent', borderWidth: isToday ? 1 : 0, borderColor: color.accent }}>
+              backgroundColor: day ? color.accentSoft : 'transparent', borderWidth: isToday ? 1 : 0, borderColor: color.accent }}>
             <Text style={[type.small, { fontSize: 11 }]}>{w}</Text>
             <Ionicons name={day ? (day.kind === 'test' ? 'stopwatch-outline' : 'barbell-outline') : 'moon-outline'} size={14}
               color={day ? color.accent : color.muted} />

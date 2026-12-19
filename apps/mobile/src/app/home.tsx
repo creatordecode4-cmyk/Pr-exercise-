@@ -56,9 +56,10 @@ export default function Home() {
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <View style={{ flex: 1 }}>
           <Text style={type.label}>{j ? `Active weeks · ${j.plan.active_weeks}` : ' '}</Text>
-          <Heading text={`Hey ${name}`} highlight={name} />
+          <Heading tab="home" text={`Hey ${name}`} highlight={name} />
         </View>
-        <Chip label={j ? `${j.streak}-day streak` : '–'} icon={<Ionicons name="flame-outline" size={14} color={color.red} />} style={{ marginRight: space.sm }} />
+        {/* Only a real streak; no placeholder dash while it loads or when it can't load. */}
+        {j && <Chip label={`${j.streak}-day streak`} icon={<Ionicons name="flame-outline" size={14} color={color.red} />} style={{ marginRight: space.sm }} />}
         <Pressable onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="Settings"
           style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
           <Avatar name={name} />
@@ -80,7 +81,7 @@ export default function Home() {
       </GlassCard>
 
       {invite && social ? (
-        <GlassCard style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, borderColor: 'rgba(77,124,255,0.35)' }}>
+        <GlassCard tone="blue" style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <Avatar name={cardName(social.cards[opponentOf(invite, social.me)])} ring="blue" />
           <View style={{ flex: 1 }}>
             <Text style={type.h3}>

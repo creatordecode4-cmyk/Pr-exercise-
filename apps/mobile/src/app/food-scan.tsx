@@ -113,7 +113,7 @@ export default function FoodScan() {
           <View style={{ position: 'absolute', left: 8, right: 8, bottom: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {phase === 'scanning'
               ? <Chip label="Reading your meal…" />
-              : items.map((i) => <Chip key={i.key} label={`${i.name} · ~${roundKcal(i.kcal * i.portion)}`} style={{ backgroundColor: 'rgba(7,11,22,0.75)' }} />)}
+              : items.map((i) => <Chip key={i.key} label={`${i.name} · ~${roundKcal(i.kcal * i.portion)}`} style={{ backgroundColor: color.scrim }} />)}
           </View>
         </View>
       )}
@@ -121,7 +121,7 @@ export default function FoodScan() {
       {phase === 'review' && (
         <>
           {notice && (
-            <GlassCard style={{ borderColor: 'rgba(255,84,112,0.4)' }}>
+            <GlassCard tone="red">
               <Text accessibilityLiveRegion="polite" style={type.body}>{notice}</Text>
             </GlassCard>
           )}

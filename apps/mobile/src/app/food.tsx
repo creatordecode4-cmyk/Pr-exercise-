@@ -33,7 +33,7 @@ export default function Food() {
 
   return (
     <Screen>
-      <Heading text="Your fuel" highlight="fuel" />
+      <Heading tab="food" text="Your fuel" highlight="fuel" />
       <FuelCard eaten={day?.totals ?? null} target={target} />
 
       <GlassCard style={{ gap: space.md }}>

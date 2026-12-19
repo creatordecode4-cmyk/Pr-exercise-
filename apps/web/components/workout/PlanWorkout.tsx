@@ -15,7 +15,7 @@ import {
   clearDraft, loadDraft, loadPlan, localDate, recordSession, saveDraft, setLevelDebug, type Loaded, type Recorded, type Remote,
 } from '../../lib/plan/store';
 import { useMe } from '../../lib/session';
-import { WorkoutIcon } from '../Icons';
+import { PageIcon, WorkoutIcon } from '../Icons';
 
 function useRemote(userId: string): Remote | null {
   return useMemo(() => {
@@ -213,7 +213,7 @@ export function PlanWorkout({ debug }: { debug: boolean }) {
     <div className="stack" style={{ gap: 'var(--s-lg)', maxWidth: 720 }}>
       <div className="stack" style={{ gap: 4 }}>
         <span className="label">{PRACTICE_LABEL}</span>
-        <h1 style={{ margin: 0 }}>Start <em className="serif">workout</em></h1>
+        <h1 style={{ margin: 0 }}><PageIcon tab="train" />Start <em className="serif">workout</em></h1>
         <p style={{ margin: 0 }}><strong>{PLAN_LEVEL_NAME[state.level]}</strong> · Day {state.nextDay} of 3: {day.title}</p>
         <p className="muted small" style={{ margin: 0 }}>{progressText(state)} · Practice streak: {streak} {streak === 1 ? 'day' : 'days'}</p>
         <p className="muted small" style={{ margin: 0 }}>Tick each set when you finish it and set the number you really did. Goal met = every exercise reaches the low end of its target. {SAFETY_NOTE}</p>

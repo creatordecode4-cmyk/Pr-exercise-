@@ -66,8 +66,8 @@ export default function TapMatch() {
     <Screen nav={false}>
       <Heading text="Play without camera" highlight="without camera" />
       <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }} accessible accessibilityLabel={TAP_PRACTICE_LABEL}>
-        <Ionicons name="hand-left-outline" size={16} color={color.accent} />
-        <Text style={[type.body, { flex: 1, color: color.accent, fontFamily: font.bodyBold }]}>{TAP_PRACTICE_LABEL}</Text>
+        <Ionicons name="hand-left-outline" size={16} color={color.battle} />
+        <Text style={[type.body, { flex: 1, color: color.battle, fontFamily: font.bodyBold }]}>{TAP_PRACTICE_LABEL}</Text>
       </View>
       <Text style={type.small}>
         {exerciseName(m.exerciseId)} · {m.seconds} s. {plank
@@ -112,11 +112,11 @@ function BigButton({ label, sub, onPress, active }: { label: string; sub: string
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label}. ${sub}`}
       style={({ pressed }) => ({
         minHeight: 240, borderRadius: radius.xl, alignItems: 'center', justifyContent: 'center', gap: space.sm,
-        backgroundColor: active ? color.mint : color.accent, opacity: pressed ? 0.8 : 1,
+        backgroundColor: active ? color.mint : color.battle, opacity: pressed ? 0.8 : 1,
       })}>
-      <Text style={{ fontFamily: font.headingBlack, fontSize: 64, color: color.onAccent, fontVariant: ['tabular-nums'] }}>{sub.replace(/^You: /, '').split(' ')[0]}</Text>
-      <Text style={{ fontFamily: font.bodyBold, fontSize: 18, color: color.onAccent }}>{label}</Text>
-      <Text style={{ fontFamily: font.body, fontSize: 14, color: color.onAccent }}>{sub}</Text>
+      <Text style={{ fontFamily: font.headingBlack, fontSize: 64, color: color.onBattle, fontVariant: ['tabular-nums'] }}>{sub.replace(/^You: /, '').split(' ')[0]}</Text>
+      <Text style={{ fontFamily: font.bodyBold, fontSize: 18, color: color.onBattle }}>{label}</Text>
+      <Text style={{ fontFamily: font.body, fontSize: 14, color: color.onBattle }}>{sub}</Text>
     </Pressable>
   );
 }
