@@ -40,21 +40,37 @@ export function BotLobby({ m }: { m: BotMatch }) {
   );
 }
 
-/** In-match line: the bot's score at this moment, from its fixed schedule (never from your count). */
-export function BotOpponent({ m, elapsed, you }: { m: BotMatch; elapsed: number; you: number }) {
+/**
+ * Race HUD, top of the screen: You vs BOT as two bars, and who leads. The bot's score comes from its fixed schedule,
+ * never from your count. Bars are scaled to the leader, so the bot's target stays hidden.
+ */
+export function RaceBars({ m, elapsed, you }: { m: BotMatch; elapsed: number; you: number }) {
   const hold = m.exerciseId === 'plank';
   const bot = botScoreAt(m.schedule, elapsed);
-  const shown = hold ? formatSeconds(bot) : `${bot} valid`;
-  // The name is already on this line: "BOT leads", not the name a second time.
+  const top = Math.max(you, bot, 1);
+  const show = (v: number) => (hold ? formatSeconds(v) : String(v));
   const lead = botLeadText(you, bot);
   return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
-      accessible accessibilityLabel={`${m.name}, BOT: ${shown}. ${lead}.`}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
-        <BotName name={m.name} />
-        <Text style={[type.body, { fontFamily: font.bodyBold, color: color.blue }]}>{shown}</Text>
+    <View accessible accessibilityLiveRegion="polite" accessibilityLabel={`You ${show(you)}, ${m.name} BOT ${show(bot)}. ${lead}.`}
+      style={{ gap: 4, padding: 8, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.6)' }}>
+      <Bar label="You" value={show(you)} share={you / top} fill={color.accentFill} />
+      <Bar label={m.name} value={show(bot)} share={bot / top} fill={color.blueFill} bot />
+      <Text style={[type.small, { fontFamily: font.bodyBold, color: color.camText, textAlign: 'center' }]}>{lead}</Text>
+    </View>
+  );
+}
+
+function Bar({ label, value, share, fill, bot }: { label: string; value: string; share: number; fill: string; bot?: boolean }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <View style={{ width: 128, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <Text numberOfLines={1} style={[type.small, { fontFamily: font.bodyBold, color: color.camText, flexShrink: 1 }]}>{label}</Text>
+        {bot && <BotBadge />}
       </View>
-      <Text style={type.small}>{lead}</Text>
+      <View style={{ flex: 1, height: 12, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.18)', overflow: 'hidden' }}>
+        <View style={{ width: `${Math.round(Math.max(0, Math.min(1, share)) * 100)}%`, height: '100%', borderRadius: 6, backgroundColor: fill }} />
+      </View>
+      <Text style={[type.small, { fontFamily: font.bodyBold, color: color.camText, minWidth: 36, textAlign: 'right' }]}>{value}</Text>
     </View>
   );
 }

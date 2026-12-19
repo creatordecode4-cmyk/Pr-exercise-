@@ -3,7 +3,7 @@
 // and never looks at the player's live count.
 import { MIN_REP_MS } from './referee/engine.ts';
 import { EXERCISES } from './referee/exercises/index.ts';
-import { LEVEL_PLANS, type PlanLevel } from './plan/levels.ts';
+import type { PlanLevel } from './plan/levels.ts';
 import { MATCH_CAMERA_EXERCISES, type MatchCameraExercise } from './referee/support/config.ts';
 
 export type Rng = () => number;
@@ -51,24 +51,43 @@ export function pickBotName(recent: readonly string[], rng: Rng = Math.random): 
 /** `recent` with `name` added, trimmed to the names that still matter. */
 export const rememberBotName = (recent: readonly string[], name: string) => [...recent, name].slice(-BOT_NAME_MEMORY);
 
-/** Used only when there is no recent set and no plan target. Seconds for plank. */
-export const BOT_DEFAULT_TARGET: Record<MatchCameraExercise, number> = { pushup: 10, squat: 15, pullup: 4, plank: 30 };
+/** How hard the practice BOT pushes. Picked on the Arena start screen; Hard by default. */
+export type BotDifficulty = 'easy' | 'normal' | 'hard' | 'insane';
+export const BOT_DIFFICULTIES: readonly BotDifficulty[] = ['easy', 'normal', 'hard', 'insane'];
+export const DEFAULT_BOT_DIFFICULTY: BotDifficulty = 'hard';
+export const BOT_DIFFICULTY_LABEL: Record<BotDifficulty, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard', insane: 'Insane' };
 
-/** The low end of this exercise's target in a level plan (the first time it appears), or null. */
-export function planTarget(exerciseId: string, level: PlanLevel = 'beginner'): number | null {
-  for (const day of LEVEL_PLANS[level].days) {
-    const ex = day.exercises.find((e) => e.key === exerciseId);
-    if (ex) return ex.repsLow;
-  }
-  return null;
-}
+/**
+ * On top of the base (your recent best, never below the level baseline): a random bonus in [lo, hi], and at least
+ * base x mult. Small bases get the bonus (+3..5 on Hard), big ones the ratio (x1.15 on Hard), so it stays a race.
+ */
+export const BOT_DIFFICULTY: Record<BotDifficulty, { lo: number; hi: number; mult: number }> = {
+  easy: { lo: 0, hi: 0, mult: 1 },
+  normal: { lo: 1, hi: 2, mult: 1 },
+  hard: { lo: 3, hi: 5, mult: 1.15 },
+  insane: { lo: 6, hi: 9, mult: 1.3 },
+};
+
+/**
+ * The bot's floor with no history (the first match), for a Beginner: reps in a 60 s match, plank seconds. Higher
+ * levels (from the Train tab) scale it by BOT_LEVEL_FACTOR. The bot never ends below this (unless the match is too
+ * short to fit it: then it fills the match).
+ */
+export const BOT_BASELINE: Record<MatchCameraExercise, number> = { pushup: 15, squat: 25, pullup: 5, plank: 45 };
+export const BOT_LEVEL_FACTOR: Record<PlanLevel, number> = { beginner: 1, intermediate: 1.3, advanced: 1.6 };
+
+/** The level baseline for this exercise and level (rounded). */
+export const botBaseline = (exerciseId: MatchCameraExercise, level: PlanLevel = 'beginner') =>
+  Math.round(BOT_BASELINE[exerciseId] * BOT_LEVEL_FACTOR[level]);
 
 /** The player's recent sets of one exercise, kept on the phone. `holdS` is plank seconds (0 for reps). */
 export type RecentSet = { valid: number; holdS: number };
 
 const BOT_START_MS = 1500; // getting into position before the first rep
-const BOT_END_SHARE = 0.92; // the last rep lands at about 92% of the match
-const BOT_JITTER = 0.3; // each gap is the even gap +/- 30%
+const BOT_END_SHARE = 0.92; // the last rep lands by about 92% of the match
+const BOT_JITTER = 0.3; // room kept for pacing: every average gap is at least MIN_REP_MS / (1 - BOT_JITTER)
+const BOT_GAP_JITTER = 0.12; // each gap +/- 12% on top of the pacing curve
+const BOT_SURGE_MAX = 0.6; // pacing curve strength: 0 = steady, 0.6 = fast start, slow middle, sprint finish
 
 /** The most reps a human-like schedule can fit: every gap stays >= MIN_REP_MS even at the shortest jitter. */
 export function maxBotReps(durationS: number): number {
@@ -77,33 +96,32 @@ export function maxBotReps(durationS: number): number {
 }
 
 /**
- * The bot's target, fixed before the match: the player's most recent set of this exercise (plank: the best recent
- * hold in seconds), else the level-plan target, else a default; then +1 or +2. Capped by what fits in the match.
+ * The bot's target, fixed before the match: max(your recent best of this exercise, the level baseline), then the
+ * difficulty on top (BOT_DIFFICULTY). Capped by what fits in the match. `from` says which one was the base.
  */
 export function botTarget(
   exerciseId: MatchCameraExercise,
   durationS: number,
   recent: readonly RecentSet[],
-  opts: { level?: PlanLevel; rng?: Rng } = {},
-): { target: number; from: 'recent' | 'plan' | 'default' } {
+  opts: { level?: PlanLevel; difficulty?: BotDifficulty; rng?: Rng } = {},
+): { target: number; from: 'recent' | 'baseline'; baseline: number } {
   const rng = opts.rng ?? Math.random;
   const hold = EXERCISES[exerciseId].kind === 'hold';
-  const last = recent.length ? recent[recent.length - 1] : null;
-  const fromRecent = hold
-    ? Math.max(0, ...recent.map((r) => r.holdS))
-    : last?.valid ?? 0;
-  const plan = planTarget(exerciseId, opts.level);
-  const [base, from] = fromRecent > 0 ? [fromRecent, 'recent' as const]
-    : plan !== null ? [plan, 'plan' as const]
-    : [BOT_DEFAULT_TARGET[exerciseId], 'default' as const];
-  const plus = rng() < 0.5 ? 1 : 2;
+  const best = Math.max(0, ...recent.map((r) => (hold ? r.holdS : r.valid)).filter((v) => Number.isFinite(v)));
+  const baseline = botBaseline(exerciseId, opts.level);
+  const [base, from] = best > baseline ? [Math.round(best), 'recent' as const] : [baseline, 'baseline' as const];
+  const d = BOT_DIFFICULTY[opts.difficulty ?? DEFAULT_BOT_DIFFICULTY];
+  const bonus = d.lo + Math.min(d.hi - d.lo, Math.floor(rng() * (d.hi - d.lo + 1)));
   const cap = hold ? durationS : maxBotReps(durationS);
-  return { target: Math.min(cap, Math.round(base) + plus), from };
+  return { target: Math.min(cap, Math.max(base + bonus, Math.round(base * d.mult))), from, baseline };
 }
 
 /**
- * When the bot scores, in ms from the match start (one entry per rep, or per second of plank hold).
- * Reps: spread from ~1.5 s to ~92% of the match with jitter, every gap >= MIN_REP_MS, never more than `target`.
+ * When the bot scores, in ms from the match start (one entry per rep, or per second of plank hold). Fixed before the
+ * match from `rng` (seed it for a repeatable match); it never looks at the player's live count.
+ * Reps: from ~1.5 s to ~92% of the match, exactly `target` of them (when they fit: maxBotReps), every gap >=
+ * MIN_REP_MS. The pacing curve varies per match: sometimes steady, sometimes a fast start, a slower middle and a
+ * sprint at the end, so the lead can change hands.
  * Plank: one tick a second after a short start delay; the hold ends at `target` seconds (never past the match end).
  */
 export function botSchedule(exerciseId: MatchCameraExercise, target: number, durationS: number, rng: Rng = Math.random): number[] {
@@ -112,17 +130,44 @@ export function botSchedule(exerciseId: MatchCameraExercise, target: number, dur
   if (!n) return [];
   if (EXERCISES[exerciseId].kind === 'hold') {
     const holdMs = Math.min(n, durationS) * 1000;
-    const start = Math.min(Math.round(1000 + rng() * 1500), D - holdMs);
+    const start = Math.max(0, Math.min(Math.round(1000 + rng() * 1500), D - holdMs));
     return Array.from({ length: Math.min(n, durationS) }, (_, k) => start + (k + 1) * 1000);
   }
+  const limit = D * BOT_END_SHARE;
   const first = BOT_START_MS + rng() * 1000;
   const last = D * (BOT_END_SHARE - 0.05 + rng() * 0.05);
-  const raw = Array.from({ length: n - 1 }, () => 1 + (rng() * 2 - 1) * BOT_JITTER);
-  const sum = raw.reduce((a, b) => a + b, 0);
+  // Pacing: g(u) = u - a sin(2 pi u) / (2 pi). Its slope 1 - a cos(2 pi u) is small at both ends (reps close
+  // together: a fast start and a sprint finish) and large in the middle (a slower patch).
+  const a = rng() < 0.25 ? 0 : BOT_SURGE_MAX * (0.4 + 0.6 * rng());
+  const g = (u: number) => u - (a * Math.sin(2 * Math.PI * u)) / (2 * Math.PI);
+  const gaps = Array.from({ length: n - 1 }, (_, i) => (g((i + 1) / (n - 1)) - g(i / (n - 1))) * (1 + (rng() * 2 - 1) * BOT_GAP_JITTER));
+  const sum = gaps.reduce((x, y) => x + y, 0);
   const out = [first];
-  for (const g of raw) out.push(out[out.length - 1] + (sum ? (g / sum) * (last - first) : 0));
-  for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i], out[i - 1] + MIN_REP_MS); // human floor, always
-  return out.map(Math.round).filter((t) => t <= D);
+  for (const gap of gaps) out.push(out[out.length - 1] + (sum ? (gap / sum) * (last - first) : 0));
+  // Human floor: every gap >= MIN_REP_MS. Then back from the limit, so the last rep is in time and none are lost.
+  for (let i = 1; i < n; i++) out[i] = Math.max(out[i], out[i - 1] + MIN_REP_MS);
+  out[n - 1] = Math.min(out[n - 1], limit);
+  for (let i = n - 2; i >= 0; i--) out[i] = Math.min(out[i], out[i + 1] - MIN_REP_MS);
+  return out.map((t) => Math.max(0, Math.round(t))).filter((t) => t <= D);
+}
+
+/** A small seeded random source (mulberry32): the same seed gives the same bot. */
+export function seededRng(seed: number): Rng {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Seconds left in the final countdown (the last FINAL_COUNTDOWN_S), else null. */
+export const FINAL_COUNTDOWN_S = 10;
+export function finalCountdown(elapsedMs: number, durationS: number): number | null {
+  const left = Math.ceil((durationS * 1000 - elapsedMs) / 1000);
+  return left > 0 && left <= FINAL_COUNTDOWN_S ? left : null;
 }
 
 /** The bot's score at `elapsedMs`: reps done, or plank seconds held. Depends only on the fixed schedule. */

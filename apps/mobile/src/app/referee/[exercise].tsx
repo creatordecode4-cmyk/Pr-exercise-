@@ -2,11 +2,11 @@
 // Practice vs BOT (?bot=1): the same camera referee, but nothing goes to the server (no session, no upload, no XP,
 // no rank); the bot's score comes from its schedule, fixed before the match (lib/arena).
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BOT_CAMERA_COPY, BOT_PRACTICE_NOTE, autoCountdownDue, canPlayWithoutCamera, countdownLeft, formatSeconds, isBetaMatchExercise, matchFlags, playerScore, prestartMode, referee, startButton, type PrestartMode } from '@pr/core';
+import { BOT_CAMERA_COPY, BOT_PRACTICE_NOTE, autoCountdownDue, finalCountdown, canPlayWithoutCamera, countdownLeft, formatSeconds, isBetaMatchExercise, matchFlags, playerScore, prestartMode, referee, startButton, type PrestartMode } from '@pr/core';
 import { ApproximateButton, MatchSpot } from '../../components/MatchCheck';
 // Camera + pose model load only when a set starts, not at app start (keeps launch light).
 const PoseSource = lazy(() => import('../../pose/PoseSource').then((m) => ({ default: m.PoseSource })));
@@ -17,7 +17,7 @@ import { CameraError } from '../../components/CameraError';
 import { usePhoneMotion } from '../../lib/motion';
 import { finishSet, rememberSet, setLastSet, startBattleSet, startSession } from '../../lib/sets';
 import { getBotMatch, setBotMatch, setBotResult, type BotMatch } from '../../lib/arena';
-import { BotName, BotOpponent } from '../../components/BotPanels';
+import { BotName, RaceBars } from '../../components/BotPanels';
 import { SetupChecks } from '../../components/SetupChecks';
 import { useAuth } from '../../lib/auth';
 import { useLiveBattle } from '../../lib/live';
@@ -327,8 +327,8 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
               dev={__DEV__ ? { record, setRecord, nativeOverlay, setNativeOverlay } : null} />
           : <LiveHud ex={ex} live={live} elapsed={elapsed} limitMs={limitMs} stage={stage} recording={record} practice={!!bot}
               onPause={pause} onResume={resume} onFinish={finish}
-              opponent={battle?.live ? <LiveOpponent lv={lv} me={auth?.user.id ?? ''} mine={live} />
-                : bot ? <BotOpponent m={bot} elapsed={elapsed} you={playerScore(ex.id, live?.valid ?? 0)} /> : null} />}
+              race={bot ? <RaceBars m={bot} elapsed={elapsed} you={playerScore(ex.id, live?.valid ?? 0)} /> : null}
+              opponent={battle?.live ? <LiveOpponent lv={lv} me={auth?.user.id ?? ''} mine={live} /> : null} />}
         </>}
       </View>
     </SafeAreaView>
@@ -410,7 +410,10 @@ function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, mo
   );
 }
 
-function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPause, onResume, onFinish, opponent }: {
+/** How long the "it ends when the time is up" line shows at the start of a timed match (once, not all match). */
+const MATCH_NOTE_MS = 4000;
+
+function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPause, onResume, onFinish, opponent, race }: {
   ex: referee.Exercise;
   live: referee.Live | null;
   elapsed: number;
@@ -424,14 +427,25 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
   onResume: () => void;
   onFinish: () => void;
   opponent?: React.ReactNode;
+  /** Practice vs BOT: the race bars, shown at the top. */
+  race?: React.ReactNode;
 }) {
   const hold = ex.kind === 'hold';
   const big = hold ? formatSeconds((live?.valid ?? 0) * ex.secondsPerRep) : String(live?.valid ?? 0);
   const banner = live?.banner;
+  const top = race ? 150 : 72; // messages sit under the race bars
+  const countdown = limitMs && stage === 'live' ? finalCountdown(elapsed, limitMs / 1000) : null;
   return (
     <>
+      {race && <View style={{ position: 'absolute', top: 64, left: space.md, right: space.md }}>{race}</View>}
+      {countdown !== null && (
+        <View pointerEvents="none" accessible accessibilityLiveRegion="assertive" accessibilityLabel={`${countdown} seconds left`}
+          style={{ position: 'absolute', top: '34%', left: 0, right: 0, alignItems: 'center' }}>
+          <Text style={[type.number, { fontSize: 96, color: color.camText, textShadowColor: '#000', textShadowRadius: 8 }]}>{countdown}</Text>
+        </View>
+      )}
       {banner && (
-        <View accessibilityLiveRegion="assertive" style={{ position: 'absolute', top: 72, left: space.md, right: space.md,
+        <View accessibilityLiveRegion="assertive" style={{ position: 'absolute', top, left: space.md, right: space.md,
           backgroundColor: color.redFill, borderRadius: radius.md, padding: space.md }}>
           <Text style={[type.body, { fontFamily: font.bodyBold, color: color.onFill }]}>{banner}</Text>
         </View>
@@ -439,7 +453,10 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
       <View style={[panel(), { bottom: space.md }]}>
         {opponent}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-          <Stat label={hold ? 'Valid hold' : 'Valid reps'} value={big} big />
+          <View>
+            <Stat label={hold ? 'Valid hold' : 'Valid reps'} value={big} big huge={!!race} />
+            {!hold && <PlusOne count={live?.valid ?? 0} />}
+          </View>
           <Stat label="Form" value={live?.formPct === null || !live ? '—' : `${live.formPct}%`} />
           <Stat label={limitMs ? 'Time left' : 'Time'}
             value={formatSeconds(limitMs ? Math.max(0, Math.ceil((limitMs - elapsed) / 1000)) : Math.floor(elapsed / 1000))} />
@@ -451,7 +468,9 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
         )}
         {recording && <Text style={[type.small, { color: color.accent }]}>● Recording landmarks (dev)</Text>}
         {limitMs ? (
-          <Text style={type.small} accessibilityLiveRegion="polite">{stage === 'saving' ? (practice ? 'Time!' : 'Time! Sending your reps…') : practice ? 'Practice match: it ends when the time is up.' : 'Battle set: it ends when the time is up.'}</Text>
+          stage === 'saving' ? <Text style={type.small} accessibilityLiveRegion="polite">{practice ? 'Time!' : 'Time! Sending your reps…'}</Text>
+          : elapsed < MATCH_NOTE_MS ? <Text style={type.small}>{practice ? 'Practice match: it ends when the time is up.' : 'Battle set: it ends when the time is up.'}</Text>
+          : null
         ) : (
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button style={{ flex: 1 }} variant="secondary" label={stage === 'paused' ? 'Resume' : 'Pause'} onPress={stage === 'paused' ? onResume : onPause} />
@@ -463,11 +482,34 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
   );
 }
 
-function Stat({ label, value, big }: { label: string; value: string; big?: boolean }) {
+/** A big "+1" that pops up and fades each time a rep is counted (valid reps only). */
+function PlusOne({ count }: { count: number }) {
+  const anim = useRef(new Animated.Value(0)).current;
+  const prev = useRef(count);
+  useEffect(() => {
+    if (count <= prev.current) { prev.current = count; return; }
+    prev.current = count;
+    anim.setValue(0);
+    const a = Animated.timing(anim, { toValue: 1, duration: 700, useNativeDriver: Platform.OS !== 'web' });
+    a.start();
+    return () => a.stop();
+  }, [count, anim]);
+  return (
+    <Animated.Text accessibilityElementsHidden importantForAccessibility="no" pointerEvents="none"
+      style={[type.number, { position: 'absolute', right: -44, top: 0, fontSize: 36, color: color.mint,
+        opacity: anim.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 1, 0] }),
+        transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [10, -30] }) },
+          { scale: anim.interpolate({ inputRange: [0, 0.2, 1], outputRange: [0.6, 1.2, 1] }) }] }]}>
+      +1
+    </Animated.Text>
+  );
+}
+
+function Stat({ label, value, big, huge }: { label: string; value: string; big?: boolean; huge?: boolean }) {
   return (
     <View accessible accessibilityLabel={`${label} ${value}`}>
       <Text style={type.label}>{label}</Text>
-      <Text style={[type.number, big && { fontSize: 48, color: color.accent }]}>{value}</Text>
+      <Text style={[type.number, big && { fontSize: huge ? 80 : 48, color: color.accent }]}>{value}</Text>
     </View>
   );
 }

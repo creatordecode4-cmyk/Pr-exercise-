@@ -60,5 +60,5 @@ export function setupCard(checks: readonly SetupCheck[] | null, max = 3): SetupC
 
 /** In-match lead line next to the bot's name: never repeats the name the line already shows. */
 export function botLeadText(you: number, bot: number): string {
-  return you > bot ? 'You lead' : you < bot ? 'BOT leads' : 'Level';
+  return you > bot ? 'You lead' : you < bot ? 'BOT leads' : 'Tied';
 }
