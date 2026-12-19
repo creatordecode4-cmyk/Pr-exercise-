@@ -8,7 +8,7 @@ import {
 import { exerciseName, loadMeals, loadSocial, midnight, name, taskText } from '@pr/data';
 import Link from 'next/link';
 import { useState } from 'react';
-import { ChallengeIcon, ChevronIcon, FlameIcon, FoodIcon, MoonIcon, TargetIcon, TrophyIcon, WorkoutIcon } from '../components/Icons';
+import { ChallengeIcon, ChevronIcon, PageIcon, FlameIcon, FoodIcon, MoonIcon, TargetIcon, TrophyIcon, WorkoutIcon } from '../components/Icons';
 import { Ring } from '../components/Ring';
 import { EmblemTile } from '../components/RankEmblem';
 import { Shell } from '../components/Shell';
@@ -51,7 +51,7 @@ function Dashboard() {
         <div style={{ minWidth: 0 }}>
           <p className="muted" style={{ margin: 0, fontWeight: 700 }}>{greeting(new Date().getHours())} · {new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</p>
           {/* First word of the saved name; the full name stays on Profile. */}
-          <h1>Hello, {greetName(profile.display_name) ?? 'there'}</h1>
+          <h1><PageIcon tab="home" />Hello, {greetName(profile.display_name) ?? 'there'}</h1>
         </div>
         <Link href="/profile/" className="avatar" aria-label="Your profile">{initialOf(profile.display_name, profile.username) ?? '?'}</Link>
       </div>

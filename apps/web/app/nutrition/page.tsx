@@ -12,6 +12,7 @@ import { db } from '../../lib/db';
 import { useLoad } from '../../lib/hooks';
 import { useJourney } from '../../lib/useJourney';
 import { useMe } from '../../lib/session';
+import { PageIcon } from '../../components/Icons';
 
 const MACROS = [
   { key: 'protein_g', label: 'Protein', color: 'var(--mint)' },
@@ -38,7 +39,7 @@ function Nutrition() {
   return (
     <>
       <div className="head">
-        <h1>Your <em className="serif">fuel</em></h1>
+        <h1><PageIcon tab="food" />Your <em className="serif">fuel</em></h1>
         <span className="muted">{ESTIMATE}. {NOT_MEDICAL_ADVICE}</span>
       </div>
       <div className="row" style={{ marginBottom: 16 }}>

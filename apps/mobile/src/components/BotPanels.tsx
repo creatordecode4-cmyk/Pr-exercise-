@@ -9,8 +9,8 @@ import type { BotMatch } from '../lib/arena';
 export function BotBadge() {
   return (
     <View accessibilityLabel="bot, not a real person" style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6,
-      backgroundColor: '#2F56D6' /* white text 6.1:1 */ }}>
-      <Text style={{ fontFamily: font.bodyBold, fontSize: 11, letterSpacing: 1, color: '#fff' }}>{BOT_LABEL}</Text>
+      backgroundColor: color.blueFill /* white text 6.1:1 */ }}>
+      <Text style={{ fontFamily: font.bodyBold, fontSize: 11, letterSpacing: 1, color: color.onFill }}>{BOT_LABEL}</Text>
     </View>
   );
 }

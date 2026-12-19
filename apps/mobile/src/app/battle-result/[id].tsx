@@ -145,7 +145,7 @@ export default function BattleResult() {
       </View>
 
       {s === 'review' && (
-        <GlassCard style={{ gap: space.xs, borderColor: 'rgba(255,196,0,0.4)' }}>
+        <GlassCard tone="battle" style={{ gap: space.xs }}>
           <Text style={type.label}>Flagged for review</Text>
           <Text style={type.small}>A set looked unusual, so XP waits until someone checks it. Nobody is accused of anything.</Text>
           {b.review.map((x, i) => (
@@ -188,12 +188,12 @@ function Side({ label, avatar, r, ring, winner, review }: { label: string; avata
   const pct = r?.form_score == null ? '—' : `${Math.round(r.form_score * 100)}%`;
   const depth = r?.depth == null ? '—' : `${Math.round(r.depth)}°`;
   return (
-    <GlassCard style={{ flex: 1, alignItems: 'center', gap: space.xs, borderColor: winner ? color.accent : ring === 'blue' ? 'rgba(77,124,255,0.35)' : undefined }}
+    <GlassCard style={{ flex: 1, alignItems: 'center', gap: space.xs, borderWidth: winner || ring === 'blue' ? 1.5 : 0, borderColor: winner ? color.battle : ring === 'blue' ? color.blueLine : undefined }}
       accessible accessibilityLabel={`${label}${winner ? ', winner' : ''}: ${r ? r.valid_reps : 'not played yet'} valid reps, form ${pct}, depth ${depth}, ${xp}`}>
       <Avatar name={avatar} ring={ring} />
       <Text style={type.h3} numberOfLines={1}>{label}</Text>
-      {winner && <Text style={[type.label, { color: color.accent }]}>Winner</Text>}
-      <Text style={[type.number, { fontSize: 44, color: ring === 'blue' ? color.blue : color.accent }]}>{r ? r.valid_reps : '—'}</Text>
+      {winner && <Text style={[type.label, { color: color.battle }]}>Winner</Text>}
+      <Text style={[type.number, { fontSize: 44, color: ring === 'blue' ? color.blue : color.battle }]}>{r ? r.valid_reps : '—'}</Text>
       <Text style={type.label}>Valid reps</Text>
       <Text style={type.small}>Form {pct} · Depth {depth}</Text>
       <Text style={[type.body, { fontFamily: font.bodyBold, color: r && r.xp_awarded > 0 ? color.mint : color.muted }]}>{xp}</Text>

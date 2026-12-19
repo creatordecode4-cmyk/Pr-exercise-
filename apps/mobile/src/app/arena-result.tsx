@@ -32,16 +32,16 @@ export default function ArenaResult() {
   return (
     <Screen>
       <Heading text={title} highlight={outcome === 'won' ? 'won' : outcome === 'lost' ? 'lost' : 'Draw'} />
-      <Text style={[type.body, { color: color.accent }]} accessibilityRole="text">{tap ? TAP_PRACTICE_LABEL : BOT_RESULT_LINE}</Text>
+      <Text style={[type.body, { color: color.battle }]} accessibilityRole="text">{tap ? TAP_PRACTICE_LABEL : BOT_RESULT_LINE}</Text>
       <Text style={type.small}>{exerciseName(m.exerciseId)} · {m.seconds} s</Text>
       <View style={{ flexDirection: 'row', gap: space.sm }}>
         <GlassCard style={{ flex: 1, alignItems: 'center', gap: space.xs }} accessible accessibilityLabel={`You: ${show(you)} ${unit}`}>
           <Avatar name="You" ring="accent" />
           <Text style={type.h3}>You</Text>
-          <Text style={[type.number, { color: color.accent }]}>{show(you)}</Text>
+          <Text style={[type.number, { color: color.battle }]}>{show(you)}</Text>
           <Text style={type.small}>{unit}</Text>
         </GlassCard>
-        <GlassCard style={{ flex: 1, alignItems: 'center', gap: space.xs, borderColor: 'rgba(77,124,255,0.35)' }}>
+        <GlassCard tone="blue" style={{ flex: 1, alignItems: 'center', gap: space.xs }}>
           <Avatar name={m.name} ring="blue" />
           <BotName name={m.name} big />
           <Text style={[type.number, { color: color.blue }]} accessibilityLabel={`${m.name}, BOT: ${show(bot)} ${unit}`}>{show(bot)}</Text>

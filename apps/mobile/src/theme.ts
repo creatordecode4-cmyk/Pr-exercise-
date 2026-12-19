@@ -1,7 +1,7 @@
 // The only place for design tokens. Components read from here, never hard-code colors/sizes.
 import type { TextStyle } from 'react-native';
 
-export { color, glass, radius, space, touch } from '@pr/core';
+export { color, glass, radius, space, surface, surfaceRaised, TAB_HEADER, touch, type TabKey } from '@pr/core';
 import { color } from '@pr/core';
 
 /** Font family names, matching the keys loaded in app/_layout.tsx. */
@@ -15,13 +15,13 @@ export const font = {
 
 export const type = {
   h1: { fontFamily: font.headingBlack, fontSize: 44, lineHeight: 46, color: color.text },
-  h2: { fontFamily: font.heading, fontSize: 30, lineHeight: 34, color: color.text },
-  h3: { fontFamily: font.heading, fontSize: 20, lineHeight: 24, color: color.text },
-  body: { fontFamily: font.body, fontSize: 14, lineHeight: 20, color: color.text },
-  small: { fontFamily: font.body, fontSize: 12, lineHeight: 16, color: color.muted },
+  h2: { fontFamily: font.heading, fontSize: 32, lineHeight: 36, color: color.text },
+  h3: { fontFamily: font.heading, fontSize: 21, lineHeight: 25, color: color.text },
+  body: { fontFamily: font.body, fontSize: 15, lineHeight: 22, color: color.text },
+  small: { fontFamily: font.body, fontSize: 13, lineHeight: 18, color: color.muted },
   label: {
     fontFamily: font.bodyBold,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: 1.2,
     textTransform: 'uppercase',
     color: color.muted,

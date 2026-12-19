@@ -62,7 +62,7 @@ export default function Battle() {
 
   return (
     <Screen>
-      <Heading text="1v1 Battle" highlight="Battle" />
+      <Heading tab="battle" text="1v1 Battle" highlight="Battle" />
 
       <Text style={type.label}>Exercise</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
@@ -72,17 +72,17 @@ export default function Battle() {
 
       {finding ? (
         <GlassCard style={{ alignItems: 'center', gap: space.md, paddingVertical: space.xl }}>
-          <ActivityIndicator color={color.accent} />
+          <ActivityIndicator color={color.battle} />
           <Text style={type.h3} accessibilityLiveRegion="polite">Finding opponent...</Text>
           <Text style={type.small}>{exerciseName(exercise)} · {BOT_MATCH_SECONDS} s</Text>
           <Button label="Cancel" variant="secondary" onPress={cancel} />
         </GlassCard>
       ) : (
         <Pressable onPress={start} accessibilityRole="button" accessibilityLabel={`Start 1v1 Battle, ${exerciseName(exercise)}, ${BOT_MATCH_SECONDS} seconds`}
-          style={({ pressed }) => ({ minHeight: touch * 2, borderRadius: radius.lg, backgroundColor: color.accent, alignItems: 'center',
+          style={({ pressed }) => ({ minHeight: touch * 2, borderRadius: radius.lg, backgroundColor: color.battle, alignItems: 'center',
             justifyContent: 'center', flexDirection: 'row', gap: space.sm, opacity: pressed ? 0.85 : 1 })}>
           <Ionicons name="flash" size={26} color={color.onAccent} />
-          <Text style={[type.h2, { color: color.onAccent }]}>Start 1v1 Battle</Text>
+          <Text style={[type.h2, { color: color.onBattle }]}>Start 1v1 Battle</Text>
         </Pressable>
       )}
       {startError && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="polite">{startError}</Text>}
@@ -94,7 +94,7 @@ export default function Battle() {
       </GlassCard>
 
       {error && <ErrorNote what="load battles" error={error} onRetry={reload} />}
-      {!data && !error && <ActivityIndicator color={color.accent} accessibilityLabel="Loading battles" />}
+      {!data && !error && <ActivityIndicator color={color.battle} accessibilityLabel="Loading battles" />}
       {open.length > 0 && <Text style={type.label}>Challenges waiting for you</Text>}
       {open.map((b) => <Invite key={b.id} b={b} data={data!} onChange={reload} />)}
 
@@ -125,7 +125,7 @@ function Invite({ b, data, onChange }: { b: BattleRow; data: Social; onChange: (
     }
   };
   return (
-    <GlassCard style={{ gap: space.md, borderColor: 'rgba(77,124,255,0.35)' }}>
+    <GlassCard tone="blue" style={{ gap: space.md }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
         <Avatar name={friend} ring="blue" />
         <View style={{ flex: 1 }}>
@@ -146,7 +146,7 @@ function Invite({ b, data, onChange }: { b: BattleRow; data: Social; onChange: (
 function Row({ b, data }: { b: BattleRow; data: Social }) {
   const friend = name(data.cards[opponentOf(b, data.me)]);
   const s = battleState(b, data.me, Date.now());
-  const tone = s === 'won' ? color.mint : s === 'lost' ? color.red : s === 'review' ? color.accent : color.muted;
+  const tone = s === 'won' ? color.mint : s === 'lost' ? color.red : s === 'review' ? color.battle : color.muted;
   return (
     <Pressable onPress={() => router.push(`/battle-result/${b.id}`)} accessibilityRole="button"
       accessibilityLabel={`${exerciseName(b.exercise_id)} with ${friend}: ${stateText(s, friend)}`}

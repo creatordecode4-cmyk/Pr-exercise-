@@ -1,4 +1,6 @@
 // Small original line icons (24px grid, 2px stroke, currentColor). Decorative: the label next to them is the name.
+import { TAB_HEADER, type TabKey } from '@pr/core';
+
 type P = { size?: number };
 const svg = (size: number, body: React.ReactNode) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{body}</svg>
@@ -16,4 +18,10 @@ export const FlameIcon = ({ size = 24 }: P) => svg(size, <><path d="M12 21c3.9 0
 export const TrophyIcon = ({ size = 24 }: P) => svg(size, <><path d="M8 4h8v5a4 4 0 0 1-8 0Z" /><path d="M8 6H5a3 3 0 0 0 3 4" /><path d="M16 6h3a3 3 0 0 1-3 4" /><path d="M12 13v4" /><path d="M8.5 20h7" /><path d="M10 17h4v3h-4z" /></>);
 export const MoonIcon = ({ size = 24 }: P) => svg(size, <path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z" />);
 export const TargetIcon = ({ size = 24 }: P) => svg(size, <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r=".6" /></>);
+/** Icon chip in front of a page title, so the main screens do not all look the same (TAB_HEADER in @pr/core). */
+const PAGE_ICON: Record<TabKey, (p: P) => React.JSX.Element> = { home: HomeIcon, train: WorkoutIcon, battle: ArenaIcon, food: FoodIcon, progress: ProgressIcon };
+export const PageIcon = ({ tab }: { tab: TabKey }) => {
+  const Icon = PAGE_ICON[tab];
+  return <span className={`page-icon ${TAB_HEADER[tab].tone}`} aria-hidden="true"><Icon size={22} /></span>;
+};
 export const ChevronIcon = ({ size = 20 }: P) => svg(size, <path d="m9 6 6 6-6 6" />);

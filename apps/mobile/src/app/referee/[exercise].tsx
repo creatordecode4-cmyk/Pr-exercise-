@@ -432,8 +432,8 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
     <>
       {banner && (
         <View accessibilityLiveRegion="assertive" style={{ position: 'absolute', top: 72, left: space.md, right: space.md,
-          backgroundColor: 'rgba(255,84,112,0.92)', borderRadius: radius.md, padding: space.md }}>
-          <Text style={[type.body, { fontFamily: font.bodyBold, color: '#fff' }]}>{banner}</Text>
+          backgroundColor: color.redFill, borderRadius: radius.md, padding: space.md }}>
+          <Text style={[type.body, { fontFamily: font.bodyBold, color: color.onFill }]}>{banner}</Text>
         </View>
       )}
       <View style={[panel, { bottom: space.md }]}>
@@ -476,7 +476,7 @@ function IconButton({ name, label, onPress, disabled }: { name: keyof typeof Ion
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
       style={{ width: touch, height: touch, borderRadius: touch / 2, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: 'rgba(0,0,0,0.45)', opacity: disabled ? 0.35 : 1 }}>
+        backgroundColor: color.camButton, opacity: disabled ? 0.35 : 1 }}>
       <Ionicons name={name} size={22} color={color.text} />
     </Pressable>
   );
@@ -494,6 +494,6 @@ function DevToggle({ label, on, set }: { label: string; on: boolean; set: (v: bo
 
 const panel = {
   position: 'absolute' as const, left: space.md, right: space.md,
-  backgroundColor: 'rgba(7,11,22,0.86)', borderColor: glass.border, borderWidth: 1, borderRadius: radius.lg,
+  backgroundColor: color.scrim, borderColor: glass.border, borderWidth: 1, borderRadius: radius.lg,
   padding: space.lg, gap: space.md,
 };
