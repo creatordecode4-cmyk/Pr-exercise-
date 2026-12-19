@@ -94,7 +94,7 @@ function verdict(faults: readonly Fault[], values: (number | null)[], extraFailu
     if (v === null) continue;
     const j = judge(faults[i], v);
     score -= j.penalty;
-    if (j.failed) failures.push(faults[i].message);
+    if (j.failed) faults[i].first ? failures.unshift(faults[i].message) : failures.push(faults[i].message);
     else if (j.penalty > worst) [warning, worst] = [faults[i].message, j.penalty];
   }
   return {

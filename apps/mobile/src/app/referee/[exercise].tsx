@@ -2,7 +2,7 @@
 // Practice vs BOT (?bot=1): the same camera referee, but nothing goes to the server (no session, no upload, no XP,
 // no rank); the bot's score comes from its schedule, fixed before the match (lib/arena).
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -269,7 +269,8 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
       result, sessionId: sessionId.current!, recordingSaved };
     setLastSet({ ...base, upload: null });
     const upload = await finishSet({ sessionId: sessionId.current!, exerciseId: ex.id, reps: result.reps,
-      flags: battle ? matchFlags(result.flags, approx.current) : result.flags,
+      // Approximate: the camera check was skipped, or reps were counted without the legs in view (knee push-ups not ruled out).
+      flags: battle ? matchFlags(result.flags, approx.current || result.approximate === true) : result.flags,
       battleId: battle?.id, live: battle?.live });
     setLastSet({ ...base, upload });
     router.replace(battle ? `/battle-result/${battle.id}` : '/set-summary');
@@ -430,6 +431,7 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
   const banner = live?.banner;
   return (
     <>
+      <SideHint text={live?.sideHint ?? null} />
       {banner && (
         <View accessibilityLiveRegion="assertive" style={{ position: 'absolute', top: 72, left: space.md, right: space.md,
           backgroundColor: color.redFill, borderRadius: radius.md, padding: space.md }}>
@@ -460,6 +462,28 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
         )}
       </View>
     </>
+  );
+}
+
+/**
+ * "Turn sideways so I can see your side": one small calm note that fades out when the referee stops sending it (a few
+ * seconds), instead of a red banner for the whole match. Reps are not counted while facing the camera (core session).
+ */
+function SideHint({ text }: { text: string | null }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    if (text) setShown(text);
+    const anim = Animated.timing(opacity, { toValue: text ? 1 : 0, duration: text ? 200 : 700, useNativeDriver: Platform.OS !== 'web' });
+    anim.start(({ finished }) => { if (finished && !text) setShown(null); });
+    return () => anim.stop();
+  }, [text, opacity]);
+  if (!shown) return null;
+  return (
+    <Animated.View accessibilityLiveRegion="polite" pointerEvents="none" style={{ opacity, position: 'absolute', top: 72, alignSelf: 'center',
+      maxWidth: '90%', backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: radius.pill, paddingVertical: space.xs, paddingHorizontal: space.md }}>
+      <Text style={[type.small, { color: color.camText }]}>{shown}</Text>
+    </Animated.View>
   );
 }
 

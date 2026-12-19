@@ -1,6 +1,6 @@
 import { angle, bestChain, dist, FACING_LIMIT, facingRatio, hipLineOffset } from '../geometry.ts';
 import { withInferredLine } from '../support/body.ts';
-import type { AngleSource, AnyAngleMeasure, BodyView, Joint, Measure, PoseView, RepExercise, SupportSpec, TrackedMeasure, Vec } from '../types.ts';
+import type { AngleSource, AnyAngleMeasure, BodyView, Fault, Joint, Measure, PoseView, RepExercise, SidePart, SupportSpec, TrackedMeasure, Vec } from '../types.ts';
 
 // Thresholds are starting values from coaching norms, tuned on synthetic data only.
 // Revisit with real phone recordings (camera phase) before battles go live.
@@ -63,6 +63,59 @@ const hipOffset: Measure = (p) => {
   const s = p.side('shoulder'), h = p.side('hip'), a = p.side('ankle');
   return s && h && a ? hipLineOffset(s, h, a) : null;
 };
+
+// ---------- Straight legs and body line (Dec 2026 phone feedback: knee push-ups were counted) ----------
+// Two angles, so they read the same from any side: shoulder-hip-knee (the body line, no sagging or piking) and
+// hip-knee-ankle (straight legs). On the knees the thigh rises from the floor to the hip and the shin lies back on
+// the floor (or is raised), so the knee angle is about 90-145°: clearly below a straight leg's 165-180°.
+
+/**
+ * The angle at the middle part, in 3D when the frame has world points (the side seen best), else in 2D but only
+ * side-on (facing the camera a 2D angle is foreshortened and means nothing). null = a part not seen: not judged.
+ */
+export function sideAngle(parts: readonly [SidePart, SidePart, SidePart]): Measure {
+  return (p) => {
+    const vis = (s: 'left' | 'right') => parts.reduce((sum, part) => sum + p.vis(`${s}_${part}` as Joint), 0);
+    const order = vis('left') >= vis('right') ? (['left', 'right'] as const) : (['right', 'left'] as const);
+    for (const side of order) {
+      const [a, b, c] = parts.map((part) => p.world(`${side}_${part}` as Joint));
+      if (a && b && c) return angle(a, b, c);
+    }
+    const r = facingRatio(p);
+    if (r !== null && r >= FACING_LIMIT) return null;
+    const seen = bestChain(p, parts);
+    return seen ? angle(seen.pts[0], seen.pts[1], seen.pts[2]) : null;
+  };
+}
+
+/** Shoulder-hip-knee angle: 180 = one straight line from the shoulders to the knees. */
+export const bodyToKnee = sideAngle(['shoulder', 'hip', 'knee']);
+/** Hip-knee-ankle angle: 180 = a straight leg. */
+export const legAngle = sideAngle(['hip', 'knee', 'ankle']);
+
+/** When the legs were never seen during a rep: the rep counts, but only as approximate (see Fault.unseen). */
+export const LEGS_UNSEEN = 'Legs not in view: counted as approximate. Keep your knees and feet in the picture';
+export const KNEE_PUSHUP_REASON = "Keep your legs straight: knee push-ups don't count";
+
+/**
+ * Thresholds (synthetic data; see tests/pushup-form.test.ts):
+ *  body line fail 150 / warn 160: a straight body reads 170-180° with noise; 150° is a clear sag or pike (the hip
+ *  about 0.13 m off a 0.95 m shoulder-knee line), the level the user asked for.
+ *  legs fail 155 / warn 165: a straight leg reads 165-180° (a soft knee, 2D noise); on the knees it is 90-150°.
+ */
+export const LEG_FAULTS: readonly Fault[] = [
+  {
+    id: 'body_line_knee', measure: bodyToKnee, stat: 'min', bad: 'below', warn: 160, fail: 150,
+    message: 'Body not straight: keep one line from shoulders to knees',
+    live: true, parts: ['shoulder', 'hip', 'knee'], unseen: LEGS_UNSEEN,
+  },
+  {
+    id: 'legs_straight', measure: legAngle, stat: 'min', bad: 'below', warn: 165, fail: 155,
+    message: KNEE_PUSHUP_REASON,
+    live: true, parts: ['hip', 'knee', 'ankle'], unseen: LEGS_UNSEEN,
+    first: true, // on the knees the hip line also looks off: the knee is the real reason
+  },
+];
 
 // ---------- Any camera angle (web: MediaPipe world landmarks) ----------
 // Real feedback (Dec 2026): people do push-ups facing the phone. From the front, the arm's shoulder, elbow and wrist
@@ -202,6 +255,8 @@ export const pushup: RepExercise = {
   kind: 'reps',
   tuning: 'synthetic',
   camera: 'Phone in landscape on the floor about 2 m away, you side-on, head to feet in frame.',
+  // Feet out of the picture during a rep: with the plain side-view rules that rep is approximate (LEGS_UNSEEN), not
+  // void (session.ts leaves the feet out of the anti-cheat's "in frame" joints). The setup check still asks for them.
   joints: ['left_shoulder', 'left_elbow', 'left_wrist', 'left_hip', 'left_ankle',
     'right_shoulder', 'right_elbow', 'right_wrist', 'right_hip', 'right_ankle'],
   primary: {
@@ -232,6 +287,7 @@ export const pushup: RepExercise = {
       message: 'Hips too high: lower them into one straight line',
       live: true, parts: ['shoulder', 'hip', 'knee', 'ankle'],
     },
+    ...LEG_FAULTS,
   ],
   anyAngle: {
     track: trackPushupAnyAngle,

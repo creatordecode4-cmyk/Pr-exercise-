@@ -6,7 +6,7 @@
 // and elbows flaring out. Those are in the plane facing the camera. The UI says so instead of pretending.
 import { angle, FACING_LIMIT, facingRatio, hipLineOffset } from '../geometry.ts';
 import type { Fault, Joint, Measure, RepExercise } from '../types.ts';
-import { pushup, pushupSupport } from './pushup.ts';
+import { LEG_FAULTS, pushup, pushupSupport } from './pushup.ts';
 
 const CAMERA_FLOOR = 'Side view, phone on the floor about 2 m away, whole body in frame.';
 
@@ -50,7 +50,8 @@ export const declinePushup: RepExercise = {
 export const wallPushup: RepExercise = {
   ...pushup, id: 'wall_pushup', name: 'Wall push-up', tuning: 'untuned',
   camera: 'Side view, phone at chest height about 2 m away, you and the wall in frame.',
-  faults: [pushup.faults[0], straightBody],
+  // Straight legs and the shoulder-knee line too: both are angles, so they work at the wall's upright tilt.
+  faults: [pushup.faults[0], straightBody, ...LEG_FAULTS],
   anyAngle: undefined, // nearly upright body: the any-angle body line (built for a body along the floor) does not fit
   // Upright body: no floor, and the shoulder-over-hand shift has no stable direction. Body line needs seen ankles.
   support: { ...pushupSupport, cheats: ['hand_on_thigh', 'bounce'], measures: undefined, position: undefined, close: false },
@@ -71,6 +72,8 @@ export const pikePushup: RepExercise = {
       message: 'Hips dropping: keep your hips high, like an upside-down V',
       live: true, parts: ['shoulder', 'hip', 'ankle'],
     },
+    // Straight legs only: the shoulder-hip-knee line is bent on purpose in a pike.
+    LEG_FAULTS[1],
   ],
 };
 

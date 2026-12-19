@@ -182,6 +182,14 @@ export type Fault = {
    * false: judged once per rep (depth) -> only in the rep result.
    */
   live: boolean;
+  /**
+   * Set: when this fault could not be measured at all during a rep (its joints never seen), the rep still counts but
+   * only as APPROXIMATE, with this note (SetResult.approximate; a battle is then marked for review). Plain side-view
+   * rules only: with support checks hidden legs have their own label (SetResult.unverified).
+   */
+  unseen?: string;
+  /** When this fault fails a rep, its message is the reason shown, ahead of any other failure (e.g. knee push-ups). */
+  first?: boolean;
 };
 
 export type RepExercise = {
