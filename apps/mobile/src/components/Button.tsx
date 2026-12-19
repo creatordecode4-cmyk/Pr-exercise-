@@ -9,9 +9,11 @@ type Props = {
   variant?: 'primary' | 'secondary';
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
+  /** Screen-reader name when the visible label needs more context (e.g. which set a timer belongs to). */
+  a11yLabel?: string;
 };
 
-export function Button({ label, onPress, variant = 'primary', icon, style }: Props) {
+export function Button({ label, onPress, variant = 'primary', icon, style, a11yLabel }: Props) {
   const primary = variant === 'primary';
   const inner = (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
@@ -26,7 +28,7 @@ export function Button({ label, onPress, variant = 'primary', icon, style }: Pro
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={a11yLabel ?? label}
       onPress={onPress}
       style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }, style]}
     >

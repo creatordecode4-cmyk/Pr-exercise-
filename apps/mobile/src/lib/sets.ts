@@ -142,6 +142,9 @@ export async function rememberSet(exerciseId: string, valid: number, holdS: numb
   await AsyncStorage.setItem(RECENT_KEY, JSON.stringify(all)).catch(() => {});
 }
 
+/** Every exercise's last few sets on this phone (the Train tab's "Your best"). Never uploaded. */
+export const allRecentSets = () => readRecent();
+
 /** The last few sets of one exercise on this phone, oldest first (empty when there are none). */
 export async function recentSets(exerciseId: string): Promise<RecentSet[]> {
   const list = (await readRecent())[exerciseId];
