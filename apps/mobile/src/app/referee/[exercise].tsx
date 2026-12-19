@@ -269,7 +269,8 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
       result, sessionId: sessionId.current!, recordingSaved };
     setLastSet({ ...base, upload: null });
     const upload = await finishSet({ sessionId: sessionId.current!, exerciseId: ex.id, reps: result.reps,
-      flags: battle ? matchFlags(result.flags, approx.current) : result.flags,
+      // Approximate: the camera check was skipped, or reps were counted without the legs in view (knee push-ups not ruled out).
+      flags: battle ? matchFlags(result.flags, approx.current || result.approximate === true) : result.flags,
       battleId: battle?.id, live: battle?.live });
     setLastSet({ ...base, upload });
     router.replace(battle ? `/battle-result/${battle.id}` : '/set-summary');
@@ -444,6 +445,7 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
           <Text style={[type.number, { fontSize: 96, color: color.camText, textShadowColor: '#000', textShadowRadius: 8 }]}>{countdown}</Text>
         </View>
       )}
+      <SideHint text={live?.sideHint ?? null} top={top} />
       {banner && (
         <View accessibilityLiveRegion="assertive" style={{ position: 'absolute', top, left: space.md, right: space.md,
           backgroundColor: color.redFill, borderRadius: radius.md, padding: space.md }}>
@@ -502,6 +504,28 @@ function PlusOne({ count }: { count: number }) {
           { scale: anim.interpolate({ inputRange: [0, 0.2, 1], outputRange: [0.6, 1.2, 1] }) }] }]}>
       +1
     </Animated.Text>
+  );
+}
+
+/**
+ * "Turn sideways so I can see your side": one small calm note that fades out when the referee stops sending it (a few
+ * seconds), instead of a red banner for the whole match. Reps are not counted while facing the camera (core session).
+ */
+function SideHint({ text, top = 72 }: { text: string | null; top?: number }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    if (text) setShown(text);
+    const anim = Animated.timing(opacity, { toValue: text ? 1 : 0, duration: text ? 200 : 700, useNativeDriver: Platform.OS !== 'web' });
+    anim.start(({ finished }) => { if (finished && !text) setShown(null); });
+    return () => anim.stop();
+  }, [text, opacity]);
+  if (!shown) return null;
+  return (
+    <Animated.View accessibilityLiveRegion="polite" pointerEvents="none" style={{ opacity, position: 'absolute', top, alignSelf: 'center',
+      maxWidth: '90%', backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: radius.pill, paddingVertical: space.xs, paddingHorizontal: space.md }}>
+      <Text style={[type.small, { color: color.camText }]}>{shown}</Text>
+    </Animated.View>
   );
 }
 

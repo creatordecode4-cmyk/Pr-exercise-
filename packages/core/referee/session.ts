@@ -16,7 +16,16 @@ export type RepCues = KneeCues | CycleCues;
 import { SUPPORT } from './support/config.ts';
 import type { BodyView, Decision, Exercise, Frame, Joint, Phase, RepEvent, SidePart } from './types.ts';
 
-export const FACING_WARNING = 'Turn sideways: the referee needs to see your side';
+export const FACING_WARNING = 'Turn sideways so I can see your side';
+/**
+ * Side-view rules (the phone): facing the camera for longer than this, no rep is counted (the attempt in progress is
+ * dropped and the counter waits for the top again once side-on). 2D elbow and leg angles mean nothing from the front.
+ */
+export const FACING_GATE_MS = 1000;
+/** The "turn sideways" hint shows this long, then fades (Live.sideHint)... */
+export const FACING_HINT_MS = 3500;
+/** ...and comes back only after the person has been side-on this long and then faces the camera again. */
+export const FACING_CLEAR_MS = 1500;
 
 export type Live = {
   count: number;
@@ -24,8 +33,15 @@ export type Live = {
   /** Mean form score of counted reps, 0..100. null before the first rep. */
   formPct: number | null;
   phase: Phase | 'hold';
-  /** One plain message, most important first: facing > camera problem > form fault. */
+  /** One plain message, most important first: camera problem > support > form fault. Never the facing hint. */
   banner: string | null;
+  /**
+   * Side-view rules: "Turn sideways so I can see your side" for FACING_HINT_MS after the person turns to face the camera,
+   * then null (the screen fades it out). Shown again only after FACING_CLEAR_MS side-on. Not an error banner.
+   */
+  sideHint?: string | null;
+  /** Side-view rules: facing the camera for over FACING_GATE_MS, so reps are not being counted right now. */
+  countingPaused?: boolean;
   /** Parts to draw red. */
   badParts: SidePart[];
   facingCamera: boolean;
@@ -81,6 +97,11 @@ export type SetResult = {
   unverified?: string | null;
   /** Weak knee cues per rep counted in the close / upper-body view. Logged for tuning, never judged. */
   cues?: RepCues[];
+  /**
+   * Side-view rules: at least one counted rep was judged without the legs in view (Fault.unseen), so knee push-ups
+   * could not be ruled out. A battle with this is sent as approximate (matchFlags) and marked for review.
+   */
+  approximate?: boolean;
 };
 
 export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions = {}) {
@@ -96,7 +117,10 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   // Pull-ups and dips: the nose is optional (out of the top of the picture when filmed from below, unseen from behind).
   // Lunges too: a phone close and low cuts the head off, and a lunge never needs it.
   // Support checks: "tracking jumped" only when the jump holds REP.JUMP_FRAMES frames (one blurred frame never voids a rep).
-  const integrity = createIntegrity(neededJoints ? { ...ex, joints: neededJoints } : any ? { ...ex, joints: any.joints } : ex, aspect,
+  // Side-view rules, exercises with leg checks (Fault.unseen): feet out of the picture make the rep approximate, not void.
+  const legsOptional = !sup && !any && ex.kind === 'reps' && faultsOf(ex, opts).some((f) => f.unseen);
+  const inFrameJoints = legsOptional ? ex.joints.filter((j) => !/_(ankle|heel|foot_index)$/.test(j)) : null;
+  const integrity = createIntegrity(neededJoints ? { ...ex, joints: neededJoints } : any ? { ...ex, joints: any.joints } : inFrameJoints ? { ...ex, joints: inFrameJoints } : ex, aspect,
     { nose: sup?.cycle === undefined && !sup?.torsoDrop, jumpFrames: opts.support ? SUPPORT.REP.JUMP_FRAMES : 1 });
   // Phone close under the face: its own counter and its own frame check (only head and shoulders are in view).
   const repCounter = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
@@ -131,6 +155,14 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   const liveMeasure = live.map((f) => counter.measureOf(f.id) ?? f.measure);
   const smoothLive = live.map(() => movingAverage(SMOOTHING_WINDOW));
   const smoothFacing = movingAverage(SMOOTHING_WINDOW * 2);
+  // Side-view rules: facing the camera pauses counting (FACING_GATE_MS) and shows a hint that fades.
+  const sideOnly = !any && !cycle && !sup?.anyView;
+  let facingSince: number | null = null; // facing the camera since (null = side-on)
+  let sideOnSince: number | null = null; // side-on since (null = facing)
+  let hintAt: number | null = null; // when the current hint started (null = may show again)
+  // Faults that make a rep approximate when never measured (legs out of view). Plain side-view rules only.
+  const unseenFaults = legsOptional ? faultsOf(ex, opts).filter((f) => f.unseen) : [];
+  let approximate = false;
 
   const reps: RepEvent[] = [];
   const repMs: number[] = [];
@@ -167,7 +199,11 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
     }
     // Numbered by the session: reps can come from the normal or the close-mode counter.
     const timed = { ...rep, rep_no: reps.length + 1, at_ms: Math.max(0, Math.round(t - (t0 ?? t))) };
-    const out = taint ? { ...timed, valid: false, reason: INTEGRITY_REASONS[taint] } : timed;
+    // Legs never seen during the rep: it counts, but only as approximate (never as a clean rep).
+    const unseen = unseenFaults.find((f) => !(f.id in rep.angles));
+    const approx = unseen && timed.valid ? { ...timed, reason: timed.reason ?? unseen.unseen! } : timed;
+    const out = taint ? { ...timed, valid: false, reason: INTEGRITY_REASONS[taint] } : approx;
+    if (unseen && out.valid) approximate = true;
     taint = null;
     reps.push(out);
     decide({ at_ms: t, kind: !out.valid ? 'not_counted' : out.reason ? 'partial' : 'counted', reason: out.reason, excursion: c?.excursion ?? null, need: c?.need ?? null, ...(c?.leg !== undefined ? { leg: c.leg } : {}) });
@@ -256,7 +292,19 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         if (shadow ? (outNow && repCounter.phase !== 'waiting') || (was && !inPos) : !inPos && (repCounter.phase !== 'waiting' || (was && standing))) repCounter.reset();
         if (!shadow && !inPos) outNow = true;
       }
-      let rep = outNow ? null : counter.push(frame);
+      // Facing the camera (side-view rules): over FACING_GATE_MS, the attempt in progress is dropped and nothing is fed.
+      const ratio = facingRatio(p);
+      const facing = sideOnly && ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
+      if (facing) {
+        facingSince ??= frame.t; sideOnSince = null; hintAt ??= frame.t;
+      } else {
+        facingSince = null; sideOnSince ??= frame.t;
+        if (hintAt !== null && frame.t - sideOnSince >= FACING_CLEAR_MS) hintAt = null;
+      }
+      const paused = repCounter !== null && facingSince !== null && frame.t - facingSince >= FACING_GATE_MS;
+      if (paused && repCounter!.phase !== 'waiting') repCounter!.reset();
+      const sideHint = facing && hintAt !== null && frame.t - hintAt < FACING_HINT_MS ? FACING_WARNING : null;
+      let rep = outNow || paused ? null : counter.push(frame);
       // Ended before the gate armed (shadow counter): not a rep, logged with the reason.
       if (rep && position && inPos === false && !position.due(frame.t)) {
         decide({ at_ms: frame.t, kind: 'dropped', reason: 'position gate not armed yet (get into position and hold still)', excursion: lastCounterDecision(frame.t)?.excursion ?? null, need: `${SUPPORT.POSITION.HOLD_MS} ms in position` });
@@ -285,8 +333,6 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       }
       syncDecisions();
 
-      const ratio = facingRatio(p);
-      const facing = !any && !cycle && !sup?.anyView && ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
       const reps_ = ex.kind === 'reps' ? (counter as ReturnType<typeof createRepCounter>) : null;
       const view = reps_?.view ?? null;
       let failing = false;
@@ -325,8 +371,11 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         formPct: reps.length ? Math.round((reps.reduce((s, r) => s + r.form_score, 0) / reps.length) * 100) : null,
         // Not in position yet: the shadow counter's phase is not an attempt, so the screen says "waiting".
         phase: inPos === false ? 'waiting' : after,
-        banner: facing ? FACING_WARNING : camera ?? support ?? active[0]?.message ?? null,
-        badParts: [...new Set(active.flatMap((f) => f.parts))],
+        // Facing the camera: form faults read from the front mean nothing, so only the hint (sideHint) speaks.
+        banner: facing ? null : camera ?? support ?? active[0]?.message ?? null,
+        sideHint,
+        countingPaused: paused,
+        badParts: facing ? [] : [...new Set(active.flatMap((f) => f.parts))],
         facingCamera: facing,
         lastRep: done ?? state.lastRep,
         level: (failing || cheating) && !facing && !camera ? 'bad' : facing || camera || support || active.length ? 'warn' : 'good',
@@ -351,7 +400,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       const flags = integrity.flags;
       if (close) endScale();
       flags.out_of_frame += scaleFlags.out_of_frame; flags.low_confidence += scaleFlags.low_confidence; flags.pose_jump += scaleFlags.pose_jump;
-      return { reps: [...reps], flags, warning: identical ? INTEGRITY_REASONS.identical_timing : null, unverified: unverified ? UNVERIFIED_VIEW : null, cues: [...cueLog.all, ...(repCounter?.cues ?? [])] };
+      return { reps: [...reps], flags, warning: identical ? INTEGRITY_REASONS.identical_timing : null, unverified: unverified ? UNVERIFIED_VIEW : null, cues: [...cueLog.all, ...(repCounter?.cues ?? [])], approximate };
     },
   };
 

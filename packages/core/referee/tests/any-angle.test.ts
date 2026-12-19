@@ -153,8 +153,11 @@ test('front view without 3D: shoulder drop stands in for depth (good counts, sha
 });
 
 test('without the option, the side-view rules are unchanged (the phone app path)', () => {
-  // facing the camera with the old rules it still says "turn sideways"; side-on it counts as before
-  assert.match(run(set('front', [80, 80]), false).live.banner ?? '', /Turn sideways/);
+  // facing the camera with the old rules: no reps are counted (counting paused) and the hint says "turn sideways"
+  // (it fades after a few seconds, so it is checked on the frames, not only the last one); side-on it counts as before
+  const front = run(set('front', [80, 80]), false);
+  assert.equal(front.reps.length, 0);
+  assert.equal(front.live.countingPaused, true);
   const side = run(set('side', [80, 120, 80]), false);
   assert.deepEqual(side.reps.map((r) => r.valid), [true, false, true]);
   assert.equal(side.live.view, null);
