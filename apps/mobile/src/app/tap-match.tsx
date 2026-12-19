@@ -112,7 +112,7 @@ function BigButton({ label, sub, onPress, active }: { label: string; sub: string
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label}. ${sub}`}
       style={({ pressed }) => ({
         minHeight: 240, borderRadius: radius.xl, alignItems: 'center', justifyContent: 'center', gap: space.sm,
-        backgroundColor: active ? color.mint : color.battle, opacity: pressed ? 0.8 : 1,
+        backgroundColor: active ? color.mintFill : color.battleFill, opacity: pressed ? 0.8 : 1,
       })}>
       <Text style={{ fontFamily: font.headingBlack, fontSize: 64, color: color.onBattle, fontVariant: ['tabular-nums'] }}>{sub.replace(/^You: /, '').split(' ')[0]}</Text>
       <Text style={{ fontFamily: font.bodyBold, fontSize: 18, color: color.onBattle }}>{label}</Text>

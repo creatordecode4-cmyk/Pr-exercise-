@@ -4,7 +4,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.prexercise.app"
@@ -58,7 +58,11 @@
         {
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
-          "backgroundColor": "#0B0C0E"
+          "backgroundColor": "#E8ECFF",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#0B0C0E"
+          }
         }
       ],
       [
@@ -70,7 +74,7 @@
       ]
     ],
     "scheme": "prexercise",
-    "backgroundColor": "#0B0C0E",
+    "backgroundColor": "#E8ECFF",
     "extra": {
       "eas": {
         "projectId": "2489dce3-d127-4ee7-8a89-fed4622d58b8"

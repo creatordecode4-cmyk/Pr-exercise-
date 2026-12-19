@@ -307,11 +307,11 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
         <View style={{ position: 'absolute', top: space.md, left: space.md, right: space.md, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
           <IconButton name="close" label={battle?.live && stage === 'ready' ? 'Leave the live battle' : 'Leave without saving'} onPress={() => router.back()} disabled={isLive || stage === 'saving'} />
           <View style={{ flex: 1 }}>
-            <Text style={[type.h3, { textShadowColor: '#000', textShadowRadius: 4 }]}>{ex.name}</Text>
-            {ex.tuning === 'untuned' && <Text style={[type.small, { color: color.accent }]}>Beta: thresholds not tuned yet</Text>}
-            {(battle || bot) && isBetaMatchExercise(ex.id) && <Text style={[type.small, { color: color.accent }]}>Beta match: the camera count is less sure</Text>}
+            <Text style={[type.h3, { color: color.camText, textShadowColor: '#000', textShadowRadius: 4 }]}>{ex.name}</Text>
+            {ex.tuning === 'untuned' && <Text style={[type.small, { color: color.camText, textShadowColor: '#000', textShadowRadius: 4 }]}>Beta: thresholds not tuned yet</Text>}
+            {(battle || bot) && isBetaMatchExercise(ex.id) && <Text style={[type.small, { color: color.camText, textShadowColor: '#000', textShadowRadius: 4 }]}>Beta match: the camera count is less sure</Text>}
           </View>
-          {__DEV__ && <Text style={[type.small, { color: color.text }]} accessibilityLabel={`Frames per second ${fps ?? 'unknown'}`}>{fps === null ? '— fps' : `${Math.round(fps)} fps`}</Text>}
+          {__DEV__ && <Text style={[type.small, { color: color.camText }]} accessibilityLabel={`Frames per second ${fps ?? 'unknown'}`}>{fps === null ? '— fps' : `${Math.round(fps)} fps`}</Text>}
           <IconButton name="camera-reverse-outline" label="Switch camera" onPress={() => cam.current?.flip()} disabled={isLive} />
         </View>
 
@@ -359,7 +359,7 @@ function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, mo
   const btn = startButton(mode, ready, starting);
   if (countLeft !== null) {
     return (
-      <View style={[panel, { bottom: space.md, alignItems: 'center' }]} accessible accessibilityLiveRegion="assertive"
+      <View style={[panel(), { bottom: space.md, alignItems: 'center' }]} accessible accessibilityLiveRegion="assertive"
         accessibilityLabel={`Starting in ${countLeft}`}>
         <Text style={type.label}>Get in position</Text>
         <Text style={[type.number, { fontSize: 64, color: color.accent }]}>{countLeft || 'Go'}</Text>
@@ -369,7 +369,7 @@ function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, mo
     );
   }
   return (
-    <View style={[panel, { bottom: space.md, gap: space.sm }]}>
+    <View style={[panel(), { bottom: space.md, gap: space.sm }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
         <Text style={type.label}>{bot ? `Practice · ${battleSeconds} s · vs` : battleSeconds ? `Battle · ${battleSeconds} s` : 'Before you start'}</Text>
         {bot && <BotName name={bot.name} />}
@@ -385,7 +385,7 @@ function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, mo
         disabled={!btn.enabled}
         onPress={onStart}
         style={{ minHeight: touch + 8, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center',
-          backgroundColor: btn.enabled ? color.accent : 'rgba(255,255,255,0.08)' }}
+          backgroundColor: btn.enabled ? color.accentFill : color.track }}
       >
         <Text style={{ fontFamily: font.bodyBold, fontSize: 15, color: btn.enabled ? color.onAccent : color.muted }}>{btn.label}</Text>
       </Pressable>
@@ -436,7 +436,7 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
           <Text style={[type.body, { fontFamily: font.bodyBold, color: color.onFill }]}>{banner}</Text>
         </View>
       )}
-      <View style={[panel, { bottom: space.md }]}>
+      <View style={[panel(), { bottom: space.md }]}>
         {opponent}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
           <Stat label={hold ? 'Valid hold' : 'Valid reps'} value={big} big />
@@ -477,7 +477,7 @@ function IconButton({ name, label, onPress, disabled }: { name: keyof typeof Ion
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
       style={{ width: touch, height: touch, borderRadius: touch / 2, alignItems: 'center', justifyContent: 'center',
         backgroundColor: color.camButton, opacity: disabled ? 0.35 : 1 }}>
-      <Ionicons name={name} size={22} color={color.text} />
+      <Ionicons name={name} size={22} color={color.camText} />
     </Pressable>
   );
 }
@@ -492,8 +492,9 @@ function DevToggle({ label, on, set }: { label: string; on: boolean; set: (v: bo
   );
 }
 
-const panel = {
+/** A panel over the camera. A function: it reads the live (theme) colours. */
+const panel = () => ({
   position: 'absolute' as const, left: space.md, right: space.md,
   backgroundColor: color.scrim, borderColor: glass.border, borderWidth: 1, borderRadius: radius.lg,
   padding: space.lg, gap: space.md,
-};
+});

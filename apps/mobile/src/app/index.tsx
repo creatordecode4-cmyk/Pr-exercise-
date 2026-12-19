@@ -13,7 +13,7 @@ export default function Welcome() {
   return (
     <Screen nav={false}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }} accessibilityLabel={BRAND.name}>
-        <View style={{ backgroundColor: color.accent, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
+        <View style={{ backgroundColor: color.accentFill, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
           <Text style={{ fontFamily: font.headingBlack, fontSize: 14, color: color.onAccent }}>{BRAND.badge}</Text>
         </View>
         <Text style={{ fontFamily: font.heading, fontSize: 16, letterSpacing: 2, color: color.text }}>

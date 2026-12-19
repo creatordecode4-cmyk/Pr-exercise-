@@ -1,8 +1,8 @@
-// Settings: notifications, privacy, feedback, account. Every switch saves at once.
+// Settings: appearance, notifications, privacy, feedback, account. Every switch saves at once.
 import { useEffect, useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { BRAND, PUSH_KINDS, PUSH_LABELS, friendlyError } from '@pr/core';
+import { BRAND, PUSH_KINDS, PUSH_LABELS, THEME_MODE_LABEL, THEME_MODES, friendlyError } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
@@ -12,6 +12,7 @@ import { Field } from '../components/Field';
 import { TextLink } from '../components/TextLink';
 import { ErrorNote } from '../components/ErrorNote';
 import { useAuth } from '../lib/auth';
+import { useThemeMode } from '../lib/theme';
 import { enablePush, usePushPrefs } from '../lib/push';
 import { APP_VERSION, analyticsOff, setAnalyticsOff, track } from '../lib/telemetry';
 import { supabase } from '../lib/supabase';
@@ -25,8 +26,29 @@ function Row({ label, value, onChange, disabled }: { label: string; value: boole
     <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space.md }}>
       <Text style={[type.body, { flex: 1 }]}>{label}</Text>
       <Switch value={value} onValueChange={onChange} disabled={disabled} accessibilityLabel={label}
-        trackColor={{ true: color.accent, false: color.off }} thumbColor={color.text} />
+        trackColor={{ true: color.accent, false: color.off }} thumbColor={color.onFill} />
     </View>
+  );
+}
+
+/** Purple / Dark / Match phone. Saved on this phone only; nothing is sent. */
+function Appearance() {
+  const theme = useThemeMode();
+  const [note, setNote] = useState<string | null>(null);
+  return (
+    <GlassCard style={{ gap: space.sm }}>
+      <Text style={type.label}>Appearance</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }} accessibilityRole="radiogroup" accessibilityLabel="Theme">
+        {THEME_MODES.map((m) => (
+          <Chip key={m} label={THEME_MODE_LABEL[m]} selected={theme.mode === m}
+            onPress={() => { void theme.setMode(m).then(setNote); }} />
+        ))}
+      </View>
+      <Text style={type.small}>
+        {theme.mode === 'system' ? `Follows your phone: ${theme.name === 'dark' ? 'Dark' : 'Purple'} right now. ` : ''}Saved on this phone only.
+      </Text>
+      {note && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="polite">{note}</Text>}
+    </GlassCard>
   );
 }
 
@@ -83,6 +105,8 @@ export default function Settings() {
   return (
     <Screen>
       <Heading size="h1" text="Settings" highlight="Settings" />
+
+      <Appearance />
 
       <GlassCard style={{ gap: space.sm }}>
         <Text style={type.label}>Notifications</Text>

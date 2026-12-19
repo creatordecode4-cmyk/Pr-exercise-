@@ -87,7 +87,7 @@ export default function SignUp() {
           onPress={() => { setOldEnough(!oldEnough); if (errors.form === AGE_GATE_TEXT) setErrors({}); }}
           style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: touch + 16,
             paddingHorizontal: space.lg, borderRadius: radius.md, borderWidth: 1.5,
-            borderColor: oldEnough ? color.accent : glass.border, backgroundColor: pressed ? 'rgba(255,255,255,0.06)' : glass.fill })}
+            borderColor: oldEnough ? color.accent : glass.border, backgroundColor: pressed ? color.track : glass.fill })}
         >
           <Ionicons name={oldEnough ? 'checkbox' : 'square-outline'} size={28} color={oldEnough ? color.accent : color.muted} />
           <View style={{ flex: 1 }}>

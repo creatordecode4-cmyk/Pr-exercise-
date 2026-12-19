@@ -11,6 +11,7 @@ import { MeContext, loadProfile, useSession } from '../lib/session';
 import { ErrorBox, Skeleton } from './States';
 import { Onboarding } from './Onboarding';
 import { QuickSheet } from './QuickSheet';
+import { ThemePicker } from './ThemePicker';
 import { ArenaIcon, HomeIcon, NutritionIcon, PlusIcon, ProfileIcon, ProgressIcon } from './Icons';
 
 const HOME = { href: '/', label: 'Home', icon: HomeIcon };
@@ -78,11 +79,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <button onClick={() => db()!.auth.signOut()}>Sign out</button>
           </div>
         )}
+        <ThemePicker />
       </nav>
       <header className="topbar blur">
         <div className="brand"><span className="badge" aria-hidden>{BRAND.badge}</span>{BRAND.name}</div>
         {/* Before onboarding there is no Profile tab, so sign-out stays reachable here. */}
-        {session && !ready && <button onClick={() => db()!.auth.signOut()}>Sign out</button>}
+        <span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+          <ThemePicker />
+          {session && !ready && <button onClick={() => db()!.auth.signOut()}>Sign out</button>}
+        </span>
       </header>
       <main id="main" className={ready ? 'with-tabs' : undefined}>
         {!online && <div className="banner" role="status">You’re offline. You’re seeing the last data that loaded; it updates when you reconnect.</div>}

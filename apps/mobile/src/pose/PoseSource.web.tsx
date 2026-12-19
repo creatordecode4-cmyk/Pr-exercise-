@@ -41,7 +41,7 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
   if (!r) {
     return (
       <View style={[{ justifyContent: 'center', alignItems: 'center', padding: space.xl, backgroundColor: '#000' }, style]}>
-        <Text style={[type.body, { textAlign: 'center', color: color.muted }]}>
+        <Text style={[type.body, { textAlign: 'center', color: color.camMuted }]}>
           The AI referee runs on your phone's camera. Open the mobile app to train with it.
         </Text>
       </View>

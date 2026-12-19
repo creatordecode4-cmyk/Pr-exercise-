@@ -29,9 +29,9 @@ export function Chip({ label, selected, icon, onPress, style }: Props) {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,
-          backgroundColor: selected ? color.accent : glass.fill,
+          backgroundColor: selected ? color.accentFill : glass.fill,
           borderWidth: glass.borderWidth,
-          borderColor: selected ? color.accent : glass.border,
+          borderColor: selected ? color.accentFill : glass.border,
         },
         style,
       ]}

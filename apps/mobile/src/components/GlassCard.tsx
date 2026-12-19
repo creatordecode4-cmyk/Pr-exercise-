@@ -1,17 +1,19 @@
 import { View, type ViewProps } from 'react-native';
-import { color, radius, space, surface } from '../theme';
+import { color, radius, shadow, space } from '../theme';
 
 /** Card outline, only where it means something: the opponent (blue), the winner (accent), battle (orange), an error (red). */
 export type CardTone = 'blue' | 'accent' | 'battle' | 'red';
-const TONE: Record<CardTone, string> = { blue: color.blueLine, accent: color.accent, battle: color.battle, red: color.redLine };
+// Read at render time: the colours change with the theme.
+const toneColor = (t: CardTone) => ({ blue: color.blueLine, accent: color.accent, battle: color.battle, red: color.redLine })[t];
 
-/** Solid card: one flat surface, no border, no blur (the new look has fewer glass layers). Name kept so screens stay as they are. */
+/** Card from the theme: Purple = translucent white glass, white outline, soft purple shadow; Dark = solid, no outline. */
 export function GlassCard({ style, tone, ...rest }: ViewProps & { tone?: CardTone }) {
   return (
     <View
       style={[
-        { backgroundColor: surface, borderRadius: radius.lg, padding: space.lg },
-        tone ? { borderWidth: 1.5, borderColor: TONE[tone] } : null,
+        { backgroundColor: color.card, borderRadius: radius.lg, padding: space.lg, borderWidth: 1, borderColor: color.cardBorder },
+        shadow.cardSoft !== 'none' ? { boxShadow: shadow.cardSoft } : null,
+        tone ? { borderWidth: 1.5, borderColor: toneColor(tone) } : null,
         style,
       ]}
       {...rest}

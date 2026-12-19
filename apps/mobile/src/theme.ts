@@ -1,8 +1,14 @@
 // The only place for design tokens. Components read from here, never hard-code colors/sizes.
+// Two themes (light + dark) live in @pr/core. `color`, `glass`, `shadow` and `type` below are LIVE objects:
+// applyTheme() swaps their values in place, and the root layout re-mounts the screens so they re-read them.
 import type { TextStyle } from 'react-native';
+import { themes, type Glass, type Palette, type Shadow, type ThemeName } from '@pr/core';
 
-export { color, glass, radius, space, surface, surfaceRaised, TAB_HEADER, touch, type TabKey } from '@pr/core';
-import { color } from '@pr/core';
+export { radius, space, TAB_HEADER, touch, type TabKey } from '@pr/core';
+
+export const color: Palette = { ...themes.purple.color };
+export const glass: Glass = { ...themes.purple.glass };
+export const shadow: Shadow = { ...themes.purple.shadow };
 
 /** Font family names, matching the keys loaded in app/_layout.tsx. */
 export const font = {
@@ -34,3 +40,16 @@ export const type = {
     fontVariant: ['tabular-nums'],
   },
 } satisfies Record<string, TextStyle>;
+
+let active: ThemeName = 'purple';
+export const activeTheme = () => active;
+
+/** Swap every live token to `name`. Callers must re-render (the root layout re-mounts on change). */
+export function applyTheme(name: ThemeName) {
+  active = name;
+  Object.assign(color, themes[name].color);
+  Object.assign(glass, themes[name].glass);
+  Object.assign(shadow, themes[name].shadow);
+  type.h1.color = type.h2.color = type.h3.color = type.body.color = type.number.color = color.text;
+  type.small.color = type.label.color = color.muted;
+}

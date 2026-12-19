@@ -1,11 +1,13 @@
-import { useEffect } from 'react';
+import { Fragment, useEffect } from 'react';
 import { Stack, router, useRootNavigationState, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { BarlowCondensed_700Bold, BarlowCondensed_800ExtraBold } from '@expo-google-fonts/barlow-condensed';
 import { PlusJakartaSans_400Regular, PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans';
 import { InstrumentSerif_400Regular_Italic } from '@expo-google-fonts/instrument-serif';
+import { themes } from '@pr/core';
 import { color } from '../theme';
+import { ThemeProvider } from '../lib/theme';
 import { AuthProvider, useAuth } from '../lib/auth';
 import { installErrorHandler } from '../lib/telemetry';
 import { listenForTaps } from '../lib/push';
@@ -27,8 +29,15 @@ export default function RootLayout() {
 
   return (
     <AuthProvider>
-      <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: 'fade' }} />
+      <ThemeProvider>
+        {(name) => (
+          // key: a theme change re-mounts the screens so they re-read the live tokens.
+          <Fragment key={name}>
+            <StatusBar style={themes[name].statusBar} />
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: 'fade' }} />
+          </Fragment>
+        )}
+      </ThemeProvider>
       <AuthGate />
     </AuthProvider>
   );

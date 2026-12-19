@@ -1,5 +1,5 @@
 import { Text, View } from 'react-native';
-import { color, font, surfaceRaised } from '../theme';
+import { color, font } from '../theme';
 
 type Props = { name: string; size?: number; ring?: 'accent' | 'blue' };
 
@@ -15,7 +15,7 @@ export function Avatar({ name, size = 40, ring = 'accent' }: Props) {
         borderRadius: size / 2,
         borderWidth: 2,
         borderColor: ring === 'accent' ? color.accent : color.blue,
-        backgroundColor: surfaceRaised,
+        backgroundColor: color.surfaceRaised,
         alignItems: 'center',
         justifyContent: 'center',
       }}

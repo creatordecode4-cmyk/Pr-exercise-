@@ -79,9 +79,9 @@ export default function Battle() {
         </GlassCard>
       ) : (
         <Pressable onPress={start} accessibilityRole="button" accessibilityLabel={`Start 1v1 Battle, ${exerciseName(exercise)}, ${BOT_MATCH_SECONDS} seconds`}
-          style={({ pressed }) => ({ minHeight: touch * 2, borderRadius: radius.lg, backgroundColor: color.battle, alignItems: 'center',
+          style={({ pressed }) => ({ minHeight: touch * 2, borderRadius: radius.lg, backgroundColor: color.battleFill, alignItems: 'center',
             justifyContent: 'center', flexDirection: 'row', gap: space.sm, opacity: pressed ? 0.85 : 1 })}>
-          <Ionicons name="flash" size={26} color={color.onAccent} />
+          <Ionicons name="flash" size={26} color={color.onBattle} />
           <Text style={[type.h2, { color: color.onBattle }]}>Start 1v1 Battle</Text>
         </Pressable>
       )}
