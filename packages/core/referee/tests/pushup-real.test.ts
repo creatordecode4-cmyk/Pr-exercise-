@@ -85,9 +85,9 @@ test('jitter at the top or at the bottom threshold never counts a rep', () => {
 
 test('every rejected rep in a live session has a plain reason, including body out of frame', () => {
   const frames = place(pushupSet([{ bottom: 80 }, { bottom: 120 }, { bottom: 80, sag: 0.16 }, { bottom: 80 }], 32));
-  // the last rep: feet leave the frame for 0.6 s
+  // the last rep: the hips leave the frame for 0.6 s (feet out of frame only make a rep approximate: pushup-form.test.ts)
   const cut = frames.map((f, i) => (i > frames.length - 50 && i < frames.length - 38
-    ? { ...f, j: { ...f.j, left_ankle: [f.j.left_ankle![0], 1.2, 0, 0.9], right_ankle: [f.j.right_ankle![0], 1.2, 0, 0.6] } } as Frame : f));
+    ? { ...f, j: { ...f.j, left_hip: [f.j.left_hip![0], 1.2, 0, 0.9], right_hip: [f.j.right_hip![0], 1.2, 0, 0.6] } } as Frame : f));
   const s = createSession(pushup, ASPECT);
   cut.forEach((f) => s.push(f));
   const out = s.finish().reps;

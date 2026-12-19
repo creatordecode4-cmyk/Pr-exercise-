@@ -167,12 +167,16 @@ test('live: counter, form %, sag banner with red hips, and summary with fixes', 
   assert.match(s.flagged[0].fix!, /squeeze your glutes/);
 });
 
-test('live: facing the camera shows the side-view warning first', () => {
+test('live: facing the camera shows one fading "turn sideways" hint, never a banner, and counts nothing', () => {
   const frames = place(load('pushup_clean')).map((f) => ({ t: f.t, j: { ...f.j,
     right_shoulder: [f.j.left_shoulder![0], f.j.left_shoulder![1] + 0.3, 0, 0.97] as Landmark } }));
-  const { lives } = run(pushup, frames);
-  assert.equal(lives.at(-1)!.banner, FACING_WARNING);
+  const { lives, result } = run(pushup, frames);
+  assert.ok(lives.some((l) => l.sideHint === FACING_WARNING), 'hint shown');
+  assert.equal(lives.at(-1)!.sideHint, null, 'faded by the end of the set');
+  assert.ok(lives.every((l) => l.banner !== FACING_WARNING), 'never the red banner');
   assert.equal(lives.at(-1)!.facingCamera, true);
+  assert.equal(lives.at(-1)!.countingPaused, true);
+  assert.equal(result.reps.length, 0);
 });
 
 test('live: clean set -> no banner at the end, 100% valid', () => {
