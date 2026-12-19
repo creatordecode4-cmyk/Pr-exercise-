@@ -1,9 +1,9 @@
 // Camera + on-device pose model (MediaPipe BlazePose via react-native-pose-detection).
 // Needs a development build: Expo Go has no native pose code. See README "AI referee: dev build".
-import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import Constants from 'expo-constants';
-import { JOINT_NAMES, PoseCamera, useCameraPermission, type LogEntry, type PoseCameraRef } from 'react-native-pose-detection';
+import { JOINT_NAMES, PoseCamera, addLogListener, useCameraPermission, type LogEntry, type PoseCameraRef } from 'react-native-pose-detection';
 import { CAMERA_ATTEMPTS, cameraReport, keepLast, referee, retryCamera, type CameraFailure } from '@pr/core';
 import { Button } from '../components/Button';
 import { color, space, type } from '../theme';
@@ -21,11 +21,20 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
   const failures = useRef<CameraFailure[]>([]);
   const logs = useRef<string[]>([]);
   const [fatal, setFatal] = useState<string | null>(null);
+  const handling = useRef(false);
 
   useImperativeHandle(ref, () => ({
     fps: () => cam.current?.getState().fps ?? null,
     flip: () => void cam.current?.switchCamera(),
   }));
+
+  // The library buffers log lines and flushes them every 250 ms. The camera's own `onLog` stops when it
+  // unmounts, and the unsent lines (the detector's failure reasons) were lost: the report's "Log:" was empty.
+  // The global listener lives as long as this screen, and keeps the library's log stream open across re-mounts.
+  useEffect(() => {
+    const sub = addLogListener((entries) => { logs.current = keepLast(logs.current, entries.map(logLine), 40); });
+    return () => sub.remove();
+  }, []);
 
   if (perm.error) {
     return <Notice style={style} text="This build has no camera module. The AI referee needs a development build (npm run android / ios in apps/mobile), not Expo Go." />;
@@ -46,14 +55,20 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
 
   const settings = CAMERA_ATTEMPTS[attempt]!;
   const onError = (code: string, message: string) => {
+    if (handling.current) return;
+    handling.current = true;
     failures.current.push({ attempt, code, message });
-    if (retryCamera(attempt, code)) {
-      setAttempt(attempt + 1);
-      return;
-    }
-    const report = cameraReport({ failures: failures.current, logs: logs.current, device: deviceLine() });
-    setFatal(report);
-    onFatal?.(report);
+    // Keep this camera mounted until the log lines written just before the error have been flushed.
+    setTimeout(() => {
+      handling.current = false;
+      if (retryCamera(attempt, code)) {
+        setAttempt(attempt + 1);
+        return;
+      }
+      const report = cameraReport({ failures: failures.current, logs: logs.current, device: deviceLine() });
+      setFatal(report);
+      onFatal?.(report);
+    }, LOG_SETTLE_MS);
   };
 
   const setInfo = (next: SourceInfo) => {
@@ -72,7 +87,7 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
         analysisResolution={settings.analysisResolution}
         // The detector's own steps (which delegate failed, and why) arrive only as log lines.
         logLevel={{ detector: 'info', camera: 'warn', engine: 'warn' }}
-        onLog={(entries) => { logs.current = keepLast(logs.current, entries.map(logLine), 40); }}
+
         detection={detecting}
         data={{ mode: 'live', landmarks: true }}
         overlay={nativeOverlay ? { color: color.accent } : false}
@@ -95,6 +110,9 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
   );
 });
 
+/** Two library flushes (250 ms each) and a margin. */
+const LOG_SETTLE_MS = 600;
+
 function logLine(e: LogEntry): string {
   const data = e.data ? ` ${JSON.stringify(e.data)}` : '';
   return `${e.level} ${e.category}: ${e.message}${data}`;
@@ -104,7 +122,8 @@ function logLine(e: LogEntry): string {
 function deviceLine(): string {
   const c = Platform.constants as { Brand?: string; Model?: string; Manufacturer?: string };
   const phone = [c.Manufacturer ?? c.Brand, c.Model].filter(Boolean).join(' ') || 'unknown phone';
-  return `${Platform.OS} ${String(Platform.Version)}, ${phone}, app ${Constants.expoConfig?.version ?? '?'}`;
+  const model = (Constants.expoConfig?.extra as { poseModel?: string } | undefined)?.poseModel ?? '?';
+  return `${Platform.OS} ${String(Platform.Version)}, ${phone}, app ${Constants.expoConfig?.version ?? '?'}, pose model ${model}`;
 }
 
 function Notice({ text, action, style }: { text: string; action?: { label: string; onPress: () => void }; style?: PoseSourceProps['style'] }) {

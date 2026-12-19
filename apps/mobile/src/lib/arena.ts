@@ -27,7 +27,8 @@ export type BotMatch = {
   schedule: number[];
 };
 
-export type BotResult = { match: BotMatch; you: number; bot: number };
+/** `tap`: played without the camera (the player tapped their own count). Practice only, like every bot match. */
+export type BotResult = { match: BotMatch; you: number; bot: number; tap?: boolean };
 
 const NAMES_KEY = 'pr.botNames.v1';
 

@@ -6,7 +6,7 @@ import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BOT_CAMERA_COPY, formatSeconds, isBetaMatchExercise, matchFlags, playerScore, referee } from '@pr/core';
+import { BOT_CAMERA_COPY, canPlayWithoutCamera, formatSeconds, isBetaMatchExercise, matchFlags, playerScore, referee } from '@pr/core';
 import { ApproximateButton, MatchSpot } from '../../components/MatchCheck';
 // Camera + pose model load only when a set starts, not at app start (keeps launch light).
 const PoseSource = lazy(() => import('../../pose/PoseSource').then((m) => ({ default: m.PoseSource })));
@@ -263,6 +263,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
         {/* Everything below sits over the camera; a camera failure replaces all of it. */}
         {camFail ? (
           <CameraError report={camFail} onBack={() => router.back()}
+            onPlayWithoutCamera={canPlayWithoutCamera({ bot, battle }) ? () => router.replace('/tap-match') : undefined}
             onRetry={() => { setCamFail(null); setInfo(null); setCamKey((k) => k + 1); }} />
         ) : <>
         {/* Top bar */}

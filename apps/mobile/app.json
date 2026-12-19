@@ -39,7 +39,8 @@
             "deploymentTarget": "16.4"
           },
           "android": {
-            "minSdkVersion": 24
+            "minSdkVersion": 24,
+            "extraProguardRules": "-keep class com.google.common.flogger.** { *; }\n-dontwarn com.google.common.flogger.**"
           }
         }
       ],
