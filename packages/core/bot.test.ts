@@ -2,10 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  BOT_DEFAULT_TARGET, BOT_MATCH_SECONDS, BOT_NAME_MEMORY, BOT_NAMES, botOutcome, botSchedule, botScoreAt, botTarget,
-  findingDelayMs, FINDING_MAX_MS, FINDING_MIN_MS, maxBotReps, pickBotName, planTarget, playerScore, rememberBotName,
+  BOT_BASELINE, BOT_DIFFICULTIES, BOT_MATCH_SECONDS, BOT_NAME_MEMORY, BOT_NAMES, botBaseline, botOutcome, botSchedule, botScoreAt,
+  botTarget, DEFAULT_BOT_DIFFICULTY, finalCountdown, findingDelayMs, FINDING_MAX_MS, FINDING_MIN_MS, maxBotReps, pickBotName,
+  playerScore, rememberBotName, seededRng,
 } from './bot.ts';
 import { MIN_REP_MS } from './referee/engine.ts';
+import { botLeadText } from './prestart.ts';
 import { MATCH_CAMERA_EXERCISES } from './referee/support/config.ts';
 
 /** Small seeded generator so every run is the same. */
@@ -20,34 +22,55 @@ const always = (v: number) => () => v;
 
 test('MIN_REP_MS stays 800', () => assert.equal(MIN_REP_MS, 800));
 
-test('bot target: most recent set + 1 or + 2', () => {
-  const recent = [{ valid: 9, holdS: 0 }, { valid: 12, holdS: 0 }]; // most recent is last
-  assert.deepEqual(botTarget('pushup', 60, recent, { rng: always(0.1) }), { target: 13, from: 'recent' });
-  assert.deepEqual(botTarget('pushup', 60, recent, { rng: always(0.9) }), { target: 14, from: 'recent' });
-  const seen = new Set<number>();
-  const rng = seeded(7);
-  for (let i = 0; i < 200; i++) seen.add(botTarget('squat', 60, [{ valid: 20, holdS: 0 }], { rng }).target);
-  assert.deepEqual([...seen].sort(), [21, 22]);
+test('bot difficulty: Easy / Normal / Hard / Insane, Hard by default', () => {
+  assert.deepEqual([...BOT_DIFFICULTIES], ['easy', 'normal', 'hard', 'insane']);
+  assert.equal(DEFAULT_BOT_DIFFICULTY, 'hard');
 });
 
-test('bot target: plank uses the best recent hold + 1 or 2, capped at the match length', () => {
-  const recent = [{ valid: 20, holdS: 40 }, { valid: 10, holdS: 20 }];
-  assert.equal(botTarget('plank', 60, recent, { rng: always(0.1) }).target, 41); // best (40), not the latest (20)
-  assert.equal(botTarget('plank', 60, recent, { rng: always(0.9) }).target, 42);
-  assert.equal(botTarget('plank', 60, [{ valid: 30, holdS: 60 }], { rng: always(0.9) }).target, 60);
-  assert.equal(botTarget('plank', 30, [{ valid: 15, holdS: 29 }], { rng: always(0.9) }).target, 30);
+test('level baseline (no history): push-up 15, squat 25, pull-up 5, plank 45 s for a Beginner; higher levels more', () => {
+  assert.deepEqual(BOT_BASELINE, { pushup: 15, squat: 25, pullup: 5, plank: 45 });
+  assert.deepEqual(['pushup', 'squat', 'pullup', 'plank'].map((e) => botBaseline(e as 'pushup')), [15, 25, 5, 45]);
+  assert.deepEqual(['pushup', 'squat', 'pullup', 'plank'].map((e) => botBaseline(e as 'pushup', 'intermediate')), [20, 33, 7, 59]);
+  assert.deepEqual(['pushup', 'squat', 'pullup', 'plank'].map((e) => botBaseline(e as 'pushup', 'advanced')), [24, 40, 8, 72]);
 });
 
-test('bot target: no history -> level plan target -> default', () => {
-  assert.equal(planTarget('pushup', 'beginner'), 7);
-  assert.equal(planTarget('plank', 'beginner'), 30);
-  assert.equal(planTarget('pullup', 'beginner'), null);
-  assert.deepEqual(botTarget('pushup', 60, [], { rng: always(0.1) }), { target: 8, from: 'plan' });
-  assert.deepEqual(botTarget('plank', 60, [], { rng: always(0.9) }), { target: 32, from: 'plan' });
-  assert.deepEqual(botTarget('pushup', 60, [], { level: 'intermediate', rng: always(0.1) }), { target: 21, from: 'plan' });
-  assert.deepEqual(botTarget('pullup', 60, [], { rng: always(0.1) }), { target: BOT_DEFAULT_TARGET.pullup + 1, from: 'default' });
-  // A recent set with 0 valid reps is not a target: fall back.
-  assert.equal(botTarget('squat', 60, [{ valid: 0, holdS: 0 }], { rng: always(0.1) }).from, 'plan');
+test('target formula: max(recent best, baseline) + difficulty', () => {
+  const lo = always(0), hi = always(0.999);
+  // first match (no history): the baseline
+  assert.deepEqual(botTarget('pushup', 60, [], { difficulty: 'easy', rng: lo }), { target: 15, from: 'baseline', baseline: 15 });
+  assert.equal(botTarget('pushup', 60, [], { difficulty: 'normal', rng: lo }).target, 16);
+  assert.equal(botTarget('pushup', 60, [], { difficulty: 'normal', rng: hi }).target, 17);
+  assert.equal(botTarget('pushup', 60, [], { difficulty: 'hard', rng: lo }).target, 18);
+  assert.equal(botTarget('pushup', 60, [], { difficulty: 'hard', rng: hi }).target, 20);
+  assert.equal(botTarget('pushup', 60, [], { difficulty: 'insane', rng: lo }).target, 21);
+  assert.equal(botTarget('pushup', 60, [], { difficulty: 'insane', rng: hi }).target, 24);
+  // recent best (not the latest) above the baseline: built on that; big numbers get the ratio (x1.15 / x1.3)
+  const recent = [{ valid: 30, holdS: 0 }, { valid: 22, holdS: 0 }];
+  assert.deepEqual(botTarget('pushup', 60, recent, { difficulty: 'easy', rng: lo }), { target: 30, from: 'recent', baseline: 15 });
+  assert.equal(botTarget('pushup', 60, recent, { difficulty: 'hard', rng: lo }).target, 35); // 30 x 1.15 = 34.5
+  assert.equal(botTarget('pushup', 60, recent, { difficulty: 'insane', rng: lo }).target, 39); // 30 x 1.3
+  // recent best below the baseline: the baseline wins
+  assert.equal(botTarget('squat', 60, [{ valid: 10, holdS: 0 }], { difficulty: 'easy', rng: lo }).target, 25);
+  // default difficulty is Hard; level from the Train tab raises the floor
+  assert.equal(botTarget('pushup', 60, [], { rng: lo }).target, 18);
+  assert.equal(botTarget('pushup', 60, [], { level: 'intermediate', difficulty: 'easy', rng: lo }).target, 20);
+  // plank: best hold in seconds; capped at the match length
+  assert.equal(botTarget('plank', 60, [{ valid: 25, holdS: 50 }], { difficulty: 'normal', rng: lo }).target, 51);
+  assert.equal(botTarget('plank', 60, [{ valid: 30, holdS: 60 }], { difficulty: 'insane', rng: hi }).target, 60);
+});
+
+test('the bot never ends below the level baseline (any difficulty, level, history, seed)', () => {
+  const rng = seeded(21);
+  for (const ex of MATCH_CAMERA_EXERCISES) for (const level of ['beginner', 'intermediate', 'advanced'] as const) {
+    for (const difficulty of BOT_DIFFICULTIES) for (let i = 0; i < 40; i++) {
+      const recent = i % 3 ? [{ valid: Math.floor(rng() * 40), holdS: Math.floor(rng() * 60) }] : [];
+      const { target } = botTarget(ex, 60, recent, { level, difficulty, rng });
+      const s = botSchedule(ex, target, 60, rng);
+      const floor = Math.min(botBaseline(ex, level), ex === 'plank' ? 60 : maxBotReps(60));
+      assert.ok(botScoreAt(s, 60_000) >= floor, `${ex} ${level} ${difficulty}: ${botScoreAt(s, 60_000)} < ${floor}`);
+      assert.equal(botScoreAt(s, 60_000), target, 'the whole target fits in the match');
+    }
+  }
 });
 
 test('bot target: reps never exceed what fits with human gaps', () => {
@@ -116,6 +139,33 @@ test('bot timing: plank ticks once a second and stops at the target', () => {
   assert.equal(full[full.length - 1], 60_000);
   assert.equal(botScoreAt(s, 0), 0);
   assert.equal(botScoreAt(s, 60_000), 42);
+});
+
+test('bot pacing: a seeded match is repeatable; some matches start fast and sprint late (lead can change)', () => {
+  assert.deepEqual(botSchedule('pushup', 20, 60, seededRng(7)), botSchedule('pushup', 20, 60, seededRng(7)));
+  let fastStart = 0, lateSprint = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const s = botSchedule('pushup', 20, 60, seededRng(seed));
+    assert.equal(s.length, 20);
+    for (let k = 1; k < s.length; k++) assert.ok(s[k] - s[k - 1] >= MIN_REP_MS, `seed ${seed}: gap ${s[k] - s[k - 1]}`);
+    // mean gap of the first / middle / last five reps: quicker at an end than in the middle = a surge there
+    const mean = (from: number) => (s[from + 5] - s[from]) / 5;
+    if (mean(0) < 0.8 * mean(7)) fastStart++;
+    if (mean(14) < 0.8 * mean(7)) lateSprint++;
+  }
+  assert.ok(fastStart > 40 && fastStart < 200, `fast starts: ${fastStart}/200`);
+  assert.ok(lateSprint > 40 && lateSprint < 200, `late sprints: ${lateSprint}/200`);
+});
+
+test('race HUD helpers: leader text and the final 10-second countdown', () => {
+  assert.equal(botLeadText(5, 3), 'You lead');
+  assert.equal(botLeadText(3, 5), 'BOT leads');
+  assert.equal(botLeadText(4, 4), 'Tied');
+  assert.equal(finalCountdown(49_000, 60), null);
+  assert.equal(finalCountdown(50_000, 60), 10);
+  assert.equal(finalCountdown(50_001, 60), 10);
+  assert.equal(finalCountdown(59_500, 60), 1);
+  assert.equal(finalCountdown(60_000, 60), null);
 });
 
 test('bot score depends only on its fixed schedule; outcome and player units', () => {

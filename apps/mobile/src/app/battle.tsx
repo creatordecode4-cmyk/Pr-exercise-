@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BOT_MATCH_SECONDS, battleState, isBetaMatchExercise, matchExercises, opponentOf, stateText, timeLeft, type BattleRow, type MatchCameraExercise } from '@pr/core';
+import { BOT_DIFFICULTIES, BOT_DIFFICULTY_LABEL, BOT_MATCH_SECONDS, DEFAULT_BOT_DIFFICULTY, battleState, isBetaMatchExercise, matchExercises, opponentOf, stateText, timeLeft, type BattleRow, type BotDifficulty, type MatchCameraExercise } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
@@ -21,12 +21,20 @@ import { color, radius, space, touch, type } from '../theme';
 import { ErrorNote } from '../components/ErrorNote';
 
 const EXERCISES = matchExercises();
+/** One line under the picker: what the BOT aims for (your best, or the starter number on a first match). */
+const DIFFICULTY_NOTE: Record<BotDifficulty, string> = {
+  easy: 'Easy: the BOT aims for your best (first match: a starter number).',
+  normal: 'Normal: your best (or a starter number) +1 or +2.',
+  hard: 'Hard: your best (or a starter number) +3 to +5, about 15% more.',
+  insane: 'Insane: your best (or a starter number) +6 to +9, about 30% more.',
+};
 
 export default function Battle() {
   const { session } = useAuth();
   const me = session?.user.id;
   const { data, error, reload } = useSocial(me);
   const [exercise, setExercise] = useState<MatchCameraExercise>('pushup');
+  const [difficulty, setDifficulty] = useState<BotDifficulty>(DEFAULT_BOT_DIFFICULTY);
   const [finding, setFinding] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const searchId = useRef(0); // a newer search (or Cancel / leaving the screen) makes an older one stale
@@ -43,7 +51,7 @@ export default function Battle() {
     setFinding(true);
     setStartError(null);
     try {
-      const [opponent, match] = await Promise.all([findOpponent(), prepareBotMatch(exercise)]);
+      const [opponent, match] = await Promise.all([findOpponent(), prepareBotMatch(exercise, difficulty)]);
       if (id !== searchId.current) return;
       if (opponent.kind === 'bot') {
         setBotMatch(match);
@@ -70,11 +78,18 @@ export default function Battle() {
           onPress={finding ? undefined : () => setExercise(e.id as MatchCameraExercise)} />)}
       </View>
 
+      <Text style={type.label}>BOT difficulty</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }} accessibilityRole="radiogroup" accessibilityLabel="BOT difficulty">
+        {BOT_DIFFICULTIES.map((d) => <Chip key={d} label={BOT_DIFFICULTY_LABEL[d]} selected={d === difficulty}
+          onPress={finding ? undefined : () => setDifficulty(d)} />)}
+      </View>
+      <Text style={type.small}>{DIFFICULTY_NOTE[difficulty]}</Text>
+
       {finding ? (
         <GlassCard style={{ alignItems: 'center', gap: space.md, paddingVertical: space.xl }}>
           <ActivityIndicator color={color.battle} />
           <Text style={type.h3} accessibilityLiveRegion="polite">Finding opponent...</Text>
-          <Text style={type.small}>{exerciseName(exercise)} · {BOT_MATCH_SECONDS} s</Text>
+          <Text style={type.small}>{exerciseName(exercise)} · {BOT_MATCH_SECONDS} s · {BOT_DIFFICULTY_LABEL[difficulty]}</Text>
           <Button label="Cancel" variant="secondary" onPress={cancel} />
         </GlassCard>
       ) : (
