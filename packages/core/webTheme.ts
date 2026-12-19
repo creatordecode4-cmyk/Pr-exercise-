@@ -15,35 +15,47 @@ export const webCamera = {
 type Extra = {
   bgStops: readonly [string, string, string];
   goalGradient: readonly [string, string];
-  ringB: string;
+  ringGradient: readonly [string, string];
   cyan: string;
   cyanText: string;
   warn: string;
   hairline: string;
   backdrop: string;
+  /** Frosted bars and sheets (top bar, tab bar). */
+  glassStrong: string;
+  /** Where blur is missing or the user asked for less transparency. */
+  glassSolid: string;
+  /** Outline of the top bar, tab bar, sheets. */
+  chromeBorder: string;
 };
 
 const EXTRA: Record<ThemeName, Extra> = {
   dark: {
     bgStops: ['#0B0C0E', '#0F1113', '#0B0C0E'],
     goalGradient: ['#C8F031', '#A6DB1C'],
-    ringB: '#2EE6A6',
+    ringGradient: ['#C8F031', '#2EE6A6'],
     cyan: '#5FD4F0',
     cyanText: '#5FD4F0',
     warn: '#FFC24D',
     hairline: 'rgba(255,255,255,0.10)',
     backdrop: 'rgba(0,0,0,0.6)',
+    glassStrong: '#1F2226',
+    glassSolid: '#16181B',
+    chromeBorder: 'rgba(255,255,255,0.14)',
   },
-  // The lavender page of the old light look (before the dark redesign).
-  light: {
+  // The old purple look, values from commit 2a6a515.
+  purple: {
     bgStops: ['#EFEBFF', '#E8ECFF', '#E0F0FF'],
-    goalGradient: ['#C8F031', '#A6DB1C'],
-    ringB: '#22C3E6',
+    goalGradient: ['#5B3FE0', '#2F5BD0'],
+    ringGradient: ['#8B5CF6', '#22C3E6'],
     cyan: '#22C3E6',
     cyanText: '#0B6E87',
     warn: '#8F5200',
     hairline: 'rgba(30,27,75,0.10)',
     backdrop: 'rgba(30,27,75,0.38)',
+    glassStrong: 'rgba(255,255,255,0.82)',
+    glassSolid: '#F8F7FF',
+    chromeBorder: 'rgba(255,255,255,0.75)',
   },
 };
 
@@ -59,14 +71,14 @@ function build(t: ThemeTokens, x: Extra) {
     muted: c.muted,
     /** Accent as text, links, icons, selected states. */
     primary: c.accent,
-    /** Main button fill: lime with dark text, in both themes. */
+    /** Main button fill and its label (Dark: lime + dark text; Purple: purple + white). */
     primaryGradient: c.accentGradient,
     onPrimary: c.onAccent,
-    /** "Today's goal" card: lime, dark text on both ends. */
+    /** "Today's goal" card, `onGoal` text on both ends. */
     goalGradient: x.goalGradient,
     onGoal: c.onAccent,
     /** Progress ring (graphic only, never behind text). */
-    ringGradient: [c.accentFill, x.ringB] as const,
+    ringGradient: x.ringGradient,
     ringTrack: c.track,
     cyan: x.cyan,
     cyanText: x.cyanText,
@@ -82,15 +94,17 @@ function build(t: ThemeTokens, x: Extra) {
     onFill: c.onFill,
     warn: x.warn,
     blue: c.blue,
-    /** Controls (buttons, inputs, chips): a light fill and one thin outline. */
-    glass: t.glass.fill,
-    glassStrong: c.surfaceRaised,
-    glassSolid: c.surface,
+    /** Cards: translucent white glass with a white outline in Purple, solid in Dark. */
+    glass: c.card,
+    glassStrong: x.glassStrong,
+    glassSolid: x.glassSolid,
     surface: c.surface,
-    /** Cards: solid surfaces, no blur, a soft shadow in Light. */
-    card: c.surface,
+    card: c.card,
+    cardBorder: c.cardBorder,
+    /** Controls (buttons, inputs): fill and an outline you can see (3:1). */
     control: t.glass.fill,
-    border: t.glass.border,
+    controlBorder: t.glass.border,
+    border: x.chromeBorder,
     hairline: x.hairline,
     backdrop: x.backdrop,
     blur: t.glass.blur,
@@ -108,4 +122,4 @@ function build(t: ThemeTokens, x: Extra) {
 }
 
 export type WebTheme = ReturnType<typeof build>;
-export const webThemes: Record<ThemeName, WebTheme> = { light: build(themes.light, EXTRA.light), dark: build(themes.dark, EXTRA.dark) };
+export const webThemes: Record<ThemeName, WebTheme> = { purple: build(themes.purple, EXTRA.purple), dark: build(themes.dark, EXTRA.dark) };

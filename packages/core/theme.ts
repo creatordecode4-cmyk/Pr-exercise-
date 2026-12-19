@@ -6,12 +6,12 @@ export type Palette = {
   bg: string;
   text: string;
   muted: string;
-  /** Accent as TEXT or icon on the page/cards (AA). Dark: lime. Light: deep green (lime on white is unreadable). */
+  /** Accent as TEXT or icon on the page/cards (AA). Dark: lime. Purple: purple. */
   accent: string;
-  /** Accent as a FILL with `onAccent` text on it (chips, badges, the referee Start button). Lime in both themes. */
+  /** Accent as a FILL with `onAccent` text on it (chips, badges, the referee Start button). */
   accentFill: string;
   /** Main button fill, `onAccent` label on every stop. */
-  accentGradient: readonly [string, string, string];
+  accentGradient: readonly [string, string, ...string[]];
   onAccent: string;
   /** Soft wash behind a selected item (tab, calendar day). Graphic only, never text. */
   accentSoft: string;
@@ -19,7 +19,7 @@ export type Palette = {
   battle: string;
   /** Battle as a fill with `onBattle` text on it. */
   battleFill: string;
-  battleGradient: readonly [string, string, string];
+  battleGradient: readonly [string, string, ...string[]];
   onBattle: string;
   battleSoft: string;
   blue: string; // opponent
@@ -50,7 +50,11 @@ export type Palette = {
   camText: string;
   /** Secondary text drawn straight on the camera picture / black camera area. */
   camMuted: string;
-  /** Card surface: solid, no border, no blur. */
+  /** Card fill (Purple: translucent white glass; Dark: solid). */
+  card: string;
+  /** Card outline (Purple: white; Dark: none). */
+  cardBorder: string;
+  /** Card flattened to a solid colour: what text sits on, for contrast maths. */
   surface: string;
   /** Raised surface: bottom bar, sheets, avatar. */
   surfaceRaised: string;
@@ -60,23 +64,23 @@ export type Glass = { fill: string; border: string; borderWidth: number; blur: n
 export type Shadow = { card: string; float: string; glow: string; /** Soft shadow under a card ('none' in dark: it would not show). */ cardSoft: string };
 export type ThemeTokens = { name: ThemeName; color: Palette; glass: Glass; shadow: Shadow; statusBar: 'light' | 'dark' };
 
-export const THEME_NAMES = ['light', 'dark'] as const;
+export const THEME_NAMES = ['purple', 'dark'] as const;
 export type ThemeName = (typeof THEME_NAMES)[number];
 /** What the user picks: a theme, or follow the phone / browser setting. */
 export type ThemeMode = ThemeName | 'system';
-export const THEME_MODES: readonly ThemeMode[] = ['light', 'dark', 'system'];
-export const THEME_MODE_LABEL: Record<ThemeMode, string> = { light: 'Light', dark: 'Dark', system: 'Match phone' };
-/** Light unless the user picked something else. */
-export const DEFAULT_THEME_MODE: ThemeMode = 'light';
+export const THEME_MODES: readonly ThemeMode[] = ['purple', 'dark', 'system'];
+export const THEME_MODE_LABEL: Record<ThemeMode, string> = { purple: 'Purple', dark: 'Dark', system: 'Match phone' };
+/** Purple unless the user picked something else. */
+export const DEFAULT_THEME_MODE: ThemeMode = 'purple';
 /** Saved on the device only (AsyncStorage on the phone, localStorage on the web). Never sent anywhere. */
 export const THEME_STORAGE_KEY = 'pr.theme.v1';
 
 export const parseThemeMode = (v: unknown): ThemeMode =>
   typeof v === 'string' && (THEME_MODES as readonly string[]).includes(v) ? (v as ThemeMode) : DEFAULT_THEME_MODE;
 
-/** The theme to draw. `systemDark` null = the device did not say: use the default (Light). */
+/** The theme to draw. Match phone: dark phone -> Dark, light phone or unknown -> Purple. */
 export const resolveTheme = (mode: ThemeMode, systemDark: boolean | null): ThemeName =>
-  mode === 'system' ? (systemDark === null ? 'light' : systemDark ? 'dark' : 'light') : mode;
+  mode === 'system' ? (systemDark ? 'dark' : 'purple') : mode;
 
 const DARK: ThemeTokens = {
   name: 'dark',
@@ -112,6 +116,8 @@ const DARK: ThemeTokens = {
     camButton: 'rgba(0,0,0,0.45)',
     camText: '#FFFFFF',
     camMuted: 'rgba(255,255,255,0.78)',
+    card: '#16181B',
+    cardBorder: 'transparent',
     surface: '#16181B',
     surfaceRaised: '#1F2226',
   },
@@ -124,54 +130,61 @@ const DARK: ThemeTokens = {
   },
 };
 
-/** The light look from before the dark redesign (lavender page, deep indigo text), with solid white cards and no blur. */
-const LIGHT: ThemeTokens = {
-  name: 'light',
+/**
+ * The purple/lavender look from before the dark redesign (web tokens at commit 2a6a515), now for the phone too.
+ * Values are the old ones; the only changes are noted inline (AA fixes) or derived as alphas of old colours.
+ */
+const PURPLE: ThemeTokens = {
+  name: 'purple',
   statusBar: 'dark',
   color: {
-    bg: '#F4F3FB',
+    bg: '#E8ECFF',
     text: '#1E1B4B',
     muted: '#545175',
-    accent: '#3D6B00',
-    accentFill: '#C8F031',
-    accentGradient: ['#D7FA5A', '#C8F031', '#B4E01F'],
-    onAccent: '#0B0C0E',
-    accentSoft: 'rgba(61,107,0,0.10)',
-    battle: '#B54708',
-    battleFill: '#FF8A3D',
-    battleGradient: ['#FFA45E', '#FF8A3D', '#F2701E'],
-    onBattle: '#0B0C0E',
-    battleSoft: 'rgba(181,71,8,0.10)',
+    accent: '#6342E0',
+    accentFill: '#6342E0',
+    accentGradient: ['#6A4BEE', '#4A35C9'],
+    onAccent: '#FFFFFF',
+    accentSoft: 'rgba(99,66,224,0.12)', // old ringTrack
+    battle: '#B93E0A', // old flameText
+    battleFill: '#F97316', // old flame
+    battleGradient: ['#F97316', '#F97316'],
+    onBattle: '#1E1B4B', // white on the old orange is 2.8:1, so the old deep indigo text goes on it
+    battleSoft: 'rgba(249,115,22,0.12)',
     blue: '#2457D6',
     blueLine: 'rgba(36,87,214,0.40)',
-    blueFill: '#2F56D6',
-    mint: '#0B7A55',
-    mintFill: '#2EE6A6',
-    red: '#C01F3C',
+    blueFill: '#2457D6',
+    mint: '#0B7A55', // old success
+    mintFill: '#2EE6A6', // old camera "good"
+    red: '#C01F3C', // old danger
     redLine: 'rgba(192,31,60,0.40)',
-    redFill: '#B3173A',
+    redFill: '#C01F3C',
     onFill: '#FFFFFF',
-    track: 'rgba(30,27,75,0.10)',
-    line: 'rgba(30,27,75,0.25)',
-    off: '#C9C8DA',
+    track: 'rgba(99,66,224,0.12)', // old ringTrack
+    line: 'rgba(30,27,75,0.50)',
+    off: 'rgba(30,27,75,0.50)',
     disabled: 'rgba(84,81,117,0.4)',
-    scrim: 'rgba(255,255,255,0.92)',
+    scrim: 'rgba(248,247,255,0.92)', // old glassSolid, near-opaque so panel text never depends on the video
     camButton: 'rgba(0,0,0,0.45)',
     camText: '#FFFFFF',
     camMuted: 'rgba(255,255,255,0.78)',
-    surface: '#FFFFFF',
-    surfaceRaised: '#FFFFFF',
+    card: 'rgba(255,255,255,0.62)', // old glass
+    cardBorder: 'rgba(255,255,255,0.75)', // old border
+    surface: '#F7F6FF', // old surface (glass flattened over the page)
+    surfaceRaised: '#F8F7FF', // old glassSolid
   },
-  glass: { fill: 'rgba(30,27,75,0.05)', border: 'rgba(30,27,75,0.16)', borderWidth: 1, blur: 0 },
+  // Inputs and secondary buttons: the old .85 white fill. Their outline was the old hairline (1.1:1, too faint to
+  // find the field), darkened to 3:1 against white.
+  glass: { fill: 'rgba(255,255,255,0.85)', border: 'rgba(30,27,75,0.50)', borderWidth: 1, blur: 18 },
   shadow: {
-    card: '0 6px 20px rgba(30,27,75,0.08)',
-    float: '0 14px 36px rgba(30,27,75,0.16)',
-    glow: '0 10px 24px rgba(120,160,0,0.30)',
-    cardSoft: '0 4px 16px rgba(30,27,75,0.08)',
+    card: '0 10px 30px rgba(76,60,170,0.12), 0 1px 2px rgba(30,27,75,0.06)',
+    float: '0 18px 44px rgba(76,60,170,0.22)',
+    glow: '0 12px 28px rgba(99,66,224,0.42)',
+    cardSoft: '0 10px 30px rgba(76,60,170,0.12), 0 1px 2px rgba(30,27,75,0.06)',
   },
 };
 
-export const themes: Record<ThemeName, ThemeTokens> = { light: LIGHT, dark: DARK };
+export const themes: Record<ThemeName, ThemeTokens> = { purple: PURPLE, dark: DARK };
 
 /** One scale for corners, spacing and depth. The web turns these into CSS variables (apps/web/app/layout.tsx). */
 export const radius = { sm: 12, md: 16, lg: 20, xl: 28, pill: 999 } as const;

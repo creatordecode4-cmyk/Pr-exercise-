@@ -6,9 +6,9 @@ import { themes, type Glass, type Palette, type Shadow, type ThemeName } from '@
 
 export { radius, space, TAB_HEADER, touch, type TabKey } from '@pr/core';
 
-export const color: Palette = { ...themes.light.color };
-export const glass: Glass = { ...themes.light.glass };
-export const shadow: Shadow = { ...themes.light.shadow };
+export const color: Palette = { ...themes.purple.color };
+export const glass: Glass = { ...themes.purple.glass };
+export const shadow: Shadow = { ...themes.purple.shadow };
 
 /** Font family names, matching the keys loaded in app/_layout.tsx. */
 export const font = {
@@ -41,7 +41,7 @@ export const type = {
   },
 } satisfies Record<string, TextStyle>;
 
-let active: ThemeName = 'light';
+let active: ThemeName = 'purple';
 export const activeTheme = () => active;
 
 /** Swap every live token to `name`. Callers must re-render (the root layout re-mounts on change). */

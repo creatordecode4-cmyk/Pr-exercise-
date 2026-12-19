@@ -1,5 +1,5 @@
 'use client';
-// Light / Dark / Match phone. Saved in this browser only (localStorage); nothing is sent anywhere.
+// Purple / Dark / Match phone. Saved in this browser only (localStorage); nothing is sent anywhere.
 // layout.tsx applies the saved choice before the first paint (html[data-theme]); this reads and changes it.
 import { useId, useSyncExternalStore } from 'react';
 import { parseThemeMode, THEME_MODE_LABEL, THEME_MODES, THEME_STORAGE_KEY, type ThemeMode } from '@pr/core';

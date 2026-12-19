@@ -31,7 +31,7 @@ function Row({ label, value, onChange, disabled }: { label: string; value: boole
   );
 }
 
-/** Light / Dark / Match phone. Saved on this phone only; nothing is sent. */
+/** Purple / Dark / Match phone. Saved on this phone only; nothing is sent. */
 function Appearance() {
   const theme = useThemeMode();
   const [note, setNote] = useState<string | null>(null);
@@ -45,7 +45,7 @@ function Appearance() {
         ))}
       </View>
       <Text style={type.small}>
-        {theme.mode === 'system' ? `Follows your phone: ${theme.name === 'dark' ? 'Dark' : 'Light'} right now. ` : ''}Saved on this phone only.
+        {theme.mode === 'system' ? `Follows your phone: ${theme.name === 'dark' ? 'Dark' : 'Purple'} right now. ` : ''}Saved on this phone only.
       </Text>
       {note && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="polite">{note}</Text>}
     </GlassCard>

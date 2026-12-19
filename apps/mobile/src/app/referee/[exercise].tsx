@@ -308,8 +308,8 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
           <IconButton name="close" label={battle?.live && stage === 'ready' ? 'Leave the live battle' : 'Leave without saving'} onPress={() => router.back()} disabled={isLive || stage === 'saving'} />
           <View style={{ flex: 1 }}>
             <Text style={[type.h3, { color: color.camText, textShadowColor: '#000', textShadowRadius: 4 }]}>{ex.name}</Text>
-            {ex.tuning === 'untuned' && <Text style={[type.small, { color: color.accentFill, textShadowColor: '#000', textShadowRadius: 4 }]}>Beta: thresholds not tuned yet</Text>}
-            {(battle || bot) && isBetaMatchExercise(ex.id) && <Text style={[type.small, { color: color.accentFill, textShadowColor: '#000', textShadowRadius: 4 }]}>Beta match: the camera count is less sure</Text>}
+            {ex.tuning === 'untuned' && <Text style={[type.small, { color: color.camText, textShadowColor: '#000', textShadowRadius: 4 }]}>Beta: thresholds not tuned yet</Text>}
+            {(battle || bot) && isBetaMatchExercise(ex.id) && <Text style={[type.small, { color: color.camText, textShadowColor: '#000', textShadowRadius: 4 }]}>Beta match: the camera count is less sure</Text>}
           </View>
           {__DEV__ && <Text style={[type.small, { color: color.camText }]} accessibilityLabel={`Frames per second ${fps ?? 'unknown'}`}>{fps === null ? '— fps' : `${Math.round(fps)} fps`}</Text>}
           <IconButton name="camera-reverse-outline" label="Switch camera" onPress={() => cam.current?.flip()} disabled={isLive} />

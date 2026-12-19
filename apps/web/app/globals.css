@@ -1,10 +1,10 @@
 /* Layout and components. Every colour, radius, space, shadow, blur and touch size is a CSS variable from
    packages/core/webTheme.ts (set in layout.tsx). Mobile-first: 48px targets (--touch), safe-area insets, nothing wider than 390px.
-   Two themes (html[data-theme] = light | dark | system, set before paint from localStorage, default light):
-   solid cards with no border (--card, soft shadow in Light), one accent for main buttons and progress (--accent as
-   text: lime in Dark, deep green in Light; --accent-fill / --grad: lime behind dark text in both), orange
+   Two themes (html[data-theme] = purple | dark | system, set before paint from localStorage, default purple):
+   Purple = the old lavender look (translucent white glass cards with a white outline, purple accent, white text on
+   purple buttons); Dark = near-black with solid cards and lime (dark text on lime). Orange
    (--battle / --flame as text, --battle-fill as a fill) only for battle and streak. Controls (buttons, inputs, chips) keep one thin outline so they read
-   as tappable. Blur is 0 now; the .blur rules stay so fixed layers still get a solid background. */
+   as tappable. Blur: 18px frosted bars in Purple, 0 in Dark (.blur rules give a solid fallback). */
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--bg); }
 html, body { margin: 0; color: var(--text); font: 400 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
@@ -24,7 +24,7 @@ em.serif { font-style: normal; color: var(--accent); }
 
 /* Glass surfaces */
 .card, .day, .list-row, .medal, .sheet-panel, .tabbar, .topbar, .side, button, .btn, input, textarea, select { -webkit-tap-highlight-color: transparent; }
-.card { background: var(--card); border: 0; border-radius: var(--r-lg); padding: var(--s-lg); min-width: 0; box-shadow: var(--shadow-card); }
+.card { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--r-lg); padding: var(--s-lg); min-width: 0; box-shadow: var(--shadow-card); }
 @media (min-width: 801px) { .card { padding: var(--s-xl); } }
 .blur { background: var(--glass-solid); }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -103,11 +103,11 @@ main { padding: var(--s-xxl); max-width: 1200px; width: 100%; min-width: 0; }
 .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; }
 
 /* Controls: every target at least 44px */
-button, .btn { min-height: var(--touch); min-width: var(--touch); padding: 0 18px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--control); color: var(--text); font: 700 14px var(--font); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; box-shadow: none; }
+button, .btn { min-height: var(--touch); min-width: var(--touch); padding: 0 18px; border-radius: var(--r-pill); border: 1px solid var(--control-border); background: var(--control); color: var(--text); font: 700 14px var(--font); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; box-shadow: none; }
 button.primary, .btn.primary { background: var(--grad); color: var(--on-accent); border: 0; box-shadow: var(--shadow-glow); }
 button[aria-pressed='true'], button[aria-selected='true'] { border-color: var(--accent); color: var(--accent); background: var(--tint); }
 button:disabled { opacity: .55; cursor: not-allowed; }
-input, select { min-height: var(--touch); width: 100%; border-radius: var(--r-sm); font-size: 16px; /* no iOS zoom */ border: 1px solid var(--border); background: var(--control); color: var(--text); padding: 0 14px; font-family: inherit; }
+input, select { min-height: var(--touch); width: 100%; border-radius: var(--r-sm); font-size: 16px; /* no iOS zoom */ border: 1px solid var(--control-border); background: var(--control); color: var(--text); padding: 0 14px; font-family: inherit; }
 .chip { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--text); border: 1px solid var(--red); }
 
 /* Tables */
@@ -232,7 +232,7 @@ button.list-row { width: 100%; text-align: left; font: inherit; cursor: pointer;
 .sheet fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .sheet legend { padding: 0; margin-bottom: var(--s-sm); }
 .field-err { color: var(--red); font-size: 14px; }
-textarea { width: 100%; min-height: 120px; border-radius: var(--r-sm); font: 16px/1.4 inherit; font-family: inherit; border: 1px solid var(--border); background: var(--control); color: var(--text); padding: 12px 14px; resize: vertical; }
+textarea { width: 100%; min-height: 120px; border-radius: var(--r-sm); font: 16px/1.4 inherit; font-family: inherit; border: 1px solid var(--control-border); background: var(--control); color: var(--text); padding: 12px 14px; resize: vertical; }
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-md); min-height: var(--touch); cursor: pointer; }
 .switch-row input { width: 24px; min-height: 24px; height: 24px; flex: none; accent-color: var(--accent); cursor: pointer; }
 button.danger { background: var(--danger-fill); color: var(--on-fill); border: 0; box-shadow: none; }
