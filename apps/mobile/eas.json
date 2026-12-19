@@ -11,6 +11,10 @@
       "environment": "preview",
       "android": { "buildType": "apk" }
     },
+    "preview-lite": {
+      "extends": "preview",
+      "env": { "POSE_MODEL": "lite" }
+    },
     "production": {
       "environment": "production",
       "autoIncrement": true,

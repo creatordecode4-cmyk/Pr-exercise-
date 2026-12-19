@@ -4,9 +4,13 @@ import { useState } from 'react';
 import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from './Button';
+import { TAP_PRACTICE_LABEL } from '@pr/core';
 import { color, glass, radius, space, type } from '../theme';
 
-export function CameraError({ report, onRetry, onBack }: { report: string; onRetry: () => void; onBack: () => void }) {
+/** `onPlayWithoutCamera`: only passed for a practice match vs the BOT (canPlayWithoutCamera); never in a battle. */
+export function CameraError({ report, onRetry, onBack, onPlayWithoutCamera }: {
+  report: string; onRetry: () => void; onBack: () => void; onPlayWithoutCamera?: () => void;
+}) {
   const [shareNote, setShareNote] = useState<string | null>(null);
 
   const share = async () => {
@@ -41,6 +45,13 @@ export function CameraError({ report, onRetry, onBack }: { report: string; onRet
         <Button style={{ flex: 1 }} label="Back" variant="secondary" onPress={onBack} />
         <Button style={{ flex: 1 }} label="Try again" onPress={onRetry} />
       </View>
+      {onPlayWithoutCamera && (
+        <View style={{ gap: space.xs }}>
+          <Button label="Play without camera (tap to count)" variant="secondary" onPress={onPlayWithoutCamera}
+            icon={<Ionicons name="hand-left-outline" size={18} color={color.text} />} />
+          <Text style={[type.small, { textAlign: 'center' }]}>{TAP_PRACTICE_LABEL}</Text>
+        </View>
+      )}
     </View>
   );
 }

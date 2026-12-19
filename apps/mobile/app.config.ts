@@ -17,8 +17,28 @@ const withUncompressedModel = (c: ExpoConfig) => withAppBuildGradle(c, (mod) => 
   return mod;
 });
 
+// Pose model shipped in the APK: app.json says "full"; POSE_MODEL=lite|full|heavy overrides it for one build
+// (eas.json "preview-lite"). Build-time only, not a secret, never an EXPO_PUBLIC_ variable.
+const POSE_MODELS = ['lite', 'full', 'heavy'] as const;
+function poseModel(): (typeof POSE_MODELS)[number] | null {
+  const v = process.env.POSE_MODEL;
+  if (!v) return null;
+  if (!(POSE_MODELS as readonly string[]).includes(v)) throw new Error(`POSE_MODEL must be one of ${POSE_MODELS.join(', ')}, got "${v}"`);
+  return v as (typeof POSE_MODELS)[number];
+}
+type PluginEntry = string | [string, Record<string, unknown>];
+const POSE_PLUGIN = 'react-native-pose-detection';
+function withPoseModel(plugins: ExpoConfig['plugins'], model: string | null): ExpoConfig['plugins'] {
+  if (!model) return plugins;
+  return (plugins as PluginEntry[] | undefined)?.map((p) =>
+    Array.isArray(p) && p[0] === POSE_PLUGIN ? [POSE_PLUGIN, { ...p[1], model }] : p) as ExpoConfig['plugins'];
+}
+const configuredModel = (plugins: ExpoConfig['plugins']) =>
+  ((plugins as PluginEntry[] | undefined)?.find((p) => Array.isArray(p) && p[0] === POSE_PLUGIN) as [string, { model?: string }] | undefined)?.[1].model;
+
 export default ({ config }: ConfigContext): ExpoConfig => withUncompressedModel({
   ...config,
+  plugins: withPoseModel(config.plugins, poseModel()),
   name: BRAND.name,
   slug: config.slug ?? 'pr-exercise',
   ios: {
@@ -37,6 +57,8 @@ export default ({ config }: ConfigContext): ExpoConfig => withUncompressedModel(
   },
   extra: {
     ...config.extra,
+    // Shown in the camera error report, so a test build says which model it shipped.
+    poseModel: poseModel() ?? configuredModel(config.plugins) ?? 'unknown',
     // Set by `eas init` (writes it here) or the EAS_PROJECT_ID env var. Push tokens need it.
     eas: { projectId: process.env.EAS_PROJECT_ID ?? config.extra?.eas?.projectId },
   },
