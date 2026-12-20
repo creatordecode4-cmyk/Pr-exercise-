@@ -3,10 +3,11 @@
 // BEFORE the match starts, from your own recent sets; the referee never shows it your live count.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  BOT_MATCH_SECONDS, botSchedule, botTarget, findingDelayMs, pickBotName, rememberBotName,
-  type MatchCameraExercise, type Opponent,
+  BOT_MATCH_SECONDS, botSchedule, botTarget, DEFAULT_BOT_DIFFICULTY, findingDelayMs, INITIAL_PLAN, pickBotName, rememberBotName,
+  type BotDifficulty, type MatchCameraExercise, type Opponent,
 } from '@pr/core';
 import { recentSets } from './sets';
+import { loadPractice } from './practice';
 
 /**
  * MATCHMAKING HOOK. Returns who you play. Today: always `{ kind: 'bot' }` after the "Finding opponent..." wait.
@@ -21,6 +22,8 @@ export type BotMatch = {
   exerciseId: MatchCameraExercise;
   seconds: number;
   name: string;
+  /** Picked on the Arena start screen (Hard by default). */
+  difficulty: BotDifficulty;
   /** Fixed before the match: reps, or plank seconds. */
   target: number;
   /** ms from the match start at which the bot scores (one per rep / per second of hold). */
@@ -33,17 +36,21 @@ export type BotResult = { match: BotMatch; you: number; bot: number; tap?: boole
 const NAMES_KEY = 'pr.botNames.v1';
 let lastNames: string[] = [];
 
-/** Builds the bot for one match from your recent sets on this phone (else the level plan, else a default). */
-export async function prepareBotMatch(exerciseId: MatchCameraExercise): Promise<BotMatch> {
+/**
+ * Builds the bot for one match: max(your best recent set on this phone, the level baseline for your Train-tab level)
+ * plus the difficulty. Target and timing are fixed here, before the match.
+ */
+export async function prepareBotMatch(exerciseId: MatchCameraExercise, difficulty: BotDifficulty = DEFAULT_BOT_DIFFICULTY): Promise<BotMatch> {
   const seconds = BOT_MATCH_SECONDS;
-  const [recent, stored] = await Promise.all([recentSets(exerciseId), readNames()]);
+  const [recent, stored, practice] = await Promise.all([recentSets(exerciseId), readNames(),
+    loadPractice().catch(() => ({ state: INITIAL_PLAN }))]);
   // If the phone's storage can't be read, fall back to this run's own memory, so the name still never repeats.
   const names = stored.length ? stored : lastNames;
   const name = pickBotName(names);
   lastNames = rememberBotName(names, name);
   await AsyncStorage.setItem(NAMES_KEY, JSON.stringify(lastNames)).catch(() => {});
-  const { target } = botTarget(exerciseId, seconds, recent);
-  return { exerciseId, seconds, name, target, schedule: botSchedule(exerciseId, target, seconds) };
+  const { target } = botTarget(exerciseId, seconds, recent, { level: practice.state.level, difficulty });
+  return { exerciseId, seconds, name, difficulty, target, schedule: botSchedule(exerciseId, target, seconds) };
 }
 
 async function readNames(): Promise<string[]> {
