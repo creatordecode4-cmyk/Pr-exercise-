@@ -7,6 +7,7 @@ import { BRAND, battleState, opponentOf, referee, stateText, timeLeft, type Batt
 import { Screen } from '../../components/Screen';
 import { Heading } from '../../components/Heading';
 import { GlassCard } from '../../components/GlassCard';
+import { WhyCard } from '../../components/WhyCard';
 import { Button } from '../../components/Button';
 import { Avatar } from '../../components/Avatar';
 import { useAuth } from '../../lib/auth';
@@ -153,6 +154,8 @@ export default function BattleResult() {
           ))}
         </GlassCard>
       )}
+
+      {b.exercise_id !== 'plank' && <WhyCard why={referee.whyBreakdown(data.reps)} />}
 
       {summary.flagged.length > 0 && <Text style={type.label}>Your reps not counted</Text>}
       {summary.flagged.map((f) => (

@@ -4,7 +4,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   BOT_MATCH_SECONDS, botSchedule, botTarget, DEFAULT_BOT_DIFFICULTY, findingDelayMs, INITIAL_PLAN, pickBotName, rememberBotName,
-  type BotDifficulty, type MatchCameraExercise, type Opponent,
+  type BotDifficulty, type MatchCameraExercise, type Opponent, type referee,
 } from '@pr/core';
 import { recentSets } from './sets';
 import { loadPractice } from './practice';
@@ -31,7 +31,8 @@ export type BotMatch = {
 };
 
 /** `tap`: played without the camera (the player tapped their own count). Practice only, like every bot match. */
-export type BotResult = { match: BotMatch; you: number; bot: number; tap?: boolean };
+/** `why`: the "Why only N counted" breakdown (camera matches with reps), null when there is nothing to explain. */
+export type BotResult = { match: BotMatch; you: number; bot: number; tap?: boolean; why?: referee.Why | null };
 
 const NAMES_KEY = 'pr.botNames.v1';
 let lastNames: string[] = [];

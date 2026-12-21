@@ -5,6 +5,7 @@ export * from './exercises/index.ts';
 export * from './setup.ts';
 export * from './integrity.ts';
 export * from './session.ts';
+export * from './explain.ts';
 export * from './recording.ts';
 export { keyJoints, inFrame, EDGE_MARGIN, fromFlat, FACE_JOINTS, coverProject, videoToDisplay, REFEREE_JOINTS } from './frame.ts';
 export * from './bar.ts';

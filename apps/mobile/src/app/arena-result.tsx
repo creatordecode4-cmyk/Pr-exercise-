@@ -8,6 +8,7 @@ import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
 import { Avatar } from '../components/Avatar';
 import { BotName } from '../components/BotPanels';
+import { WhyCard } from '../components/WhyCard';
 import { getBotResult } from '../lib/arena';
 import { exerciseName } from '../lib/journey';
 import { color, space, type } from '../theme';
@@ -48,6 +49,7 @@ export default function ArenaResult() {
           <Text style={type.small}>{unit}</Text>
         </GlassCard>
       </View>
+      {!tap && <WhyCard why={r.why} />}
       <Text style={type.small}>
         {tap ? 'Your count comes from your own taps, without the camera.' : 'Your count comes from the camera referee.'} The bot is a practice opponent on this phone, not a real person.
       </Text>
