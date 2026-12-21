@@ -1,0 +1,50 @@
+// npm run referee:eval reads docs/referee-fixtures. This writes the SYNTHETIC push-up clips there (and their labels).
+// Regenerate: node --experimental-strip-types --no-warnings packages/core/referee/tools/make-fixtures.ts
+// Real clips are added by hand (see docs/referee-fixtures/README.md); this never touches files whose name does not
+// start with "syn_", and keeps their labels.
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { LOG_FORMAT, serializeLog, type ClipLabel } from '../harness.ts';
+import { ASPECT, FPS, holdTop, set } from '../tests/pushup-synth.ts';
+import { scenario } from '../tests/rep-synth.ts';
+import type { Frame } from '../types.ts';
+
+const dir = new URL('../../../../docs/referee-fixtures/', import.meta.url);
+
+type Clip = { name: string; label: ClipLabel; frames: Frame[] };
+const turned = () => true;
+const clips: Clip[] = [
+  { name: 'full_5', label: { count: 5, type: 'full', note: 'clean side-on reps, 1.6 s each' }, frames: set(5) },
+  { name: 'full_8_seed7', label: { count: 8, type: 'full', note: 'clean, other noise' }, frames: set(8, undefined, { seed: 7 }) },
+  { name: 'full_slow', label: { count: 4, type: 'full', note: '2.6 s reps, 1 s rest' }, frames: set(4, undefined, {}, { secs: 2.6, rest: 1 }) },
+  { name: 'full_quick', label: { count: 6, type: 'full', note: 'legal but quick: 1.0 s reps, 0.2 s rest (over 800 ms)' }, frames: set(6, undefined, {}, { secs: 1.0, rest: 0.2 }) },
+  { name: 'full_legs_hidden', label: { count: 3, type: 'full', note: 'feet out of view: counted as approximate' }, frames: set(3, undefined, { hide: /ankle|heel|foot/ }) },
+  { name: 'full_mixed_knee', label: { count: 2, type: 'full', note: 'full, knee, full, knee' }, frames: set(4, (k) => ({ legs: k % 2 ? 'knees' : 'straight' })) },
+  { name: 'knee_4', label: { count: 0, type: 'knee', note: 'shins on the floor' }, frames: set(4, () => ({ legs: 'knees' })) },
+  { name: 'knee_feet_up_4', label: { count: 0, type: 'knee', note: 'on the knees, feet up' }, frames: set(4, () => ({ legs: 'knees_feet_up' })) },
+  { name: 'half_5', label: { count: 0, type: 'half', note: 'elbows only to 130 degrees' }, frames: set(5, undefined, {}, { bottom: 130 }) },
+  { name: 'sag_3', label: { count: 0, type: 'sag', note: 'hips 20 cm below the line' }, frames: set(3, () => ({ sag: 0.2 })) },
+  { name: 'pike_3', label: { count: 0, type: 'pike', note: 'hips 20 cm above the line' }, frames: set(3, () => ({ pike: 0.2 })) },
+  { name: 'bounce_6', label: { count: 0, type: 'bounce', note: 'full depth in 0.6 s, no rest (under 800 ms)' }, frames: set(6, undefined, {}, { secs: 0.6, rest: 0 }) },
+  { name: 'facing_4', label: { count: 0, type: 'facing', note: 'turned towards the camera the whole set' }, frames: set(4, undefined, { turned }) },
+  { name: 'idle_hold_10s', label: { count: 0, type: 'idle', note: 'in position at the top, small wobble' }, frames: holdTop(10) },
+  { name: 'idle_walk', label: { count: 0, type: 'idle', note: 'someone walking past the phone' }, frames: scenario('push', [{ walk: 6 }]) },
+  { name: 'idle_get_in', label: { count: 0, type: 'idle', note: 'getting down into position, then holding' }, frames: scenario('push', [{ getIn: 2 }, { hold: 4 }]) },
+];
+
+const labelsFile = new URL('labels.json', dir);
+const old = existsSync(labelsFile) ? (JSON.parse(readFileSync(labelsFile, 'utf8')) as Record<string, unknown>) : {};
+const labels: Record<string, unknown> = {
+  _how: 'One entry per clip file (name without .jsonl): count = reps a person would count as legal, type = full | knee | half | sag | pike | bounce | facing | idle. A clip of any type other than full has count 0. Then run: npm run referee:eval',
+};
+for (const [k, v] of Object.entries(old)) if (!k.startsWith('_') && !k.startsWith('syn_')) labels[k] = v; // real clips stay
+for (const f of readdirSync(dir)) if (f.startsWith('syn_') && f.endsWith('.jsonl')) rmSync(new URL(f, dir));
+for (const c of clips) {
+  const name = `syn_${c.name}`;
+  writeFileSync(new URL(`${name}.jsonl`, dir), serializeLog({
+    header: { format: LOG_FORMAT, exercise: 'pushup', aspect: Math.round(ASPECT * 1e4) / 1e4, fps: FPS, synthetic: true, source: 'tests/pushup-synth.ts or tests/rep-synth.ts (stick body, side view)' },
+    frames: c.frames,
+  }));
+  labels[name] = c.label;
+}
+writeFileSync(labelsFile, JSON.stringify(labels, null, 2) + '\n');
+console.log(`wrote ${clips.length} synthetic clips to docs/referee-fixtures`);

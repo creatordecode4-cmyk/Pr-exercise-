@@ -3,12 +3,13 @@
 // referee UI can be checked in a browser. These are recorded/synthetic landmarks, never shown as live.
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { Text, View } from 'react-native';
-import type { referee } from '@pr/core';
+import { referee } from '@pr/core';
 import { color, space, type } from '../theme';
 import type { PoseSourceHandle, PoseSourceProps } from './types';
 
 // `fatal`: a test-only camera failure report, to check the full-screen error view in a browser.
-type Replay = { aspect: number; frames: referee.Frame[]; fatal?: string };
+// `everyMs`: ms between replayed frames (default 50 = 20 fps; 100 = 10 fps, to check the "Phone is slow" chip).
+type Replay = { aspect: number; frames: referee.Frame[]; fatal?: string; everyMs?: number };
 const replay = (): Replay | null =>
   process.env.EXPO_PUBLIC_POSE_REPLAY === '1' ? ((globalThis as { __POSE_REPLAY__?: Replay }).__POSE_REPLAY__ ?? null) : null;
 
@@ -19,7 +20,13 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
   const at = useRef(0);
   const emit = useRef(onFrame);
   emit.current = onFrame;
-  useImperativeHandle(ref, () => ({ fps: () => null, flip: () => {} }));
+  const meter = useRef(referee.NEW_FPS_METER);
+  useImperativeHandle(ref, () => ({
+    fps: () => null,
+    fpsStats: () => referee.fpsStats(meter.current),
+    resetFps: () => { meter.current = referee.NEW_FPS_METER; },
+    flip: () => {},
+  }));
   const r = replay();
 
   useEffect(() => {
@@ -32,9 +39,10 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
     const id = setInterval(() => {
       const f = r.frames[at.current];
       if (!f) return;
+      meter.current = referee.stepFps(meter.current, Date.now());
       emit.current(f);
       at.current++;
-    }, 50);
+    }, r.everyMs ?? 50);
     return () => clearInterval(id);
   }, [detecting, r !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 

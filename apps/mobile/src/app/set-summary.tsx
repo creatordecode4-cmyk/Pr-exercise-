@@ -8,6 +8,8 @@ import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
 import { WhyCard } from '../components/WhyCard';
+import { WrongCountButton } from '../components/WrongCountButton';
+import { countReportFor } from '../lib/countReport';
 import { getLastSet, retry, setLastSet, type Upload } from '../lib/sets';
 import { color, font, space, type } from '../theme';
 
@@ -64,6 +66,7 @@ export default function SetSummary() {
       </GlassCard>
 
       {!hold && <WhyCard why={referee.whyBreakdown(last.result.reps, last.result.pausedMs)} />}
+      <WrongCountButton report={countReportFor(`solo:${last.sessionId}`)} />
 
       {s.warning && (
         <GlassCard><Text style={[type.body, { color: color.accent }]}>{s.warning}</Text></GlassCard>

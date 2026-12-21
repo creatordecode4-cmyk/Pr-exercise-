@@ -22,9 +22,13 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
   const logs = useRef<string[]>([]);
   const [fatal, setFatal] = useState<string | null>(null);
   const handling = useRef(false);
+  // Camera speed as this screen receives results (Date.now, not the library's timestamps, whose unit is not checked).
+  const meter = useRef(referee.NEW_FPS_METER);
 
   useImperativeHandle(ref, () => ({
     fps: () => cam.current?.getState().fps ?? null,
+    fpsStats: () => referee.fpsStats(meter.current),
+    resetFps: () => { meter.current = referee.NEW_FPS_METER; },
     flip: () => void cam.current?.switchCamera(),
   }));
 
@@ -102,6 +106,7 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
         onError={(e) => e.fatal && onError(e.code, e.message)}
         onPose={(p) => {
           const i = info.current;
+          meter.current = referee.stepFps(meter.current, Date.now());
           if (i) onFrame(referee.fromFlat(p.landmarks, JOINT_NAMES, i.aspect, p.timestamp));
         }}
       />

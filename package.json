@@ -14,7 +14,8 @@
     "desktop": "npm run dev -w web",
     "desktop:build": "npm run build -w web",
     "replay": "node --experimental-strip-types --no-warnings packages/core/referee/tools/replay.ts",
-    "referee:accuracy": "node --experimental-strip-types --no-warnings packages/core/referee/tests/accuracy-report.ts"
+    "referee:accuracy": "node --experimental-strip-types --no-warnings packages/core/referee/tests/accuracy-report.ts",
+    "referee:eval": "node --experimental-strip-types --no-warnings packages/core/referee/tools/eval.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

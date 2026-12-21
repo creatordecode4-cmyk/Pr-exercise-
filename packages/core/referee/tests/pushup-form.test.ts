@@ -12,70 +12,9 @@ import { createSession, declinePushup, FACING_CLEAR_MS, FACING_GATE_MS, FACING_H
   pushup, REFEREES, wallPushup, widePushup, type Exercise, type Frame, type Joint, type Live } from '../index.ts';
 import { matchFlags } from '../../match.ts';
 import { KNEE_PUSHUP_REASON, LEGS_UNSEEN, LEG_FAULTS } from '../exercises/pushup.ts';
-import { rng } from './rep-synth.ts';
+import { ASPECT, FPS, set } from './pushup-synth.ts';
 
-const FPS = 30, DT = 1000 / FPS, RAD = Math.PI / 180;
-const UPPER = 0.33, FORE = 0.29;
-const ASPECT = 16 / 9;
-type P = [number, number]; // metres: x forward (head to the right), y up from the floor
-type Legs = 'straight' | 'knees' | 'knees_feet_up';
-type Shape = { legs?: Legs; sag?: number; pike?: number };
-
-/** Push-up body at an elbow angle. sag / pike: the hips this far below / above the straight line (m). */
-function body(elbowDeg: number, o: Shape): Record<string, P> {
-  const d = Math.sqrt(UPPER ** 2 + FORE ** 2 - 2 * UPPER * FORE * Math.cos(elbowDeg * RAD));
-  const W: P = [0, 0], S: P = [0, d];
-  const alpha = Math.acos((FORE ** 2 + d * d - UPPER ** 2) / (2 * FORE * d));
-  const E: P = [FORE * Math.cos(Math.PI / 2 + alpha), FORE * Math.sin(Math.PI / 2 + alpha)];
-  const along = (a: P, b: P, k: number): P => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-  let H: P, K: P, A: P;
-  const legs = o.legs ?? 'straight';
-  if (legs === 'straight') {
-    A = [-Math.sqrt(1.4 ** 2 - (d - 0.08) ** 2), 0.08];
-    H = along(S, A, 0.5 / 1.4); K = along(S, A, 0.95 / 1.4);
-  } else {
-    // On the knees: knees on the floor 0.95 m behind the shoulders; shins along the floor, or feet up in the air.
-    K = [-Math.sqrt(0.95 ** 2 - (d - 0.05) ** 2), 0.05];
-    H = along(S, K, 0.5 / 0.95);
-    A = legs === 'knees' ? [K[0] - 0.42, 0.06] : [K[0] - 0.2, 0.42];
-  }
-  const dy = (o.pike ?? 0) - (o.sag ?? 0);
-  H = [H[0], H[1] + dy]; K = [K[0], K[1] + dy / 2];
-  return { shoulder: S, elbow: E, wrist: W, hip: H, knee: K, ankle: A, heel: [A[0] - 0.02, A[1] - 0.04], foot_index: [A[0] + 0.03, A[1] - 0.07], nose: [S[0] + 0.2, S[1] - 0.04] };
-}
-
-type Cam = { turned?: (t: number) => boolean; hide?: RegExp; seed?: number };
-/** Side view, landscape picture. `turned`: the torso turned towards the camera (shoulders and hips apart in the picture). */
-function frame(t: number, b: Record<string, P>, cam: Cam, n: () => number): Frame {
-  const j: Frame['j'] = {};
-  const turn = cam.turned?.(t) ?? false;
-  for (const [part, [x, y]] of Object.entries(b)) {
-    const px = 0.95 + 0.36 * x, py = 0.8 - 0.36 * y;
-    for (const side of part === 'nose' ? [''] : ['left_', 'right_']) {
-      const name = `${side}${part}` as Joint;
-      // Facing the camera: the far shoulder and hip show up well apart from the near ones (shoulder width / torso > 0.6).
-      const off = turn && side === 'right_' && (part === 'shoulder' || part === 'hip') ? 0.12 : 0;
-      const vis = cam.hide?.test(part) ? 0.2 : 0.95;
-      j[name] = [px + 0.002 * n(), py + off + 0.002 * n(), 0, vis];
-    }
-  }
-  return { t: Math.round(t), j };
-}
-
-/** 1.5 s at the top, then reps to an 80° elbow (1.6 s each, 0.6 s rest at the top). `shape(k)` per rep. */
-function set(reps: number, shape: (k: number) => Shape = () => ({}), cam: Cam = {}): Frame[] {
-  const n = rng(cam.seed ?? 3);
-  const out: Frame[] = [];
-  let t = 0;
-  const emit = (a: number, s: Shape) => { out.push(frame(t, body(a, s), cam, n)); t += DT; };
-  for (let i = 0; i < 45; i++) emit(170, shape(0));
-  for (let k = 0; k < reps; k++) {
-    const m = Math.round(1.6 * FPS);
-    for (let i = 1; i <= m; i++) emit(170 - (90 * (1 - Math.cos((2 * Math.PI * i) / m))) / 2, shape(k));
-    for (let i = 0; i < 18; i++) emit(170, shape(k));
-  }
-  return out;
-}
+const DT = 1000 / FPS;
 
 function run(frames: Frame[], ex: Exercise = pushup) {
   const s = createSession(ex, ASPECT);

@@ -25,3 +25,7 @@ export { createSquatModel, createStandingCheck, type SquatModel } from './suppor
 export { createCycleCounter, createMotionModel, createPullupModel, createDipModel, principalAxis, smoother, PLACE_TIP, PULLUP_REASONS, RANGE_LABEL, RANGE_BACK_LABEL, GATE_TIPS, MANUAL_ARM_LABEL, type GateReason, type LightFlags, DIP_REASONS, HANG_TIP, DIP_SUPPORT_TIP, PULLUP_READY_TIP, DIP_READY_TIP, DIP_FRONT_TIP, type CycleCues, type CycleKind, type CycleModel, type CycleSignals, type TraceRow, type CycleState, type CycleCounter, type SessionState, type CycleOptions } from './support/cycle.ts';
 export { bodyBox, createLightState, liftTable, measureLight, toGrey, type LightBox, type LightSample, type LightState } from './support/light.ts';
 export { REFEREE_VERSION, APP_JUDGE, parseLandmarkFile, replay, formatReplay, type SessionInfo, type ParsedFile, type ReplayResult, type ReplayEvent, type LightEntry } from './replay.ts';
+export * from './harness.ts';
+export * from './stress.ts';
+export * from './fps.ts';
+export * from './report.ts';
