@@ -27,6 +27,14 @@ export const FACING_GATE_MS = 1000;
 export const FACING_HINT_MS = 3500;
 /** ...and comes back only after the person has been side-on this long and then faces the camera again. */
 export const FACING_CLEAR_MS = 1500;
+/**
+ * Side-view rules: the last sure facing / side-on reading is kept this long when the shoulders or hips can't all be
+ * seen (a joint dropping out for a few frames). After that the reading is 'unknown', and unknown counts nothing:
+ * a missing far shoulder or hip never makes the person side-on.
+ */
+export const FACING_HOLD_MS = 1000;
+/** facing = turned to the camera, side = side-on, unknown = can't tell (not both shoulders and both hips seen). */
+export type SideOn = 'facing' | 'side' | 'unknown';
 
 export type Live = {
   count: number;
@@ -41,7 +49,10 @@ export type Live = {
    * then null (the screen fades it out). Shown again only after FACING_CLEAR_MS side-on. Not an error banner.
    */
   sideHint?: string | null;
-  /** Side-view rules: facing the camera for over FACING_GATE_MS, so reps are not being counted right now. */
+  /**
+   * Side-view rules: reps are not being counted right now: facing the camera for over FACING_GATE_MS, or the shoulders
+   * and hips not all seen for over FACING_HOLD_MS (side-on can't be told).
+   */
   countingPaused?: boolean;
   /** Parts to draw red. */
   badParts: SidePart[];
@@ -163,6 +174,9 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   let facingSince: number | null = null; // facing the camera since (null = side-on)
   let sideOnSince: number | null = null; // side-on since (null = facing)
   let hintAt: number | null = null; // when the current hint started (null = may show again)
+  let sureSide: SideOn = 'unknown'; // the last sure reading (both shoulders and both hips seen)
+  let sureAt: number | null = null; // when it was taken
+  let needSide = true; // since the last 'unknown' (and at the start) no sure side-on reading yet: nothing counts
   // Faults that make a rep approximate when never measured (legs out of view). Plain side-view rules only.
   const unseenFaults = legsOptional ? faultsOf(ex, opts).filter((f) => f.unseen) : [];
   let approximate = false;
@@ -297,15 +311,25 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         if (!shadow && !inPos) outNow = true;
       }
       // Facing the camera (side-view rules): over FACING_GATE_MS, the attempt in progress is dropped and nothing is fed.
+      // Sure only with both shoulders AND both hips seen: with one of them missing the shoulder width (or the torso)
+      // is wrong, and a turned body can read as side-on. Then the last sure reading holds for FACING_HOLD_MS, and
+      // after that it is 'unknown', which counts nothing.
+      const sure = p.get('left_shoulder') && p.get('right_shoulder') && p.get('left_hip') && p.get('right_hip');
       const ratio = facingRatio(p);
-      const facing = sideOnly && ratio !== null && smoothFacing(ratio) >= FACING_LIMIT;
+      if (sideOnly && sure && ratio !== null) { sureSide = smoothFacing(ratio) >= FACING_LIMIT ? 'facing' : 'side'; sureAt = frame.t; }
+      const sideOn: SideOn = !sideOnly ? 'side' : sureAt !== null && frame.t - sureAt <= FACING_HOLD_MS ? sureSide : 'unknown';
+      const facing = sideOn === 'facing';
+      // Counting (re)starts only from a sure side-on reading: after 'unknown', facing the camera never gets the
+      // FACING_GATE_MS grace a side-on person gets when they turn for a moment.
+      if (sideOn === 'unknown') needSide = true;
+      else if (sideOn === 'side') needSide = false;
       if (facing) {
         facingSince ??= frame.t; sideOnSince = null; hintAt ??= frame.t;
-      } else {
+      } else if (sideOn === 'side') {
         facingSince = null; sideOnSince ??= frame.t;
         if (hintAt !== null && frame.t - sideOnSince >= FACING_CLEAR_MS) hintAt = null;
       }
-      const paused = repCounter !== null && facingSince !== null && frame.t - facingSince >= FACING_GATE_MS;
+      const paused = repCounter !== null && (sideOn === 'unknown' || needSide || (facingSince !== null && frame.t - facingSince >= FACING_GATE_MS));
       if (paused && repCounter!.phase !== 'waiting') repCounter!.reset();
       if (!warming) pauseClock = stepPauseClock(pauseClock, frame.t, paused);
       const sideHint = facing && hintAt !== null && frame.t - hintAt < FACING_HINT_MS ? FACING_WARNING : null;
@@ -346,6 +370,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         [ex.kind === 'reps' ? ex.primary.name : 'hold']: 'angle' in counter && typeof counter.angle === 'number' ? Math.round(counter.angle) : null,
         inferred: 'inferred' in counter ? Boolean(counter.inferred) : false,
         facing: ratio === null ? null : Math.round(ratio * 100) / 100,
+        ...(sideOnly ? { sideOn } : {}),
         ...(any ? { view, source: reps_?.source ?? null } : {}),
         ...(supLive?.debug ?? {}),
         ...(repCounter?.debug ?? {}),

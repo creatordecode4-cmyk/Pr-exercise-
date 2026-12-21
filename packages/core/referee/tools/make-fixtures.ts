@@ -6,17 +6,30 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'no
 import { LOG_FORMAT, serializeLog, type ClipLabel } from '../harness.ts';
 import { ASPECT, FPS, holdTop, set } from '../tests/pushup-synth.ts';
 import { scenario } from '../tests/rep-synth.ts';
+import { dropout } from '../stress.ts';
 import type { Frame } from '../types.ts';
 
 const dir = new URL('../../../../docs/referee-fixtures/', import.meta.url);
 
 type Clip = { name: string; label: ClipLabel; frames: Frame[] };
 const turned = () => true;
+/** Clips one after the other (each starts 1.5 s at the top), times continuing. */
+const then = (...parts: Frame[][]): Frame[] => {
+  const out: Frame[] = [];
+  for (const p of parts) {
+    const t0 = out.length ? out[out.length - 1].t + 1000 / FPS : 0;
+    for (const f of p) out.push({ ...f, t: Math.round(t0 + f.t) });
+  }
+  return out;
+};
 const clips: Clip[] = [
   { name: 'full_5', label: { count: 5, type: 'full', note: 'clean side-on reps, 1.6 s each' }, frames: set(5) },
   { name: 'full_8_seed7', label: { count: 8, type: 'full', note: 'clean, other noise' }, frames: set(8, undefined, { seed: 7 }) },
   { name: 'full_slow', label: { count: 4, type: 'full', note: '2.6 s reps, 1 s rest' }, frames: set(4, undefined, {}, { secs: 2.6, rest: 1 }) },
   { name: 'full_quick', label: { count: 6, type: 'full', note: 'legal but quick: 1.0 s reps, 0.2 s rest (over 800 ms)' }, frames: set(6, undefined, {}, { secs: 1.0, rest: 0.2 }) },
+  { name: 'full_quick_09', label: { count: 6, type: 'full', note: 'legal and quick: 0.9 s reps back to back (900 ms)' }, frames: set(6, undefined, { seed: 11 }, { secs: 0.9, rest: 0 }) },
+  { name: 'full_quick_12', label: { count: 5, type: 'full', note: 'legal: 1.2 s reps back to back' }, frames: set(5, undefined, { seed: 12 }, { secs: 1.2, rest: 0 }) },
+  { name: 'full_after_bounce', label: { count: 3, type: 'full', note: 'one 0.6 s bounce first (not a rep), then 3 clean reps' }, frames: then(set(1, undefined, { seed: 13 }, { secs: 0.6, rest: 0.6 }), set(3, undefined, { seed: 14 })) },
   { name: 'full_legs_hidden', label: { count: 3, type: 'full', note: 'feet out of view: counted as approximate' }, frames: set(3, undefined, { hide: /ankle|heel|foot/ }) },
   { name: 'full_mixed_knee', label: { count: 2, type: 'full', note: 'full, knee, full, knee' }, frames: set(4, (k) => ({ legs: k % 2 ? 'knees' : 'straight' })) },
   { name: 'knee_4', label: { count: 0, type: 'knee', note: 'shins on the floor' }, frames: set(4, () => ({ legs: 'knees' })) },
@@ -25,7 +38,10 @@ const clips: Clip[] = [
   { name: 'sag_3', label: { count: 0, type: 'sag', note: 'hips 20 cm below the line' }, frames: set(3, () => ({ sag: 0.2 })) },
   { name: 'pike_3', label: { count: 0, type: 'pike', note: 'hips 20 cm above the line' }, frames: set(3, () => ({ pike: 0.2 })) },
   { name: 'bounce_6', label: { count: 0, type: 'bounce', note: 'full depth in 0.6 s, no rest (under 800 ms)' }, frames: set(6, undefined, {}, { secs: 0.6, rest: 0 }) },
+  { name: 'bounce_first_only', label: { count: 0, type: 'bounce', note: 'a single 0.6 s bounce: the first rep of a set, nothing before it' }, frames: set(1, undefined, { seed: 15 }, { secs: 0.6, rest: 1 }) },
   { name: 'facing_4', label: { count: 0, type: 'facing', note: 'turned towards the camera the whole set' }, frames: set(4, undefined, { turned }) },
+  { name: 'facing_4_drop10', label: { count: 0, type: 'facing', note: 'turned towards the camera, 10% of landmarks missing' }, frames: dropout(set(4, undefined, { turned, seed: 16 }), 0.1, 1) },
+  { name: 'facing_4_drop20', label: { count: 0, type: 'facing', note: 'turned towards the camera, 20% of landmarks missing' }, frames: dropout(set(4, undefined, { turned, seed: 17 }), 0.2, 2) },
   { name: 'idle_hold_10s', label: { count: 0, type: 'idle', note: 'in position at the top, small wobble' }, frames: holdTop(10) },
   { name: 'idle_walk', label: { count: 0, type: 'idle', note: 'someone walking past the phone' }, frames: scenario('push', [{ walk: 6 }]) },
   { name: 'idle_get_in', label: { count: 0, type: 'idle', note: 'getting down into position, then holding' }, frames: scenario('push', [{ getIn: 2 }, { hold: 4 }]) },

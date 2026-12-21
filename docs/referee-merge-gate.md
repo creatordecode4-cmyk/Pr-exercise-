@@ -34,13 +34,15 @@ How to run what can be run today: `npm test` and `npm run referee:eval` (add `--
 
 ## Where we are today (honest)
 
-- All clips in `docs/referee-fixtures` are **synthetic** (16 push-up clips, 10 negative). The gate is **not met**:
-  far fewer than 60 negatives, no real clips, no real-phone smoke test yet.
-- The harness found two real gaps (kept as `todo` tests in `packages/core/referee/tests/stress.test.ts`, not fixed: this
-  PR changes no rule):
-  1. **Bounce:** in a set of 0.6 s reps, the first rep counts. The too-fast check times a rep against the previous one,
-     and the first rep has none.
-  2. **Facing + missing points:** facing the camera with 5-20% of landmarks missing, 1-3 reps can count. When the far
-     shoulder or hip drops out, the facing check sees a side-on body and counting resumes.
+- All clips in `docs/referee-fixtures` are **synthetic** (22 push-up clips, 13 negative). The gate is **not met**:
+  far fewer than 60 negatives, no real clips, no real-phone smoke test yet. Everything else in the gate passes.
+- The two gaps the harness found are fixed in `2026.12-counting-35` (both only make the referee stricter):
+  1. **Bounce:** a rep whose own down-and-up is shorter than `MIN_OWN_REP_MS` (500 ms, measured from leaving the top)
+     is not counted ("Too fast"), the first rep of a set too. The 800 ms gap rule (`MIN_REP_MS`) is unchanged.
+  2. **Facing + missing points:** the facing check is sure only with both shoulders and both hips seen. Otherwise the
+     last sure reading is kept for `FACING_HOLD_MS` (1 s); after that the state is "unknown" and nothing is counted.
+     After "unknown" (and at the start) counting begins only from a sure side-on reading.
+- New risk from fix 2, to check on real phones: if the pose model never returns the far shoulder or far hip (visibility
+  under 0.5) for someone side-on, the referee now shows "Not counting: turn side-on" and counts nothing.
 - Landmark logs freeze the pose model's output. A new MediaPipe version or GPU/CPU delegate will not show up in them:
   keep 10-15 short real videos on the test phone for that.
