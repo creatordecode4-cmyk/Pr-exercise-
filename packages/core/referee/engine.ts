@@ -67,6 +67,13 @@ const FAULT_PENALTY = 0.5;
  * after the previous one (or after its own start) is flagged here too, so the screen says why it didn't count.
  */
 export const MIN_REP_MS = 800;
+/**
+ * A rep's OWN length (left the top -> back at the top) below this is a bounce, not a rep: not counted, even the
+ * first rep of a set (the gap rule above has nothing to compare the first rep with). Measured on the phone counter:
+ * a 0.6 s bounce takes 370-400 ms here, a 0.9 s legal rep 570-600 ms, a 1.0 s rep about 630 ms.
+ * Only ever an extra reason to not count; it never makes a rep count.
+ */
+export const MIN_OWN_REP_MS = 500;
 export const TOO_FAST = 'Too fast: take at least a second for each rep';
 
 const round = (v: number, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
@@ -228,9 +235,11 @@ function createAngleCounter(ex: RepExercise, opts: JudgeOptions): RepCounter {
 
   const finish = (lockedOut: boolean, t: number): RepEvent => {
     repNo++;
-    // Same rule as the server: time since the previous rep ended. The first rep is timed by the server from the
-    // set's start, which is always earlier, so it is never too fast here.
-    const fast = lastEndT !== null && t - lastEndT < MIN_REP_MS;
+    // Same rule as the server: time since the previous rep ended (the server times the first rep from the set's start,
+    // so the gap rule never fails the first rep here)...
+    // ...and a bounce: the rep itself, timed from leaving the top, is shorter than any human rep. Every rep, the first too.
+    const ownFast = t - attemptT < MIN_OWN_REP_MS;
+    const fast = (lastEndT !== null && t - lastEndT < MIN_REP_MS) || ownFast;
     lastEndT = t;
     // Web: a rep that came back most of the way (RETURN_FRAC) but not to the lockout angle counts with a tip.
     const soft = !lockedOut && gen && R.PARTIAL === 'tip';
@@ -239,7 +248,7 @@ function createAngleCounter(ex: RepExercise, opts: JudgeOptions): RepCounter {
     // A form failure is the more useful reason; "too fast" only when that is the one thing wrong.
     const v = fast && judged.valid ? { ...judged, valid: false, reason: TOO_FAST } : judged;
     note(t, !v.valid ? 'not_counted' : v.reason ? 'partial' : 'counted', v.reason,
-      fast ? `${MIN_REP_MS} ms between reps` : !lockedOut ? `lockout ${top}°, back ${Math.round(R.RETURN_FRAC * 100)}% of its own range` : null);
+      ownFast ? `${MIN_OWN_REP_MS} ms for the rep itself (this one: ${Math.round(t - attemptT)} ms)` : fast ? `${MIN_REP_MS} ms between reps` : !lockedOut ? `lockout ${top}°, back ${Math.round(R.RETURN_FRAC * 100)}% of its own range` : null);
     const angles: Record<string, number> = {
       [`${ex.primary.name}_min`]: round(low),
       [`${ex.primary.name}_top`]: round(high),

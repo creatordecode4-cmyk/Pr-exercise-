@@ -8,7 +8,8 @@
 //  - ankles (or knees) out of view: the rep counts as APPROXIMATE (SetResult.approximate), never as a clean rep.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createSession, declinePushup, FACING_CLEAR_MS, FACING_GATE_MS, FACING_HINT_MS, FACING_WARNING, kneePushup,
+import { createSession, declinePushup, FACING_CLEAR_MS, FACING_GATE_MS, FACING_HINT_MS, FACING_HOLD_MS, FACING_WARNING, kneePushup,
+  MIN_OWN_REP_MS, MIN_REP_MS,
   pushup, REFEREES, wallPushup, widePushup, type Exercise, type Frame, type Joint, type Live } from '../index.ts';
 import { matchFlags } from '../../match.ts';
 import { KNEE_PUSHUP_REASON, LEGS_UNSEEN, LEG_FAULTS } from '../exercises/pushup.ts';
@@ -134,6 +135,53 @@ test('paused time is counted in the set result (facing the camera); side-on sets
   assert.equal(run(set(3)).result.pausedMs, 0);
   const { result } = run(set(4, () => ({}), { turned: () => true }));
   const total = 1500 + 4 * 2200;
-  // paused from FACING_GATE_MS after the turn (plus the smoothing delay) to the end of the set
-  assert.ok(result.pausedMs! > total - FACING_GATE_MS - 1000 && result.pausedMs! <= total - FACING_GATE_MS, String(result.pausedMs));
+  // Turned from the very first frame: never seen side-on, so paused the whole set (no FACING_GATE_MS grace).
+  assert.ok(result.pausedMs! >= total - 100 && result.pausedMs! <= total, String(result.pausedMs));
+  // Side-on first, then turned: paused from FACING_GATE_MS after the turn (plus the smoothing delay) to the end.
+  const late = run(set(4, () => ({}), { turned: (t) => t >= 1500 })).result;
+  assert.ok(late.pausedMs! > total - 1500 - FACING_GATE_MS - 1000 && late.pausedMs! <= total - 1500 - FACING_GATE_MS, String(late.pausedMs));
+});
+
+// ---- 2026.12-counting-35: bounce and facing + dropout ----
+
+/** These joints removed from the frames for which `when(t)` is true (a landmark the model did not return). */
+const drop = (frames: Frame[], joints: Joint[], when: (t: number) => boolean): Frame[] =>
+  frames.map((f) => (when(f.t) ? { t: f.t, j: Object.fromEntries(Object.entries(f.j).filter(([k]) => !joints.includes(k as Joint))) } : f));
+const FAR: Joint[] = ['right_shoulder', 'right_hip'];
+
+test('own rep length: the floor sits between a 0.6 s bounce and a 0.9 s legal rep, and under the gap rule', () => {
+  assert.equal(MIN_OWN_REP_MS, 500);
+  assert.equal(MIN_REP_MS, 800);
+  assert.deepEqual(valid(set(1, undefined, {}, { secs: 0.6, rest: 1 })), [false], 'a lone 0.6 s bounce (first rep) does not count');
+  assert.deepEqual(valid(set(3, undefined, {}, { secs: 0.9, rest: 0 })), [true, true, true], '0.9 s reps back to back count');
+});
+
+test('facing hold: side-on with the far shoulder and hip missing for short gaps (under FACING_HOLD_MS) loses no rep', () => {
+  assert.equal(FACING_HOLD_MS, 1000);
+  // missing 0.5 s of every 1.5 s
+  const frames = drop(set(4), FAR, (t) => t % 1500 >= 1000);
+  assert.deepEqual(valid(frames), [true, true, true, true]);
+});
+
+test('facing hold: a missing far shoulder or hip never makes a turned body side-on', () => {
+  // Turned the whole set; the far shoulder and hip missing every other frame (the old check read those frames as side-on).
+  const frames = drop(set(4, undefined, { turned: () => true }), FAR, (t) => Math.round(t / DT) % 2 === 1);
+  const { lives, result } = run(frames);
+  assert.equal(result.reps.filter((r) => r.valid).length, 0);
+  assert.ok(lives.every((l) => l.debug.sideOn !== 'side'), 'never side-on');
+  assert.ok(lives.slice(30).every((l) => l.countingPaused), 'not counting');
+});
+
+test('facing hold: shoulders/hips not all seen for over FACING_HOLD_MS = unknown, and unknown counts nothing', () => {
+  // Side-on body, far shoulder and hip gone from 1 s on (a real risk: if the phone never sees the far side, no rep counts).
+  const frames = drop(set(4), FAR, (t) => t >= 1000);
+  const { lives, result } = run(frames);
+  assert.equal(result.reps.filter((r) => r.valid).length, 0);
+  const at = (t: number) => lives[Math.round(t / DT)];
+  assert.equal(at(1000 + FACING_HOLD_MS - 100).debug.sideOn, 'side', 'held for FACING_HOLD_MS');
+  assert.equal(at(1000 + FACING_HOLD_MS + 100).debug.sideOn, 'unknown');
+  assert.equal(at(1000 + FACING_HOLD_MS + 100).countingPaused, true);
+  // ...and when they come back side-on, counting starts again.
+  const back = drop(set(4), FAR, (t) => t >= 300 && t < 1400);
+  assert.deepEqual(valid(back), [true, true, true, true]);
 });

@@ -1,5 +1,6 @@
 // Synthetic stress: the augmentations themselves, and the rule that noise, missing landmarks or an uneven frame rate
-// never ADD reps (over the clips in docs/referee-fixtures). Known exceptions are listed as todo tests, not hidden.
+// never ADD reps (over the clips in docs/referee-fixtures). No known exceptions left: bounce and facing + dropout were
+// fixed in 2026.12-counting-35 (MIN_OWN_REP_MS, FACING_HOLD_MS).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -61,12 +62,8 @@ const dir = new URL('../../../../docs/referee-fixtures/', import.meta.url);
 const clips: [string, LandmarkLog][] = readdirSync(dir).filter((x) => x.endsWith('.jsonl')).sort()
   .map((x) => [x.slice(0, -6), parseLog(readFileSync(new URL(x, dir), 'utf8'))]);
 
-/**
- * KNOWN (found by this harness, not fixed here: this PR changes no referee rule): facing the camera with landmarks
- * missing now and then. The far shoulder and hip drop out, the facing check sees a side-on body for those frames, the
- * pause lifts, and 1-3 reps can count. Listed so it stays visible; see the todo test below.
- */
-const KNOWN_DROPOUT_RAISES = new Set(['syn_facing_4']);
+const SEEDS = Array.from({ length: 10 }, (_, i) => i + 1);
+const DROPS = [0.02, 0.05, 0.1, 0.15, 0.2, 0.3];
 
 test('noise and uneven fps never raise the count (5 seeds, 3 noise levels, every clip)', () => {
   const ups: string[] = [];
@@ -84,12 +81,11 @@ test('noise and uneven fps never raise the count (5 seeds, 3 noise levels, every
   assert.deepEqual(ups, []);
 });
 
-test('missing landmarks (dropout 5/10/20%) never raise the count, except the KNOWN facing case', () => {
+test('missing landmarks (dropout 2-30%, 10 seeds) never raise the count on any clip', () => {
   const ups: string[] = [];
   for (const [name, log] of clips) {
-    if (KNOWN_DROPOUT_RAISES.has(name)) continue;
     const base = runLog(log).counted;
-    for (let seed = 1; seed <= 5; seed++) for (const p of [0.05, 0.1, 0.2]) {
+    for (const seed of SEEDS) for (const p of DROPS) {
       const c = runLog({ ...log, frames: dropout(log.frames, p, seed) }).counted;
       if (c > base) ups.push(`${name} dropout ${p} seed ${seed}: ${base} -> ${c}`);
     }
@@ -97,21 +93,54 @@ test('missing landmarks (dropout 5/10/20%) never raise the count, except the KNO
   assert.deepEqual(ups, []);
 });
 
-test('KNOWN: facing the camera + 10% missing landmarks must count 0 (today it can count reps)', { todo: 'referee rule change needed; not in this PR' }, () => {
-  const log = clips.find(([n]) => n === 'syn_facing_4')![1];
-  for (let seed = 1; seed <= 5; seed++) assert.equal(runLog({ ...log, frames: dropout(log.frames, 0.1, seed) }).counted, 0, `seed ${seed}`);
+test('facing the camera + missing landmarks counts 0 (10 seeds x 6 dropout levels, with uneven fps too)', () => {
+  const counts: string[] = [];
+  for (const name of ['syn_facing_4', 'syn_facing_4_drop10', 'syn_facing_4_drop20']) {
+    const log = clips.find(([n]) => n === name)![1];
+    for (const seed of SEEDS) for (const p of DROPS) {
+      const frames = dropout(log.frames, p, seed);
+      for (const [kind, fr] of [['dropout', frames], ['dropout+fps', fpsJitter(frames, seed)]] as const) {
+        const c = runLog({ ...log, frames: fr }).counted;
+        if (c !== 0) counts.push(`${name} ${kind} ${p} seed ${seed}: ${c}`);
+      }
+    }
+  }
+  assert.deepEqual(counts, []);
 });
 
-test('KNOWN: a bounce set (0.6 s reps, under MIN_REP_MS) must count 0 (today its first rep counts)', { todo: 'the too-fast check has no previous rep to time the first one against; rule change, not in this PR' }, () => {
-  const log = clips.find(([n]) => n === 'syn_bounce_6')![1];
-  assert.equal(runLog(log).counted, 0);
+test('a bounce set (0.6 s reps) counts 0, the first rep too; one bounce before clean reps does not add a rep', () => {
+  for (const name of ['syn_bounce_6', 'syn_bounce_first_only']) {
+    const log = clips.find(([n]) => n === name)![1];
+    assert.equal(runLog(log).counted, 0, name);
+    for (const seed of SEEDS) assert.equal(runLog({ ...log, frames: addNoise(log.frames, 0.004, seed) }).counted, 0, `${name} seed ${seed}`);
+  }
+  assert.equal(runLog(clips.find(([n]) => n === 'syn_full_after_bounce')![1]).counted, 3);
 });
 
-test('mirror and tempo ±20% leave the count unchanged on every clip', () => {
+test('legal clips keep their exact count under 2-10% dropout (10 seeds): the facing hold does not lose reps', () => {
+  const lost: string[] = [];
+  for (const [name, log] of clips.filter(([n]) => n.startsWith('syn_full_'))) {
+    const base = runLog(log).counted;
+    for (const seed of SEEDS) for (const p of [0.02, 0.05, 0.1]) {
+      const c = runLog({ ...log, frames: dropout(log.frames, p, seed) }).counted;
+      if (c !== base) lost.push(`${name} dropout ${p} seed ${seed}: ${base} -> ${c}`);
+    }
+  }
+  assert.deepEqual(lost, []);
+});
+
+/** 0.9 s reps played 20% faster are 0.72 s reps: under MIN_REP_MS, so rightly not counted. */
+const FASTER_IS_ILLEGAL = new Set(['syn_full_quick_09']);
+
+test('mirror and tempo ±20% leave the count unchanged on every clip (faster: never more)', () => {
   const diff: string[] = [];
   for (const [name, log] of clips) {
     const base = runLog(log).counted;
     for (const v of stressVariants(log.frames, log.header.aspect).filter((x) => ['mirror', 'faster', 'slower'].includes(x.kind))) {
+      if (v.kind === 'faster' && FASTER_IS_ILLEGAL.has(name)) {
+        if (runLog({ ...log, frames: v.frames }).counted > base) diff.push(`${name} faster: more than ${base}`);
+        continue;
+      }
       const c = runLog({ ...log, frames: v.frames }).counted;
       if (c !== base) diff.push(`${name} ${v.kind}: ${base} -> ${c}`);
     }

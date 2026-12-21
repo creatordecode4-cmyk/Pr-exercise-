@@ -69,8 +69,8 @@ test('a short dropout of the whole body mid-rep (0.2 s) does not lose the rep', 
 test('reps faster than the server allows (0.8 s) do not count and say "too fast"', () => {
   const out = judgeSet(pushup, pushupSet(reps(4, { bottom: 80, seconds: 0.3 }), 29));
   assert.equal(out.length, 4);
-  assert.equal(out[0].valid, true, 'the first rep is timed by the server from the set start');
-  for (const r of out.slice(1)) assert.equal(r.reason, TOO_FAST);
+  // The first rep too: it has no rep before it, but its own down-and-up is shorter than any human rep (a bounce).
+  for (const r of out) assert.equal(r.reason, TOO_FAST);
   assert.equal(MIN_REP_MS, 800);
 });
 

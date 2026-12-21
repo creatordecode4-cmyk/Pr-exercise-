@@ -4,7 +4,7 @@
 // confidence (0.55) that wobble a lot; "hidden" = leg points below the detector's 0.5 limit.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createSession, NOT_STANDING, SQUAT_PARTIAL_TIP, SQUAT_TOO_SHALLOW, CHEAT_MESSAGES, KNEE_PUSHUP_STRICT, KNEES_HIDDEN_MESSAGES, LEGS_HIDDEN_TIP, plank, pushup, squat, inclinePushup, wallPushup, pikePushup, diamondPushup, REFEREES, grade, createLatch } from '../index.ts';
+import { createSession, TOO_FAST, NOT_STANDING, SQUAT_PARTIAL_TIP, SQUAT_TOO_SHALLOW, CHEAT_MESSAGES, KNEE_PUSHUP_STRICT, KNEES_HIDDEN_MESSAGES, LEGS_HIDDEN_TIP, plank, pushup, squat, inclinePushup, wallPushup, pikePushup, diamondPushup, REFEREES, grade, createLatch } from '../index.ts';
 import type { Exercise, Frame, Joint, RepEvent } from '../types.ts';
 import { SUPPORT } from '../support/config.ts';
 import type { TestContext } from 'node:test';
@@ -216,9 +216,14 @@ test('support, push-up: rocking the body over the hands is caught [ENFORCE on]',
 });
 
 test('support, push-up: bouncing out of the bottom gets at least a tip; a controlled rep does not', () => {
-  const bounced = run(pushup, pushSet([80, 80], { bounce: true, secs: 0.5 })).reps;
-  assert.ok(bounced.length >= 1);
+  // 0.55 s: a bounce that still counts, with the bounce tip.
+  const bounced = run(pushup, pushSet([80], { bounce: true, secs: 0.55 })).reps;
+  assert.equal(bounced.length, 1);
   assert.ok(bounced.every((r) => r.reason === CHEAT_MESSAGES.bounce.weak || r.reason === CHEAT_MESSAGES.bounce.strong), reasons(bounced));
+  // 0.5 s: shorter than any human rep (MIN_OWN_REP_MS), so not counted at all, the first rep too. Stricter than a tip.
+  const blur = run(pushup, pushSet([80, 80], { bounce: true, secs: 0.5 })).reps;
+  assert.equal(blur.length, 2);
+  assert.ok(blur.every((r) => !r.valid && r.reason === TOO_FAST), reasons(blur));
   const clean = run(pushup, pushSet([80, 80])).reps;
   assert.ok(clean.every((r) => r.reason === null), reasons(clean));
 });

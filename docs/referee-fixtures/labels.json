@@ -20,6 +20,21 @@
     "type": "full",
     "note": "legal but quick: 1.0 s reps, 0.2 s rest (over 800 ms)"
   },
+  "syn_full_quick_09": {
+    "count": 6,
+    "type": "full",
+    "note": "legal and quick: 0.9 s reps back to back (900 ms)"
+  },
+  "syn_full_quick_12": {
+    "count": 5,
+    "type": "full",
+    "note": "legal: 1.2 s reps back to back"
+  },
+  "syn_full_after_bounce": {
+    "count": 3,
+    "type": "full",
+    "note": "one 0.6 s bounce first (not a rep), then 3 clean reps"
+  },
   "syn_full_legs_hidden": {
     "count": 3,
     "type": "full",
@@ -60,10 +75,25 @@
     "type": "bounce",
     "note": "full depth in 0.6 s, no rest (under 800 ms)"
   },
+  "syn_bounce_first_only": {
+    "count": 0,
+    "type": "bounce",
+    "note": "a single 0.6 s bounce: the first rep of a set, nothing before it"
+  },
   "syn_facing_4": {
     "count": 0,
     "type": "facing",
     "note": "turned towards the camera the whole set"
+  },
+  "syn_facing_4_drop10": {
+    "count": 0,
+    "type": "facing",
+    "note": "turned towards the camera, 10% of landmarks missing"
+  },
+  "syn_facing_4_drop20": {
+    "count": 0,
+    "type": "facing",
+    "note": "turned towards the camera, 20% of landmarks missing"
   },
   "syn_idle_hold_10s": {
     "count": 0,
