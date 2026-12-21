@@ -29,5 +29,9 @@ export type PoseSourceProps = {
 export type PoseSourceHandle = {
   /** Model results per second over the last second; null if unknown. */
   fps(): number | null;
+  /** Pose results per second measured on this phone since the last resetFps: average, lowest second, slow flag. */
+  fpsStats(): referee.FpsStats;
+  /** Start measuring again (each set gets its own numbers). */
+  resetFps(): void;
   flip(): void;
 };

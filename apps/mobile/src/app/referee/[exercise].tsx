@@ -25,6 +25,7 @@ import { useAuth } from '../../lib/auth';
 import { useLiveBattle } from '../../lib/live';
 import { LiveLobby, LiveCountdown, LiveOpponent } from '../../components/LivePanels';
 import { saveRecording } from '../../lib/recording';
+import { rememberCountReport } from '../../lib/countReport';
 import { color, font, glass, radius, space, touch, type } from '../../theme';
 import { markSetStarted, useCameraConsent } from '../../lib/safety';
 import { SafetyNote } from '../../components/SafetyNote';
@@ -83,6 +84,8 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   const [live, setLive] = useState<referee.Live | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fps, setFps] = useState<number | null>(null);
+  // Under 15 pose results per second for 3 s (measured in PoseSource): "Phone is slow or hot". No rule changes.
+  const [slow, setSlow] = useState(false);
   const [record, setRecord] = useState(false);
   const [nativeOverlay, setNativeOverlay] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -130,6 +133,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
         if (limitMs && ms >= limitMs) finishRef.current();
       }
       setFps(cam.current?.fps() ?? null);
+      setSlow(cam.current?.fpsStats().slow ?? false);
     }, limitMs ? 200 : 500);
     return () => clearInterval(t);
   }, [limitMs]);
@@ -206,6 +210,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   const begin = (i: SourceInfo) => {
     session.current = referee.createSession(ex, i.aspect);
     recorded.current = [];
+    cam.current?.resetFps(); // this set's own camera speed, for the "Wrong count?" report
     clock.current = { runMs: 0, since: Date.now() };
     setElapsed(0);
     setLive(session.current.live);
@@ -264,6 +269,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     if (!battle?.live || !info || stageRef.current !== 'ready' || livePhase !== 'live' || lv.phase.phase !== 'live') return;
     session.current = referee.createSession(ex, info.aspect);
     recorded.current = [];
+    cam.current?.resetFps();
     lastRep.current = null;
     clock.current = { runMs: 0, since: Date.now() - lv.phase.elapsedMs }; // aligned to the server start
     setLive(session.current.live);
@@ -285,6 +291,11 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     setStage('saving');
     const result = session.current.finish();
     const valid = result.reps.filter((r) => r.valid).length;
+    // "Wrong count?" on the result screen: kept on this phone only; the user decides whether to share it.
+    const camFps = cam.current?.fpsStats() ?? { avg: null, min: null };
+    rememberCountReport(bot ? 'bot' : battle ? `battle:${battle.id}` : `solo:${sessionId.current ?? ''}`, {
+      exerciseId: ex.id, mode: bot ? 'bot' : battle ? 'battle' : 'solo', fps: { avg: camFps.avg, min: camFps.min },
+      reps: result.reps, pausedMs: result.pausedMs });
     void rememberSet(ex.id, valid, ex.kind === 'hold' ? valid * ex.secondsPerRep : 0); // on this phone only (bot target)
     if (bot) {
       // Practice vs BOT: nothing is uploaded, no XP, no rank. The bot's final score is its whole fixed schedule.
@@ -357,6 +368,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
           <IconButton name="camera-reverse-outline" label="Switch camera" onPress={() => cam.current?.flip()} disabled={isLive} />
         </View>
 
+        {slow && stage !== 'saving' && stage !== 'paused' && <SlowChip top={isLive ? (bot ? 150 : 72) + 88 : 72} />}
         {battle?.live && stage === 'ready' && lv.phase.phase === 'countdown' && <LiveCountdown n={lv.phase.n} />}
         {battle?.live && stage !== 'position' && (stage === 'setup' || stage === 'starting' || stage === 'ready')
           ? <LiveLobby lv={lv} me={auth?.user.id ?? ''} checks={checks} setupOk={ready} stage={stage} error={error} onReady={() => getReady(false)}
@@ -560,6 +572,18 @@ function PausedChip({ top }: { top: number }) {
         paddingVertical: space.xs, paddingHorizontal: space.md }}>
       <Ionicons name="walk-outline" size={16} color={color.battleFill} />
       <Text style={[type.small, { color: color.camText, fontFamily: font.bodyBold }]}>Not counting: turn side-on</Text>
+    </View>
+  );
+}
+
+/** The phone delivers under 15 pose results a second (3 s running): a small calm chip, not an error. */
+function SlowChip({ top }: { top: number }) {
+  return (
+    <View accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={referee.SLOW_PHONE_TEXT}
+      pointerEvents="none" style={{ position: 'absolute', top, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: space.xs,
+        maxWidth: '90%', backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: radius.pill, paddingVertical: space.xs, paddingHorizontal: space.md }}>
+      <Ionicons name="thermometer-outline" size={16} color={color.camText} />
+      <Text style={[type.small, { color: color.camText }]}>{referee.SLOW_PHONE_TEXT}</Text>
     </View>
   );
 }

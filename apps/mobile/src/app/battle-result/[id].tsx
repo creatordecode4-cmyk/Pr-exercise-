@@ -8,6 +8,8 @@ import { Screen } from '../../components/Screen';
 import { Heading } from '../../components/Heading';
 import { GlassCard } from '../../components/GlassCard';
 import { WhyCard } from '../../components/WhyCard';
+import { WrongCountButton } from '../../components/WrongCountButton';
+import { countReportFor } from '../../lib/countReport';
 import { Button } from '../../components/Button';
 import { Avatar } from '../../components/Avatar';
 import { useAuth } from '../../lib/auth';
@@ -156,6 +158,7 @@ export default function BattleResult() {
       )}
 
       {b.exercise_id !== 'plank' && <WhyCard why={referee.whyBreakdown(data.reps)} />}
+      <WrongCountButton report={countReportFor(`battle:${b.id}`)} />
 
       {summary.flagged.length > 0 && <Text style={type.label}>Your reps not counted</Text>}
       {summary.flagged.map((f) => (

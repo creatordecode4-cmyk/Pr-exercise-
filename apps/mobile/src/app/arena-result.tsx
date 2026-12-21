@@ -9,6 +9,8 @@ import { Button } from '../components/Button';
 import { Avatar } from '../components/Avatar';
 import { BotName } from '../components/BotPanels';
 import { WhyCard } from '../components/WhyCard';
+import { WrongCountButton } from '../components/WrongCountButton';
+import { countReportFor } from '../lib/countReport';
 import { getBotResult } from '../lib/arena';
 import { exerciseName } from '../lib/journey';
 import { color, space, type } from '../theme';
@@ -50,6 +52,7 @@ export default function ArenaResult() {
         </GlassCard>
       </View>
       {!tap && <WhyCard why={r.why} />}
+      {!tap && <WrongCountButton report={countReportFor('bot')} />}
       <Text style={type.small}>
         {tap ? 'Your count comes from your own taps, without the camera.' : 'Your count comes from the camera referee.'} The bot is a practice opponent on this phone, not a real person.
       </Text>
