@@ -14,6 +14,7 @@ import type { CycleCues, GateReason, LightFlags, TraceRow } from './support/cycl
 /** One entry of the landmarks file's `cues`: knee cues (push-ups, close view) or pull-up / dip cues. */
 export type RepCues = KneeCues | CycleCues;
 import { SUPPORT } from './support/config.ts';
+import { NO_PAUSE, stepPauseClock } from './explain.ts';
 import type { BodyView, Decision, Exercise, Frame, Joint, Phase, RepEvent, SidePart } from './types.ts';
 
 export const FACING_WARNING = 'Turn sideways so I can see your side';
@@ -102,6 +103,8 @@ export type SetResult = {
    * could not be ruled out. A battle with this is sent as approximate (matchFlags) and marked for review.
    */
   approximate?: boolean;
+  /** Side-view rules: ms the counting was paused because the person faced the camera (explained on the result screen). */
+  pausedMs?: number;
 };
 
 export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions = {}) {
@@ -163,6 +166,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   // Faults that make a rep approximate when never measured (legs out of view). Plain side-view rules only.
   const unseenFaults = legsOptional ? faultsOf(ex, opts).filter((f) => f.unseen) : [];
   let approximate = false;
+  let pauseClock = NO_PAUSE;
 
   const reps: RepEvent[] = [];
   const repMs: number[] = [];
@@ -303,6 +307,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       }
       const paused = repCounter !== null && facingSince !== null && frame.t - facingSince >= FACING_GATE_MS;
       if (paused && repCounter!.phase !== 'waiting') repCounter!.reset();
+      if (!warming) pauseClock = stepPauseClock(pauseClock, frame.t, paused);
       const sideHint = facing && hintAt !== null && frame.t - hintAt < FACING_HINT_MS ? FACING_WARNING : null;
       let rep = outNow || paused ? null : counter.push(frame);
       // Ended before the gate armed (shadow counter): not a rep, logged with the reason.
@@ -400,7 +405,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       const flags = integrity.flags;
       if (close) endScale();
       flags.out_of_frame += scaleFlags.out_of_frame; flags.low_confidence += scaleFlags.low_confidence; flags.pose_jump += scaleFlags.pose_jump;
-      return { reps: [...reps], flags, warning: identical ? INTEGRITY_REASONS.identical_timing : null, unverified: unverified ? UNVERIFIED_VIEW : null, cues: [...cueLog.all, ...(repCounter?.cues ?? [])], approximate };
+      return { reps: [...reps], flags, warning: identical ? INTEGRITY_REASONS.identical_timing : null, unverified: unverified ? UNVERIFIED_VIEW : null, cues: [...cueLog.all, ...(repCounter?.cues ?? [])], approximate, pausedMs: Math.round(pauseClock.ms) };
     },
   };
 

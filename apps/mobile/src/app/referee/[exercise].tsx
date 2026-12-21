@@ -19,6 +19,8 @@ import { finishSet, rememberSet, setLastSet, startBattleSet, startSession } from
 import { getBotMatch, setBotMatch, setBotResult, type BotMatch } from '../../lib/arena';
 import { BotName, RaceBars } from '../../components/BotPanels';
 import { SetupChecks } from '../../components/SetupChecks';
+import { PositionPanel } from '../../components/PositionPanel';
+import { PushupGuide, usePushupGuide } from '../../components/PushupGuide';
 import { useAuth } from '../../lib/auth';
 import { useLiveBattle } from '../../lib/live';
 import { LiveLobby, LiveCountdown, LiveOpponent } from '../../components/LivePanels';
@@ -29,7 +31,8 @@ import { SafetyNote } from '../../components/SafetyNote';
 import { FirstSetConsent } from '../../components/FirstSetConsent';
 
 // 'ready' = live battle: pressed Ready, waiting for the server's start time.
-type Stage = 'setup' | 'starting' | 'ready' | 'live' | 'paused' | 'saving';
+// 'position' = a match: "Get in position" (up to 15 s) BEFORE the match clock and the BOT start.
+type Stage = 'setup' | 'position' | 'starting' | 'ready' | 'live' | 'paused' | 'saving';
 const UI_EVERY_MS = 33; // redraw at most ~30 times a second
 
 export default function Referee() {
@@ -84,7 +87,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   const [nativeOverlay, setNativeOverlay] = useState(false);
   const [elapsed, setElapsed] = useState(0);
 
-  const phoneMotion = usePhoneMotion(stage === 'setup');
+  const phoneMotion = usePhoneMotion(stage === 'setup' || stage === 'position');
   const motion = useRef(phoneMotion);
   motion.current = phoneMotion;
 
@@ -107,6 +110,15 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   // Match: the player skipped the camera check ("approximate count"). Sent as a flag: the server marks the battle
   // for review (no XP until a reviewer clears it).
   const approx = useRef(false);
+  // Get in position (matches): the clock, the BOT schedule and (ranked) the server set start only when this is done.
+  const [posGate, setPosGate] = useState<referee.PositionGate | null>(null);
+  const afterPosition = useRef<() => void>(() => undefined);
+  const checksRef = useRef<referee.SetupCheck[] | null>(null);
+  checksRef.current = checks;
+  const infoRef = useRef<SourceInfo | null>(null);
+  infoRef.current = info;
+  // First push-up set on this phone: a one-time "how to film it" card (remembered on the phone).
+  const guide = usePushupGuide(ex.id);
 
   // Live set timer (excludes pauses) and fps readout. A battle set ends itself when time is up.
   useEffect(() => {
@@ -125,7 +137,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   const onFrame = useCallback((f: referee.Frame) => {
     const s = stageRef.current;
     const now = Date.now();
-    if (s === 'setup' && info) {
+    if ((s === 'setup' || s === 'position') && info) {
       const w = setupFrames.current;
       w.push(f);
       while (w.length && f.t - w[0].t > referee.MATCH_SETUP.WINDOW_MS) w.shift();
@@ -156,7 +168,14 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     if (mode === 'required' && !(ready || (battle && approximate))) return;
     approx.current = !ready && approximate;
     setError(null);
-    if (bot) return begin(info); // practice vs BOT: no server session
+    // Matches: get in position first. The server set (ranked) is opened only after it, so its timing is unchanged.
+    if (limitMs) enterPosition(() => void openAndBegin());
+    else void openAndBegin();
+  };
+  const openAndBegin = async () => {
+    const i = infoRef.current;
+    if (!i) { setStage('setup'); return; }
+    if (bot) return begin(i); // practice vs BOT: no server session
     setStage('starting');
     try {
       sessionId.current = battle ? await startBattleSet(battle.id) : await startSession(ex.id);
@@ -165,8 +184,25 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
       setStage('setup');
       return;
     }
-    begin(info);
+    begin(infoRef.current ?? i);
   };
+  const enterPosition = (next: () => void) => {
+    afterPosition.current = next;
+    setPosGate(referee.startPositionGate(Date.now()));
+    setStage('position');
+  };
+  // The get-in-position phase: both chips green ~1 s, "I'm ready", or 15 s.
+  useEffect(() => {
+    if (stage !== 'position') return;
+    const t = setInterval(() => setPosGate((g) => g && referee.stepPositionGate(g, Date.now(), referee.positionChips(checksRef.current))), 100);
+    return () => clearInterval(t);
+  }, [stage]);
+  useEffect(() => {
+    if (stage !== 'position' || !posGate?.done) return;
+    setPosGate(null);
+    afterPosition.current();
+  }, [stage, posGate?.done]);
+  const imReady = () => setPosGate((g) => g && referee.stepPositionGate(g, Date.now(), referee.positionChips(checksRef.current), true));
   const begin = (i: SourceInfo) => {
     session.current = referee.createSession(ex, i.aspect);
     recorded.current = [];
@@ -182,6 +218,10 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     if (!info || !(ready || approximate)) return;
     approx.current = !ready && approximate;
     setError(null);
+    // Get in position first; Ready (and the server's synced start) comes after it, unchanged.
+    enterPosition(() => void sendReady());
+  };
+  const sendReady = async () => {
     setStage('starting');
     try {
       sessionId.current = await lv.ready();
@@ -194,12 +234,12 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   // Practice countdown: once all checks pass it starts by itself (once per screen); Start / Start anyway starts it too.
   const counting = countFrom !== null;
   useEffect(() => {
-    if (stage !== 'setup' || !info) return;
+    if (stage !== 'setup' || !info || guide.open) return;
     if (autoCountdownDue({ mode, ready, autoUsed: autoUsed.current, counting })) {
       autoUsed.current = true;
       setCountFrom(Date.now());
     }
-  }, [mode, ready, counting, stage, info]);
+  }, [mode, ready, counting, stage, info, guide.open]);
   useEffect(() => {
     if (countFrom === null) return;
     setCountNow(Date.now());
@@ -248,7 +288,8 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     void rememberSet(ex.id, valid, ex.kind === 'hold' ? valid * ex.secondsPerRep : 0); // on this phone only (bot target)
     if (bot) {
       // Practice vs BOT: nothing is uploaded, no XP, no rank. The bot's final score is its whole fixed schedule.
-      setBotResult({ match: bot, you: playerScore(ex.id, valid), bot: bot.schedule.length });
+      setBotResult({ match: bot, you: playerScore(ex.id, valid), bot: bot.schedule.length,
+        why: ex.kind === 'reps' ? referee.whyBreakdown(result.reps, result.pausedMs) : null });
       setBotMatch(null);
       router.replace('/arena-result');
       return;
@@ -317,9 +358,14 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
         </View>
 
         {battle?.live && stage === 'ready' && lv.phase.phase === 'countdown' && <LiveCountdown n={lv.phase.n} />}
-        {battle?.live && (stage === 'setup' || stage === 'starting' || stage === 'ready')
+        {battle?.live && stage !== 'position' && (stage === 'setup' || stage === 'starting' || stage === 'ready')
           ? <LiveLobby lv={lv} me={auth?.user.id ?? ''} checks={checks} setupOk={ready} stage={stage} error={error} onReady={() => getReady(false)}
               onApproximate={() => getReady(true)} spot={<MatchSpot id={ex.id} />} camera={ex.camera} />
+          : stage === 'position'
+          ? <PositionPanel chips={referee.positionChips(checks)} secondsLeft={posGate ? referee.positionSecondsLeft(posGate, Date.now()) : 0}
+              onReady={imReady} exerciseName={ex.name} />
+          : stage === 'setup' && guide.open
+          ? <PushupGuide onDone={guide.done} />
           : stage === 'setup' || stage === 'starting'
           ? <SetupPanel ex={ex} battleSeconds={limitMs ? limitMs / 1000 : null} bot={bot} checks={checks} ready={ready} starting={stage === 'starting'} error={error}
               mode={mode} countLeft={countFrom === null ? null : countdownLeft(countFrom, countNow)} onCancelCount={cancelCount}
@@ -362,7 +408,7 @@ function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, mo
     return (
       <View style={[panel(), { bottom: space.md, alignItems: 'center' }]} accessible accessibilityLiveRegion="assertive"
         accessibilityLabel={`Starting in ${countLeft}`}>
-        <Text style={type.label}>Get in position</Text>
+        <Text style={type.label}>Starting</Text>
         <Text style={[type.number, { fontSize: 64, color: color.accent }]}>{countLeft || 'Go'}</Text>
         {mode === 'advice' && !ready && <Text style={type.small}>Some camera checks still fail: the count may be less sure.</Text>}
         <Button label="Cancel" variant="secondary" style={{ alignSelf: 'stretch' }} onPress={onCancelCount} />
@@ -445,7 +491,8 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
           <Text style={[type.number, { fontSize: 96, color: color.camText, textShadowColor: '#000', textShadowRadius: 8 }]}>{countdown}</Text>
         </View>
       )}
-      <SideHint text={live?.sideHint ?? null} top={top} />
+      {live?.countingPaused && <PausedChip top={top} />}
+      <SideHint text={live?.sideHint ?? null} top={live?.countingPaused ? top + 44 : top} />
       {banner && (
         <View accessibilityLiveRegion="assertive" style={{ position: 'absolute', top, left: space.md, right: space.md,
           backgroundColor: color.redFill, borderRadius: radius.md, padding: space.md }}>
@@ -463,11 +510,7 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
           <Stat label={limitMs ? 'Time left' : 'Time'}
             value={formatSeconds(limitMs ? Math.max(0, Math.ceil((limitMs - elapsed) / 1000)) : Math.floor(elapsed / 1000))} />
         </View>
-        {live?.lastRep && !hold && (
-          <Text style={[type.small, { color: live.lastRep.valid ? color.mint : color.red }]} accessibilityLiveRegion="polite">
-            Rep {live.lastRep.rep_no}: {live.lastRep.valid ? 'counted' : 'not counted'}{live.lastRep.reason ? ` · ${live.lastRep.reason}` : ''}
-          </Text>
-        )}
+        {live?.lastRep && !hold && <RepLine rep={live.lastRep} />}
         {recording && <Text style={[type.small, { color: color.accent }]}>● Recording landmarks (dev)</Text>}
         {limitMs ? (
           stage === 'saving' ? <Text style={type.small} accessibilityLiveRegion="polite">{practice ? 'Time!' : 'Time! Sending your reps…'}</Text>
@@ -481,6 +524,43 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
         )}
       </View>
     </>
+  );
+}
+
+/** How long the last rep's line stands out (bigger, bold) after the rep, so its reason can be read mid-set. */
+const REASON_FLASH_MS = 2000;
+
+/**
+ * The last rep's result: "Rep 3: not counted · Keep your legs straight: knee push-ups don't count". For ~2 s after
+ * the rep it is bigger and bold, then it goes back to the small line (the reason stays in the rep log either way).
+ */
+function RepLine({ rep }: { rep: referee.RepEvent }) {
+  const [fresh, setFresh] = useState(true);
+  useEffect(() => {
+    setFresh(true);
+    const t = setTimeout(() => setFresh(false), REASON_FLASH_MS);
+    return () => clearTimeout(t);
+  }, [rep]);
+  const loud = fresh && !rep.valid;
+  return (
+    <Text style={[loud ? [type.body, { fontFamily: font.bodyBold }] : type.small, { color: rep.valid ? color.mint : color.red }]}
+      accessibilityLiveRegion="polite">
+      Rep {rep.rep_no}: {rep.valid ? 'counted' : 'not counted'}{rep.reason ? ` · ${rep.reason}` : ''}
+    </Text>
+  );
+}
+
+/** Counting paused (facing the camera): one calm amber chip that stays until counting resumes. Not a red banner. */
+function PausedChip({ top }: { top: number }) {
+  return (
+    <View accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel="Not counting: turn side-on"
+      pointerEvents="none" style={{ position: 'absolute', top, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: space.xs,
+        // Dark pill like the side hint: white text stays readable over any video, in both themes.
+        backgroundColor: 'rgba(0,0,0,0.72)', borderColor: color.battleFill, borderWidth: 1.5, borderRadius: radius.pill,
+        paddingVertical: space.xs, paddingHorizontal: space.md }}>
+      <Ionicons name="walk-outline" size={16} color={color.battleFill} />
+      <Text style={[type.small, { color: color.camText, fontFamily: font.bodyBold }]}>Not counting: turn side-on</Text>
+    </View>
   );
 }
 

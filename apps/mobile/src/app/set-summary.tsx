@@ -7,6 +7,7 @@ import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
+import { WhyCard } from '../components/WhyCard';
 import { getLastSet, retry, setLastSet, type Upload } from '../lib/sets';
 import { color, font, space, type } from '../theme';
 
@@ -61,6 +62,8 @@ export default function SetSummary() {
           )}
         <Text style={type.small}>Only rep results are uploaded. No video ever leaves your phone.</Text>
       </GlassCard>
+
+      {!hold && <WhyCard why={referee.whyBreakdown(last.result.reps, last.result.pausedMs)} />}
 
       {s.warning && (
         <GlassCard><Text style={[type.body, { color: color.accent }]}>{s.warning}</Text></GlassCard>

@@ -190,3 +190,11 @@ test('knee push-up with the feet out of view: the body line still runs; if the k
   for (const r of result.reps) assert.ok(!r.valid || r.reason === LEGS_UNSEEN, `${r.valid} ${r.reason}`);
   assert.equal(result.approximate, result.reps.some((r) => r.valid));
 });
+
+test('paused time is counted in the set result (facing the camera); side-on sets report 0', () => {
+  assert.equal(run(set(3)).result.pausedMs, 0);
+  const { result } = run(set(4, () => ({}), { turned: () => true }));
+  const total = 1500 + 4 * 2200;
+  // paused from FACING_GATE_MS after the turn (plus the smoothing delay) to the end of the set
+  assert.ok(result.pausedMs! > total - FACING_GATE_MS - 1000 && result.pausedMs! <= total - FACING_GATE_MS, String(result.pausedMs));
+});
