@@ -1,6 +1,6 @@
 // Pre-start rules for a camera set on the phone (pure: no network, no storage, no clock of its own).
 // - Practice match vs a BOT: the camera checks are ADVICE only. Start is always on ("Start anyway"), and when every
-//   check passes a 3 s countdown starts by itself.
+//   check passes it goes on by itself to "Get in position" (side-on seen, then 3-2-1: referee/explain.ts).
 // - Ranked / real battles and solo sets: the checks are REQUIRED (with the faster, gentler MATCH_SETUP thresholds).
 // None of this touches what the referee or the server verify: it only decides when the Start button is enabled.
 import type { SetupCheck, SetupCheckId } from './referee/setup.ts';
@@ -23,13 +23,8 @@ export function startButton(mode: PrestartMode, ready: boolean, starting: boolea
   return mode === 'advice' ? { enabled: true, label: 'Start anyway' } : { enabled: false, label: 'Fix the checks to start' };
 }
 
-/**
- * Should the 3 s countdown start by itself now? Practice only, once per screen (after a Cancel the player
- * starts it with the button), and only when every check passes.
- */
-export function autoCountdownDue(s: { mode: PrestartMode; ready: boolean; autoUsed: boolean; counting: boolean }): boolean {
-  return s.mode === 'advice' && s.ready && !s.autoUsed && !s.counting;
-}
+/** Go on to "Get in position" without a tap? Practice only, and only when every check passes. */
+export const autoStartDue = (s: { mode: PrestartMode; ready: boolean }): boolean => s.mode === 'advice' && s.ready;
 
 /** Whole seconds left in a countdown that began at `startedAt` (3, 2, 1, then 0 = go). */
 export function countdownLeft(startedAt: number, now: number, ms = COUNTDOWN_MS): number {
