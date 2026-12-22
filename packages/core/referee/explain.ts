@@ -3,53 +3,91 @@
 import { KNEE_PUSHUP_REASON, LEGS_UNSEEN } from './exercises/pushup.ts';
 import { INTEGRITY_REASONS } from './integrity.ts';
 import { TOO_FAST } from './engine.ts';
+import { FACING_LIMIT, MIN_VISIBILITY, facingRatio, poseView } from './geometry.ts';
+import { COUNTDOWN_MS } from '../prestart.ts';
 import type { SetupCheck } from './setup.ts';
-import type { RepEvent } from './types.ts';
+import type { Frame, RepEvent } from './types.ts';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // 1) "Get in position" before the match clock
 
-/** The get-in-position phase lasts at most this long; then the clock starts anyway. */
-export const POSITION_MAX_MS = 15_000;
-/** Both chips green this long (about a second) starts the clock by itself. */
+/** Side-on seen this long (about a second) starts the 3-2-1. */
 export const POSITION_HOLD_MS = 1_000;
+/** During the 3-2-1, side-on not seen for this long cancels it (shorter = a blink of the pose model, ignored). */
+export const POSITION_LOST_MS = 500;
+/** Only after this long does the panel offer a small "Start anyway". Nothing ever starts by itself without side-on. */
+export const START_ANYWAY_MS = 20_000;
 
-export type PositionChips = {
-  /** "Side-on": the setup check 'side'. null = no camera reading yet. */
-  sideOn: boolean | null;
-  /** "Legs in view": the setup check 'body' (whole body in the picture; push-ups may read the knee for the feet). */
-  legsInView: boolean | null;
-};
-
-/** The two chips, from the existing setup checks (no new rule). */
-export function positionChips(checks: readonly SetupCheck[] | null): PositionChips {
-  const ok = (id: SetupCheck['id']) => (checks ? checks.find((c) => c.id === id)?.ok ?? null : null);
-  return { sideOn: ok('side'), legsInView: ok('body') };
-}
-
-export type PositionGate = { startedAt: number; greenSince: number | null; done: PositionGo | null };
-/** Why the clock started: both chips held green, the "I'm ready" tap, or the 15 s limit. */
-export type PositionGo = 'ready' | 'tapped' | 'timeout';
-
-export const startPositionGate = (now: number): PositionGate => ({ startedAt: now, greenSince: null, done: null });
+/** Of the recent frames, at least this share (and 3 frames) must show both shoulders and both hips... */
+const SURE_SHARE = 0.3;
+/** ...and this share of those must be side-on. */
+const SIDE_SHARE = 0.8;
 
 /**
- * One step of the get-in-position phase. `go` is set once (the first time a start reason holds) and stays.
- * The match clock and the BOT schedule start only then, so the BOT never gets a head start.
+ * Is the person side-on in the recent frames? true / false only from frames with both shoulders and both hips seen,
+ * the same proof the referee needs before it counts (session.ts). Otherwise null = can't tell: a hidden shoulder is
+ * never "side-on" (the setup check 'side' is gentler and does pass then, so a match could start and count 0).
  */
-export function stepPositionGate(g: PositionGate, now: number, chips: PositionChips, tapped = false): PositionGate {
-  if (g.done) return g;
-  const green = chips.sideOn === true && chips.legsInView === true;
-  const greenSince = green ? g.greenSince ?? now : null;
-  const done: PositionGo | null = tapped ? 'tapped'
-    : greenSince !== null && now - greenSince >= POSITION_HOLD_MS ? 'ready'
-    : now - g.startedAt >= POSITION_MAX_MS ? 'timeout' : null;
-  return { startedAt: g.startedAt, greenSince, done };
+export function sideOnSeen(frames: readonly Frame[]): boolean | null {
+  const ratios: number[] = [];
+  for (const f of frames) {
+    const p = poseView(f);
+    if (!p.get('left_shoulder') || !p.get('right_shoulder') || !p.get('left_hip') || !p.get('right_hip')) continue;
+    const r = facingRatio(p);
+    if (r !== null) ratios.push(r);
+  }
+  if (ratios.length < 3 || ratios.length < frames.length * SURE_SHARE) return null;
+  return ratios.filter((r) => r < FACING_LIMIT).length >= ratios.length * SIDE_SHARE;
 }
 
-/** Whole seconds left before the clock starts anyway (15 … 0). */
-export const positionSecondsLeft = (g: PositionGate, now: number) =>
-  Math.max(0, Math.ceil((g.startedAt + POSITION_MAX_MS - now) / 1000));
+/** The "Legs in view" chip: the setup check 'body'. Advice only. null = no camera reading yet. */
+export const legsInView = (checks: readonly SetupCheck[] | null): boolean | null =>
+  checks?.find((c) => c.id === 'body')?.ok ?? null;
+
+/** Why the clock started: side-on was seen, or the "Start anyway" tap. */
+export type PositionGo = 'side_on' | 'anyway';
+export type PositionGate = {
+  startedAt: number;
+  /** The last reading (sideOnSeen). */
+  sideOn: boolean | null;
+  sideSince: number | null;
+  lostSince: number | null;
+  /** The 3-2-1 runs since (null = waiting for side-on). */
+  countFrom: number | null;
+  /** "Start anyway" was tapped: the 3-2-1 runs without side-on. */
+  forced: boolean;
+  done: PositionGo | null;
+};
+
+export const startPositionGate = (now: number): PositionGate =>
+  ({ startedAt: now, sideOn: null, sideSince: null, lostSince: null, countFrom: null, forced: false, done: null });
+
+/** Show "Start anyway"? Only after START_ANYWAY_MS, and not while the 3-2-1 runs. */
+export const canStartAnyway = (g: PositionGate, now: number) => g.countFrom === null && now - g.startedAt >= START_ANYWAY_MS;
+
+/**
+ * One step of the get-in-position phase: side-on for POSITION_HOLD_MS -> 3-2-1 -> done. The match clock and the BOT
+ * schedule start only at `done`. `anyway` = the "Start anyway" tap (ignored before START_ANYWAY_MS).
+ * `countdownMs` 0 = no 3-2-1 here (live battles: the server runs its own, the same moment on both phones).
+ */
+export function stepPositionGate(g: PositionGate, now: number, sideOn: boolean | null, { anyway = false, countdownMs = COUNTDOWN_MS } = {}): PositionGate {
+  if (g.done) return g;
+  const forced = g.forced || (anyway && canStartAnyway(g, now));
+  const seen = sideOn === true;
+  const sideSince = seen ? g.sideSince ?? now : null;
+  const lostSince = seen || forced ? null : g.lostSince ?? now;
+  let countFrom = g.countFrom;
+  if (lostSince !== null && now - lostSince >= POSITION_LOST_MS) countFrom = null;
+  if (countFrom === null && (forced || (sideSince !== null && now - sideSince >= POSITION_HOLD_MS))) countFrom = now;
+  const done = countFrom !== null && lostSince === null && now - countFrom >= countdownMs ? (forced ? 'anyway' : 'side_on') : null;
+  return { startedAt: g.startedAt, sideOn, sideSince, lostSince, countFrom, forced, done };
+}
+
+/** No pose for this long: the skeleton on screen is old, so it is cleared and "Can't see you" shows. */
+export const POSE_LOST_MS = 500;
+export const poseLost = (lastPoseAt: number, now: number) => now - lastPoseAt >= POSE_LOST_MS;
+/** A frame with at least one joint clear enough to draw. */
+export const hasPose = (f: Frame) => Object.values(f.j).some((l) => l !== undefined && l[3] >= MIN_VISIBILITY);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // 2) Time with counting paused (facing the camera)

@@ -8,7 +8,7 @@ import {
   type Frame, type Joint, type Landmark,
 } from '../index.ts';
 import {
-  prestartMode, startButton, autoCountdownDue, countdownLeft, setupCard, botLeadText, COUNTDOWN_MS,
+  prestartMode, startButton, autoStartDue, countdownLeft, setupCard, botLeadText, COUNTDOWN_MS,
 } from '../../prestart.ts';
 import { pickBotName, rememberBotName, BOT_NAMES } from '../../bot.ts';
 import { ASPECT, place } from './place.ts';
@@ -107,13 +107,10 @@ test('Start button: always on in practice ("Start anyway"); required checks bloc
   assert.equal(startButton('advice', true, true).enabled, false, 'no double start');
 });
 
-test('auto countdown: practice only, all checks passing, once per screen', () => {
-  const base = { mode: 'advice' as const, ready: true, autoUsed: false, counting: false };
-  assert.equal(autoCountdownDue(base), true);
-  assert.equal(autoCountdownDue({ ...base, mode: 'required' }), false);
-  assert.equal(autoCountdownDue({ ...base, ready: false }), false);
-  assert.equal(autoCountdownDue({ ...base, autoUsed: true }), false, 'after a Cancel the player starts it');
-  assert.equal(autoCountdownDue({ ...base, counting: true }), false);
+test('auto start of "Get in position": practice only, all checks passing', () => {
+  assert.equal(autoStartDue({ mode: 'advice', ready: true }), true);
+  assert.equal(autoStartDue({ mode: 'required', ready: true }), false);
+  assert.equal(autoStartDue({ mode: 'advice', ready: false }), false);
 });
 
 test('countdown: 3 s -> 3, 2, 1, 0', () => {
