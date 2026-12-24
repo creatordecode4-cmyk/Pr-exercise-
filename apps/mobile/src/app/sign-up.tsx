@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { AGE_GATE_TEXT, MIN_AGE } from '@pr/core';
 import { TextLink } from '../components/TextLink';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '../components/Screen';
@@ -11,7 +10,7 @@ import { Button } from '../components/Button';
 import { GlassCard } from '../components/GlassCard';
 import { supabase } from '../lib/supabase';
 import { signInWithGoogle, useAuth } from '../lib/auth';
-import { color, font, glass, radius, space, touch, type } from '../theme';
+import { color, space, touch, type } from '../theme';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -23,12 +22,6 @@ export default function SignUp() {
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({});
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Age gate: asked here, checked again in onboarding (age field) and by the database (age >= 16).
-  const [oldEnough, setOldEnough] = useState(false);
-  const gate = () => {
-    if (mode === 'signUp' && !oldEnough) { setErrors({ form: AGE_GATE_TEXT }); return false; }
-    return true;
-  };
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -49,7 +42,7 @@ export default function SignUp() {
       password: password.length >= 8 ? undefined : 'At least 8 characters',
     };
     setErrors(next);
-    if (next.email || next.password || !supabase || !gate()) return;
+    if (next.email || next.password || !supabase) return;
     const auth = supabase.auth;
     run(async () => {
       if (mode === 'signIn') {
@@ -76,33 +69,13 @@ export default function SignUp() {
         </GlassCard>
       )}
 
-      {mode === 'signUp' && (
-        // One tap: the whole row is the checkbox (large target). Same rule and wording as before.
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: oldEnough }}
-          aria-checked={oldEnough}
-          accessibilityLabel={`I am ${MIN_AGE} or older`}
-          accessibilityHint={`PR Exercise is for people ${MIN_AGE} and older`}
-          onPress={() => { setOldEnough(!oldEnough); if (errors.form === AGE_GATE_TEXT) setErrors({}); }}
-          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: touch + 16,
-            paddingHorizontal: space.lg, borderRadius: radius.md, borderWidth: 1.5,
-            borderColor: oldEnough ? color.accent : glass.border, backgroundColor: pressed ? color.track : glass.fill })}
-        >
-          <Ionicons name={oldEnough ? 'checkbox' : 'square-outline'} size={28} color={oldEnough ? color.accent : color.muted} />
-          <View style={{ flex: 1 }}>
-            <Text style={[type.body, { fontFamily: font.bodyBold }]}>I am {MIN_AGE} or older</Text>
-            <Text style={type.small}>Tap to confirm. PR Exercise is for people {MIN_AGE} and older.</Text>
-          </View>
-        </Pressable>
-      )}
       <TextLink label="How we use your data (privacy policy)" onPress={() => router.push('/privacy')} style={{ color: color.blue }} />
 
       <Button
         variant="secondary"
         label="Continue with Google"
         icon={<Ionicons name="logo-google" size={18} color={color.text} />}
-        onPress={() => !busy && gate() && run(signInWithGoogle)}
+        onPress={() => !busy && run(signInWithGoogle)}
       />
       <Text style={[type.small, { textAlign: 'center' }]}>or with email</Text>
 

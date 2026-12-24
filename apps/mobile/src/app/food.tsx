@@ -38,10 +38,8 @@ export default function Food() {
 
       <GlassCard style={{ gap: space.md }}>
         <Text style={type.h3}>Add a meal</Text>
-        <Button label="Scan a meal" onPress={() => router.push('/food-scan?source=camera')}
-          icon={<Ionicons name="camera-outline" size={18} color={color.onAccent} />} />
-        <Button variant="secondary" label="Choose a photo" onPress={() => router.push('/food-scan?source=library')}
-          icon={<Ionicons name="image-outline" size={18} color={color.text} />} />
+        <Button label="Choose a photo" onPress={() => router.push('/food-scan?source=library')}
+          icon={<Ionicons name="image-outline" size={18} color={color.onAccent} />} />
         <Button variant="secondary" label="Add by hand" onPress={() => router.push('/food-scan?source=manual')}
           icon={<Ionicons name="create-outline" size={18} color={color.text} />} />
         <Text style={type.small}>{FOOD_CONSENT}</Text>

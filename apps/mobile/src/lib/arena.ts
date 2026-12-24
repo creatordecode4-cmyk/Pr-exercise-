@@ -44,13 +44,13 @@ let lastNames: string[] = [];
 export async function prepareBotMatch(exerciseId: MatchCameraExercise, difficulty: BotDifficulty = DEFAULT_BOT_DIFFICULTY): Promise<BotMatch> {
   const seconds = BOT_MATCH_SECONDS;
   const [recent, stored, practice] = await Promise.all([recentSets(exerciseId), readNames(),
-    loadPractice().catch(() => ({ state: INITIAL_PLAN }))]);
+    loadPractice().then((p) => p.progress.current, () => INITIAL_PLAN)]);
   // If the phone's storage can't be read, fall back to this run's own memory, so the name still never repeats.
   const names = stored.length ? stored : lastNames;
   const name = pickBotName(names);
   lastNames = rememberBotName(names, name);
   await AsyncStorage.setItem(NAMES_KEY, JSON.stringify(lastNames)).catch(() => {});
-  const { target } = botTarget(exerciseId, seconds, recent, { level: practice.state.level, difficulty });
+  const { target } = botTarget(exerciseId, seconds, recent, { level: practice.level, difficulty });
   return { exerciseId, seconds, name, difficulty, target, schedule: botSchedule(exerciseId, target, seconds) };
 }
 

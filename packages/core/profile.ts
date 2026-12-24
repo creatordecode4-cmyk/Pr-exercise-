@@ -58,6 +58,15 @@ export function parseOnboarding(input: OnboardingInput):
   };
 }
 
+/** The questions, in the order the phone asks them (one per screen). */
+export const ONBOARDING_STEPS = ['goal', 'level', 'pace', 'pullupBar', 'sex', 'weight', 'height', 'age'] as const;
+export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
+/** What is wrong with one answer, or null. Same rules as the whole form. */
+export function stepError(input: OnboardingInput, step: OnboardingStep): string | null {
+  const r = parseOnboarding(input);
+  return r.ok ? null : r.errors[step] ?? null;
+}
+
 /** The two rows onboarding writes (phone and web), built from the raw form. Saving is in @pr/data saveOnboarding. */
 export function onboardingWrites(input: OnboardingInput, userId: string, now = new Date()):
   | { ok: true; plan: { user_id: string; start_date: string; pace: Pace; equipment: Equipment[]; loads: Record<string, number> };

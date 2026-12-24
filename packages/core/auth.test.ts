@@ -17,3 +17,15 @@ test('mapAuthError: case-insensitive; unknown, empty and missing fall back', () 
   assert.equal(mapAuthError(undefined as unknown as string), AUTH_FALLBACK);
   assert.equal(AUTH_FALLBACK, 'Something went wrong. Please try again.');
 });
+
+test('onceByKey: the same sign-in code runs once, also when it fails; another code runs again', async () => {
+  const { onceByKey } = await import('./auth.ts');
+  const calls: string[] = [];
+  const run = onceByKey(async (code) => { calls.push(code); if (code === 'bad') throw new Error('used'); return code; });
+  assert.deepEqual(await Promise.all([run('a'), run('a')]), ['a', 'a']);
+  await run('a');
+  await assert.rejects(run('bad'));
+  await assert.rejects(run('bad'));
+  await run('b');
+  assert.deepEqual(calls, ['a', 'bad', 'b']);
+});

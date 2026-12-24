@@ -6,16 +6,18 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  applySession, clampAmount, exerciseMet, formatSeconds, goalMet, localToday, phoneBests, PLAN_LEVEL_NAME, planDay,
-  practiceStreak, PRACTICE_LABEL, progressText, SAFETY_NOTE, setTarget, targetText, TRAIN_NOTE, WARM_UP, WEIGHT_SAFETY,
-  type LevelState, type PhoneBest, type PlanExercise, type PlanLevel, type PlanResults, type PracticeSession,
+  clampAmount, exerciseMet, finishAtLevel, formatSeconds, goalMet, isPlanLevel, localToday, phoneBests, PLAN_LEVEL_NAME, PLAN_LEVELS, planDay,
+  practiceStreak, PRACTICE_LABEL, progressText, SAFETY_NOTE, setTarget, switchLevel, targetText, TRAIN_NOTE, WARM_UP, WEIGHT_SAFETY,
+  type LevelProgress, type LevelState, type PhoneBest, type PlanExercise, type PlanLevel, type PlanResults, type PracticeSession,
 } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
-import { clearDraft, loadDraft, loadPractice, recordPractice, saveDraft } from '../lib/practice';
+import { Chip } from '../components/Chip';
+import { clearDraft, loadDraft, loadPractice, recordPractice, saveDraft, saveProgress } from '../lib/practice';
 import { allRecentSets } from '../lib/sets';
+import { useAuth } from '../lib/auth';
 import { color, font, glass, radius, space, touch, type } from '../theme';
 
 type Sets = Record<string, number[]>;
@@ -127,7 +129,7 @@ function PhoneBests({ list }: { list: PhoneBest[] | null }) {
     <GlassCard style={{ gap: space.sm }}>
       <Text style={type.h3} accessibilityRole="header">Your best on this phone</Text>
       {list === null ? <Text style={type.small}>Loading…</Text>
-        : list.length === 0 ? <Text style={type.small}>No sets saved on this phone yet. Finish a session or a camera set and your best shows here.</Text>
+        : list.length === 0 ? <Text style={type.small}>No sets saved on this phone yet. Finish a session or a camera match and your best shows here.</Text>
         : list.map((b) => (
           <View key={b.key} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.sm, minHeight: 32, alignItems: 'center' }}>
             <Text style={[type.body, { flexShrink: 1 }]}>{b.name}</Text>
@@ -136,7 +138,7 @@ function PhoneBests({ list }: { list: PhoneBest[] | null }) {
             </Text>
           </View>
         ))}
-      <Text style={type.small}>Camera = valid reps from your last 5 camera sets. Self-reported = ticked sets you entered here.</Text>
+      <Text style={type.small}>Camera = valid reps from your last 5 camera matches. Self-reported = ticked sets you entered here.</Text>
     </GlassCard>
   );
 }
@@ -152,7 +154,7 @@ function FinishView({ f, onAgain }: { f: Finished; onAgain: () => void }) {
       </View>
       <GlassCard style={{ gap: space.sm }}>
         {f.leveledUp
-          ? <Text style={type.body}><Text style={{ fontFamily: font.bodyBold }}>Level up!</Text> You’re now {PLAN_LEVEL_NAME[f.after.level]}. Next time starts at Day 1.</Text>
+          ? <Text style={type.body}><Text style={{ fontFamily: font.bodyBold }}>Level up!</Text> You’re now {PLAN_LEVEL_NAME[f.after.level]}. Next time starts at Day {f.after.nextDay}.</Text>
           : <Text style={type.body}><Text style={{ fontFamily: font.bodyBold }}>{PLAN_LEVEL_NAME[f.after.level]}</Text> · {progressText(f.after)}</Text>}
         {!f.met && f.missed.length > 0 && <Text style={type.small}>Below target: {f.missed.join(', ')}. The count goes back to 0, your level stays.</Text>}
         {f.met && !f.leveledUp && f.after.level !== 'advanced' && <Text style={type.small}>Hit every target 3 sessions in a row to move up.</Text>}
@@ -166,7 +168,9 @@ function FinishView({ f, onAgain }: { f: Finished; onAgain: () => void }) {
 }
 
 export default function Train() {
-  const [state, setState] = useState<LevelState | null>(null);
+  const { profile } = useAuth();
+  const [progress, setProgress] = useState<LevelProgress | null>(null);
+  const state = progress?.current;
   const [sessions, setSessions] = useState<PracticeSession[]>([]);
   const [bests, setBests] = useState<PhoneBest[] | null>(null);
   const [sets, setSets] = useState<Sets>({});
@@ -178,17 +182,17 @@ export default function Train() {
   useEffect(() => {
     let live = true;
     (async () => {
-      const [p, recent] = await Promise.all([loadPractice(), allRecentSets()]);
-      const d = await loadDraft(p.state.level, p.state.nextDay);
+      const [p, recent] = await Promise.all([loadPractice(isPlanLevel(profile?.level) ? profile.level : undefined), allRecentSets()]);
+      const d = await loadDraft(p.progress.current.level, p.progress.current.nextDay);
       if (!live) return;
       setSets((d?.results ?? {}) as Sets);
       setChecks(d?.checked ?? {});
       setSessions(p.sessions);
       setBests(phoneBests(recent, p.sessions));
-      setState(p.state);
+      setProgress(p.progress);
     })();
     return () => { live = false; };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the in-progress sets if the app is closed mid-session.
   useEffect(() => {
@@ -197,7 +201,7 @@ export default function Train() {
   }, [sets, checks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (finished) return <FinishView f={finished} onAgain={() => setFinished(null)} />;
-  if (!state) {
+  if (!progress || !state) {
     return (
       <Screen>
         <Heading tab="train" text="Train" highlight="Train" />
@@ -214,6 +218,21 @@ export default function Train() {
     setChecks((s) => { const a = [...(s[key] ?? [])]; a[i] = c; return { ...s, [key]: a }; });
   const streak = practiceStreak(sessionDays(sessions), localToday());
 
+  // Another level: its own day and ticks come back as you left them.
+  const pickLevel = async (level: PlanLevel) => {
+    if (busy || level === state.level) return;
+    setBusy(true);
+    setError(null);
+    const next = switchLevel(progress, level);
+    const d = await loadDraft(level, next.current.nextDay);
+    const saved = await saveProgress(next);
+    setSets((d?.results ?? {}) as Sets);
+    setChecks(d?.checked ?? {});
+    setProgress(next);
+    setBusy(false);
+    if (!saved) setError('Could not save this level on the phone (storage full or blocked).');
+  };
+
   const finish = async () => {
     setBusy(true);
     setError(null);
@@ -221,18 +240,19 @@ export default function Train() {
       day.exercises.map((ex) => [ex.key, valuesOf(ex).map((v, i) => (checks[ex.key]?.[i] ? v : null))]),
     );
     const met = goalMet(day, results);
-    const { state: after, leveledUp } = applySession(state, met);
-    const r = await recordPractice(sessions, { level: state.level, day: state.nextDay, goalMet: met, results }, after);
+    const { progress: next, leveledUp } = finishAtLevel(progress, met);
+    const after = next.current;
+    const r = await recordPractice(sessions, { level: state.level, day: state.nextDay, goalMet: met, results }, next);
     setBusy(false);
     if (!r.saved) {
       // Honest: nothing moves on unless the phone really stored it. The sets stay so you can try again.
       setError('Could not save on this phone (storage full or blocked). Your sets are still here; try Finish again.');
       return;
     }
-    await clearDraft();
+    await clearDraft(state.level);
     setSessions(r.sessions);
     setBests(phoneBests(await allRecentSets(), r.sessions));
-    setState(after);
+    setProgress(next);
     setSets({}); setChecks({});
     setFinished({
       met, after, leveledUp,
@@ -247,6 +267,10 @@ export default function Train() {
         <Text style={type.label}>{PRACTICE_LABEL}</Text>
         <Heading tab="train" text="Train" highlight="Train" />
         <Text style={type.small}>{TRAIN_NOTE}</Text>
+      </View>
+
+      <View accessibilityLabel="Level" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+        {PLAN_LEVELS.map((l) => <Chip key={l} label={PLAN_LEVEL_NAME[l]} selected={l === state.level} onPress={() => void pickLevel(l)} />)}
       </View>
 
       <GlassCard style={{ gap: space.xs }}>

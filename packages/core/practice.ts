@@ -7,8 +7,12 @@ import { CATALOG } from './catalog.ts';
 import type { RecentSet } from './bot.ts';
 
 export const PRACTICE_STATE_KEY = 'pr.plan.state.v1';
+/** Where you stopped at the levels you are not training now. PRACTICE_STATE_KEY holds the current one, as before. */
+export const PRACTICE_PARKED_KEY = 'pr.plan.parked.v1';
 export const PRACTICE_SESSIONS_KEY = 'pr.plan.sessions.v1';
+/** Before levels could be switched: one draft for all levels. Still read, so an unfinished session is not lost. */
 export const PRACTICE_DRAFT_KEY = 'pr.plan.draft.v1';
+export const practiceDraftKey = (level: PlanLevel) => `${PRACTICE_DRAFT_KEY}.${level}`;
 /** The phone keeps at most this many finished sessions (enough for the streak and the bests). */
 export const MAX_PRACTICE_SESSIONS = 120;
 

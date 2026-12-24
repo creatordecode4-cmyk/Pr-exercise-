@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import type { Session } from '@supabase/supabase-js';
-import type { Profile } from '@pr/core';
+import { onceByKey, type Profile } from '@pr/core';
 import { supabase } from './supabase';
 
 WebBrowser.maybeCompleteAuthSession(); // closes the web popup after an OAuth redirect
@@ -58,6 +58,13 @@ export function useAuth(): Auth {
   return v;
 }
 
+/** Swaps the Google code for a session, once per code: the browser result below and /auth-callback both call it. */
+export const completeSignIn = onceByKey(async (code) => {
+  if (!supabase) throw new Error('Backend not configured');
+  const { error } = await supabase.auth.exchangeCodeForSession(code);
+  if (error) throw error;
+});
+
 /** Google sign-in. Web: full-page redirect. Native: in-app browser, then swap the code for a session. */
 export async function signInWithGoogle(): Promise<void> {
   if (!supabase) throw new Error('Backend not configured');
@@ -77,6 +84,5 @@ export async function signInWithGoogle(): Promise<void> {
   const params = new URL(result.url).searchParams;
   const code = params.get('code');
   if (!code) throw new Error(params.get('error_description') ?? 'Google sign-in failed');
-  const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-  if (exchangeError) throw exchangeError;
+  await completeSignIn(code);
 }

@@ -2,8 +2,8 @@
 // "Saved" is only said when the phone's storage really took the write.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  INITIAL_PLAN, PRACTICE_DRAFT_KEY, PRACTICE_SESSIONS_KEY, PRACTICE_STATE_KEY, addSession, draftFor, parsePlanState,
-  parseSessions, type LevelState, type PlanDayNo, type PlanLevel, type PlanResults, type PracticeDraft, type PracticeSession,
+  PRACTICE_DRAFT_KEY, PRACTICE_PARKED_KEY, PRACTICE_SESSIONS_KEY, PRACTICE_STATE_KEY, addSession, draftFor, parseLevelProgress,
+  parseSessions, practiceDraftKey, type LevelProgress, type PlanDayNo, type PlanLevel, type PlanResults, type PracticeDraft, type PracticeSession,
 } from '@pr/core';
 
 async function read(key: string): Promise<unknown> {
@@ -18,22 +18,32 @@ async function write(key: string, v: unknown): Promise<boolean> {
   try { await AsyncStorage.setItem(key, JSON.stringify(v)); return true; } catch { return false; }
 }
 
-export type PracticeData = { state: LevelState; sessions: PracticeSession[] };
+export type PracticeData = { progress: LevelProgress; sessions: PracticeSession[] };
 
-export async function loadPractice(): Promise<PracticeData> {
-  const [st, list] = await Promise.all([read(PRACTICE_STATE_KEY), read(PRACTICE_SESSIONS_KEY)]);
-  return { state: st ? parsePlanState(st) : INITIAL_PLAN, sessions: parseSessions(list) };
+/** `start`: the level to open with when nothing is saved yet (the profile level). */
+export async function loadPractice(start: PlanLevel = 'beginner'): Promise<PracticeData> {
+  const [st, parked, list] = await Promise.all([read(PRACTICE_STATE_KEY), read(PRACTICE_PARKED_KEY), read(PRACTICE_SESSIONS_KEY)]);
+  return { progress: parseLevelProgress(st, parked, start), sessions: parseSessions(list) };
 }
 
-/** Writes the finished session and the next plan state. true only when both writes worked. */
+/** Other levels first: if the second write fails, nothing you had is lost. */
+export const saveProgress = async (p: LevelProgress) => (await write(PRACTICE_PARKED_KEY, p.parked)) && (await write(PRACTICE_STATE_KEY, p.current));
+
+/** Writes the finished session and the next plan state. true only when every write worked. */
 export async function recordPractice(
-  sessions: readonly PracticeSession[], s: { level: PlanLevel; day: PlanDayNo; goalMet: boolean; results: PlanResults }, next: LevelState, now = new Date(),
+  sessions: readonly PracticeSession[], s: { level: PlanLevel; day: PlanDayNo; goalMet: boolean; results: PlanResults }, next: LevelProgress, now = new Date(),
 ): Promise<{ saved: boolean; sessions: PracticeSession[] }> {
   const list = addSession(sessions, { ...s, at: now.toISOString() });
-  const saved = (await write(PRACTICE_SESSIONS_KEY, list)) && (await write(PRACTICE_STATE_KEY, next));
+  const saved = (await write(PRACTICE_SESSIONS_KEY, list)) && (await saveProgress(next));
   return { saved, sessions: saved ? list : [...sessions] };
 }
 
-export const loadDraft = async (level: PlanLevel, day: PlanDayNo) => draftFor(await read(PRACTICE_DRAFT_KEY), level, day);
-export const saveDraft = (d: PracticeDraft) => write(PRACTICE_DRAFT_KEY, d);
-export const clearDraft = () => AsyncStorage.removeItem(PRACTICE_DRAFT_KEY).catch(() => {});
+// One draft per level, so ticks at one level survive a look at another.
+export const loadDraft = async (level: PlanLevel, day: PlanDayNo) =>
+  draftFor(await read(practiceDraftKey(level)), level, day) ?? draftFor(await read(PRACTICE_DRAFT_KEY), level, day);
+export const saveDraft = (d: PracticeDraft) => write(practiceDraftKey(d.level), d);
+export async function clearDraft(level: PlanLevel): Promise<void> {
+  const old = (await read(PRACTICE_DRAFT_KEY)) as { level?: unknown } | null;
+  const keys = [practiceDraftKey(level), ...(old?.level === level ? [PRACTICE_DRAFT_KEY] : [])];
+  await Promise.all(keys.map((k) => AsyncStorage.removeItem(k).catch(() => {})));
+}
