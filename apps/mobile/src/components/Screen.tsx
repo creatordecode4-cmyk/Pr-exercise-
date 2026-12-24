@@ -8,7 +8,8 @@ import { BottomNav } from './BottomNav';
 export function Screen({ children, nav = true }: { children: ReactNode; nav?: boolean }) {
   return (
     <SafeAreaView edges={nav ? ['top'] : ['top', 'bottom']} style={{ flex: 1, backgroundColor: color.bg }}>
-      <ScrollView contentContainerStyle={{ padding: space.xl, gap: space.lg, flexGrow: 1 }}>{children}</ScrollView>
+      {/* handled: with the keyboard open, the first tap on a button works instead of only closing the keyboard. */}
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.xl, gap: space.lg, flexGrow: 1 }}>{children}</ScrollView>
       {nav && <BottomNav />}
     </SafeAreaView>
   );

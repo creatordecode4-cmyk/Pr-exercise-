@@ -223,7 +223,7 @@ test('bot module and the phone bot path make no network or battle calls', async 
   // The referee's bot branch returns before any server call in start() and finish().
   const ref = readFileSync(new URL('../../apps/mobile/src/app/referee/[exercise].tsx', import.meta.url), 'utf8');
   const startFn = ref.slice(ref.indexOf('const start = async'), ref.indexOf('const getReady'));
-  assert.ok(startFn.indexOf('if (bot)') > -1 && startFn.indexOf('if (bot)') < startFn.indexOf('startSession'), 'start: bot branch first');
+  assert.ok(startFn.indexOf('if (bot)') > -1 && startFn.indexOf('if (bot)') < startFn.indexOf('startBattleSet'), 'start: bot branch first');
   const finishFn = ref.slice(ref.indexOf('const finish = async'), ref.indexOf('finishRef.current = finish'));
   assert.ok(finishFn.indexOf('if (bot)') > -1 && finishFn.indexOf('if (bot)') < finishFn.indexOf('finishSet'), 'finish: bot branch first');
   assert.ok(finishFn.indexOf('if (bot)') < finishFn.indexOf('setLastSet'), 'finish: bot branch before the solo summary');

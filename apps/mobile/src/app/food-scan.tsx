@@ -43,11 +43,11 @@ export default function FoodScan() {
 
   useEffect(() => { hasFoodConsent().then(setConsent); }, []);
 
-  const pick = async (src: 'camera' | 'library') => {
+  const pick = async () => {
     if (!consent) { await giveFoodConsent(); setConsent(true); } // tapping "Agree and ..." is the consent
     setNotice(null);
     let p: Photo | null;
-    try { p = await pickPhoto(src); }
+    try { p = await pickPhoto(); }
     catch (e) { setNotice(e instanceof Error ? e.message : String(e)); return; }
     if (!p) return; // cancelled
     setPhoto(p);
@@ -97,10 +97,8 @@ export default function FoodScan() {
             icon={<Ionicons name={keep ? 'checkbox' : 'square-outline'} size={14} color={keep ? color.onAccent : color.text} />}
             style={{ alignSelf: 'flex-start' }} />
           <Text style={type.small}>Keep photo saves it privately to your account. Off: it is used for this scan only.</Text>
-          <Button label={consent ? 'Take photo' : 'Agree and take photo'} onPress={() => pick('camera')}
-            icon={<Ionicons name="camera-outline" size={18} color={color.onAccent} />} />
-          <Button variant="secondary" label={consent ? 'Choose a photo' : 'Agree and choose a photo'} onPress={() => pick('library')}
-            icon={<Ionicons name="image-outline" size={18} color={color.text} />} />
+          <Button label={consent ? 'Choose a photo' : 'Agree and choose a photo'} onPress={() => pick()}
+            icon={<Ionicons name="image-outline" size={18} color={color.onAccent} />} />
           <Button variant="secondary" label="Add by hand instead" onPress={() => { setPhase('review'); setSearching(true); }} />
           {notice && <Text accessibilityLiveRegion="polite" style={[type.body, { color: color.red }]}>{notice}</Text>}
         </GlassCard>

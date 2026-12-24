@@ -148,6 +148,7 @@ export default function Settings() {
 
       <GlassCard style={{ gap: space.sm }}>
         <Text style={type.label}>Account</Text>
+        <Button variant="secondary" label="Edit my details" onPress={() => router.push('/edit-details')} />
         <Button variant="secondary" label="Sign out" onPress={signOut} />
         {del === 'closed' ? (
           <Button variant="secondary" label="Delete account and data" onPress={() => setDel('open')} />

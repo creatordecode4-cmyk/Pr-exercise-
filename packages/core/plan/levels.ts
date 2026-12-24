@@ -238,6 +238,32 @@ export function applySession(s: LevelState, met: boolean): { state: LevelState; 
   return { state: { level: s.level, nextDay, hitStreak: up ? hit : Math.min(hit, LEVEL_UP_STREAK) }, leveledUp: false };
 }
 
+/** The level being trained, plus where you stopped at the other levels. */
+export type LevelProgress = { current: LevelState; parked: Partial<Record<PlanLevel, LevelState>> };
+const fresh = (level: PlanLevel): LevelState => ({ level, nextDay: 1, hitStreak: 0 });
+
+/** Trains another level. The one you leave is kept, and a level you trained before continues where it stopped. */
+export function switchLevel(p: LevelProgress, level: PlanLevel): LevelProgress {
+  if (level === p.current.level) return p;
+  return { current: p.parked[level] ?? fresh(level), parked: { ...p.parked, [p.current.level]: p.current } };
+}
+
+/** applySession, keeping the other levels: levelling up continues saved progress at the new level if there is some. */
+export function finishAtLevel(p: LevelProgress, met: boolean): { progress: LevelProgress; leveledUp: boolean } {
+  const { state, leveledUp } = applySession(p.current, met);
+  if (!leveledUp) return { progress: { ...p, current: state }, leveledUp };
+  const done = p.current.level;
+  return { progress: { current: p.parked[state.level] ?? state, parked: { ...p.parked, [done]: fresh(done) } }, leveledUp };
+}
+
+/** Reads the stored progress. Nothing saved yet = Day 1 of `start` (your profile level). Broken data never throws. */
+export function parseLevelProgress(current: unknown, parked: unknown, start: PlanLevel): LevelProgress {
+  const o = (parked && typeof parked === 'object' ? parked : {}) as Record<string, unknown>;
+  const kept: LevelProgress['parked'] = {};
+  for (const l of PLAN_LEVELS) if (o[l] && typeof o[l] === 'object') kept[l] = { ...parsePlanState(o[l]), level: l };
+  return { current: current ? parsePlanState(current) : kept[start] ?? fresh(start), parked: kept };
+}
+
 /** "2/3 to Intermediate", or "Top level" for Advanced. */
 export function progressText(s: LevelState): string {
   const up = nextLevel(s.level);

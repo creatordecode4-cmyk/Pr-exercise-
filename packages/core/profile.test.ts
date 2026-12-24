@@ -89,3 +89,14 @@ test('greetName: first word only, trimmed, null when empty, long words cut', asy
   assert.equal(initialOf('', 'rohan'), 'R');
   assert.equal(initialOf(null, null), null);
 });
+
+test('stepError: one question at a time, same rules (16+ on the age question)', async () => {
+  const { ONBOARDING_STEPS, stepError } = await import('./profile.ts');
+  const empty = { weight: '', height: '', age: '' };
+  assert.deepEqual([...ONBOARDING_STEPS], ['goal', 'level', 'pace', 'pullupBar', 'sex', 'weight', 'height', 'age']);
+  assert.equal(stepError(empty, 'goal'), 'Pick a goal');
+  assert.equal(stepError({ ...empty, goal: 'lose_fat' }, 'goal'), null, 'later questions are not checked yet');
+  assert.equal(stepError(empty, 'pullupBar'), null);
+  assert.equal(stepError({ ...empty, age: '15' }, 'age'), AGE_GATE_TEXT);
+  assert.equal(stepError({ ...empty, age: '16' }, 'age'), null);
+});

@@ -179,7 +179,7 @@ The web build shows a notice instead of the camera.
 - Push: ticket errors are read (dead tokens removed); Expo delivery receipts are not. Not tested on a real phone yet.
 
 ## Launch readiness (Phase 9)
-- **Age:** 16+ (sign-up switch, onboarding age field, and a database check). See `docs/store-checklist.md` for the
+- **Age:** 16+ (onboarding age question and a database check; no checkbox at sign-up). See `docs/store-checklist.md` for the
   under-18 legal question.
 - **Consent + safety:** first time the camera would open, a one-time screen explains that video stays on the phone
   (only rep events upload), warm-up, stop-if-pain and not-medical-advice. Every setup panel repeats stop-if-pain, plus

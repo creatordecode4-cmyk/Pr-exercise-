@@ -29,7 +29,7 @@
         "react-native-pose-detection",
         {
           "model": "full",
-          "cameraPermissionText": "The camera counts your reps and checks your form; that video never leaves your phone. When you scan a meal, that one photo is sent to our server for nutrition analysis."
+          "cameraPermissionText": "The camera counts your reps and checks your form in a battle. That video never leaves your phone."
         }
       ],
       [
@@ -48,7 +48,7 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "The camera counts your reps and checks your form; that video never leaves your phone. When you scan a meal, that one photo is sent to our server for nutrition analysis.",
+          "cameraPermission": "The camera counts your reps and checks your form in a battle. That video never leaves your phone.",
           "photosPermission": "Choose a meal photo to estimate its nutrition. Only the photo you pick is sent for analysis.",
           "microphonePermission": false
         }

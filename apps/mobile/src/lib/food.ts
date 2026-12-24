@@ -1,4 +1,4 @@
-// Food data for the app: photo capture, the food-scan server call, meal logging and today's totals.
+// Food data for the app: choosing a photo, the food-scan server call, meal logging and today's totals.
 // The vision model is called ONLY by the food-scan edge function; the app never holds an AI key.
 import { track } from './telemetry';
 import { useCallback, useState } from 'react';
@@ -20,14 +20,9 @@ const need = () => {
 export type Photo = { uri: string; base64: string };
 const MAX_SIDE = 1024;
 
-/** Camera or library -> JPEG, longest side at most 1024 px (keeps uploads ~150-300 KB). null = cancelled. */
-export async function pickPhoto(source: 'camera' | 'library'): Promise<Photo | null> {
-  if (source === 'camera') {
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) throw new Error('Camera permission is off. Turn it on in Settings, or choose a photo instead.');
-  }
-  const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1 };
-  const res = source === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+/** Photo library (the camera is only for battles) -> JPEG, longest side at most 1024 px (keeps uploads ~150-300 KB). null = cancelled. */
+export async function pickPhoto(): Promise<Photo | null> {
+  const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
   if (res.canceled || !res.assets[0]) return null;
   const a = res.assets[0];
   const ctx = ImageManipulator.manipulate(a.uri);

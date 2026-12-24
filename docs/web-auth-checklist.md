@@ -14,7 +14,7 @@ Rows marked **live** need a real Supabase project and a real browser on the depl
 | # | Step | Expected | How |
 |---|------|----------|-----|
 | 1 | Sign in tab, email + password | Lands on `/`; Back does not return to the form | auto + live |
-| 2 | Sign up tab, 16+ ticked, email confirmation OFF | Lands on `/`; a `profiles` row exists with that name | auto (redirect) + live (row) |
+| 2 | Sign up tab, email confirmation OFF | Lands on `/`; a `profiles` row exists with that name | auto (redirect) + live (row) |
 | 3 | Sign up, email confirmation ON | "Check your email to confirm your account."; stays on `/login` | auto + live |
 | 4 | Open the confirmation email link **in the same browser** | Lands on `/` | live |
 | 5 | "Continue with Google" (Sign in) / "Sign up with Google" (Sign up) | Google chooser, then lands on `/`; button disabled while it opens | auto (mocked Google) + live |

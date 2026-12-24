@@ -4,7 +4,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BOT_CAMERA_COPY, BOT_PRACTICE_NOTE, autoStartDue, finalCountdown, canPlayWithoutCamera, countdownLeft, formatSeconds, isBetaMatchExercise, matchFlags, playerScore, prestartMode, referee, startButton, type PrestartMode } from '@pr/core';
 import { ApproximateButton, MatchSpot } from '../../components/MatchCheck';
@@ -15,7 +15,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { Button } from '../../components/Button';
 import { CameraError } from '../../components/CameraError';
 import { usePhoneMotion } from '../../lib/motion';
-import { finishSet, rememberSet, setLastSet, startBattleSet, startSession } from '../../lib/sets';
+import { finishSet, rememberSet, setLastSet, startBattleSet } from '../../lib/sets';
 import { getBotMatch, setBotMatch, setBotResult, type BotMatch } from '../../lib/arena';
 import { BotName, RaceBars } from '../../components/BotPanels';
 import { SetupChecks } from '../../components/SetupChecks';
@@ -41,6 +41,11 @@ export default function Referee() {
   const ex = referee.EXERCISES[id ?? ''];
   const bot = botParam === '1' ? getBotMatch() : null;
   const consent = useCameraConsent();
+  // Battle mode: a fixed time limit set by the battle (the server re-checks it). No pause, no early finish.
+  const limit = Number(seconds);
+  const match = battle && limit > 0 ? { id: battle, ms: limit * 1000, live: live === '1' } : null;
+  // The camera is only for matches. Anything else (an old link) goes to Train, before any camera or consent screen.
+  if (botParam !== '1' && !match) return <Redirect href="/train" />;
   // The camera does not start until the one-time consent is given.
   if (consent.state === 'loading') return <View style={{ flex: 1, backgroundColor: color.bg }} />;
   if (consent.state === 'needed') return <FirstSetConsent onAccept={consent.accept} />;
@@ -62,9 +67,7 @@ export default function Referee() {
     );
   }
   if (bot) return <RefereeFor ex={ex} battle={null} bot={bot} />;
-  // Battle mode: a fixed time limit set by the battle (the server re-checks it). No pause, no early finish.
-  const limit = battle ? Number(seconds) : NaN;
-  return <RefereeFor ex={ex} battle={battle && limit > 0 ? { id: battle, ms: limit * 1000, live: live === '1' } : null} />;
+  return <RefereeFor ex={ex} battle={match} />;
 }
 
 function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: { id: string; ms: number; live: boolean } | null; bot?: BotMatch | null }) {
@@ -197,9 +200,10 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     const i = infoRef.current;
     if (!i) { setStage('setup'); return; }
     if (bot) return begin(i); // practice vs BOT: no server session
+    if (!battle) return; // no solo camera sets
     setStage('starting');
     try {
-      sessionId.current = battle ? await startBattleSet(battle.id) : await startSession(ex.id);
+      sessionId.current = await startBattleSet(battle.id);
     } catch (e) {
       setError(`Can't start the set: ${e instanceof Error ? e.message : String(e)}. Check your connection and try again.`);
       setStage('setup');
@@ -300,6 +304,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
       router.replace('/arena-result');
       return;
     }
+    if (!battle) return; // no solo camera sets
     let recordingSaved: string | null = null;
     if (record && recorded.current.length) {
       recordingSaved = await saveRecording({
@@ -317,10 +322,10 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     setLastSet({ ...base, upload: null });
     const upload = await finishSet({ sessionId: sessionId.current!, exerciseId: ex.id, reps: result.reps,
       // Approximate: the camera check was skipped, or reps were counted without the legs in view (knee push-ups not ruled out).
-      flags: battle ? matchFlags(result.flags, approx.current || result.approximate === true) : result.flags,
-      battleId: battle?.id, live: battle?.live });
+      flags: matchFlags(result.flags, approx.current || result.approximate === true),
+      battleId: battle.id, live: battle.live });
     setLastSet({ ...base, upload });
-    router.replace(battle ? `/battle-result/${battle.id}` : '/set-summary');
+    router.replace(`/battle-result/${battle.id}`);
   };
   finishRef.current = finish;
 
@@ -398,7 +403,7 @@ function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, mo
   ready: boolean;
   starting: boolean;
   error: string | null;
-  /** advice: practice vs BOT, Start always on; required: battles and solo sets. */
+  /** advice: practice vs BOT, Start always on; required: battles. */
   mode: PrestartMode;
   onStart: () => void;
   /** Battle only: start without a passed camera check (approximate, flagged). */

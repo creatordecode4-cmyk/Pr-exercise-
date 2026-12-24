@@ -35,7 +35,6 @@ export default function JourneyScreen() {
   if (!j || !profile) return <Screen><Text style={type.small}>Loading your journey…</Text></Screen>;
 
   const stage = j.plan.stage;
-  const start = j.nextTask && !j.pausedNow;
 
   return (
     <Screen>
@@ -85,10 +84,12 @@ export default function JourneyScreen() {
           <Text style={type.body}>Rest day. {j.nextDay ? `Next: ${WEEKDAYS[(new Date(j.nextDay.date + 'T00:00:00Z').getUTCDay() + 6) % 7]}.` : 'See you next week.'}</Text>
         )}
         <Button
-          label={j.pausedNow ? 'Resume to train' : !start ? 'All done this week' : j.todayPlan && !j.todayDone ? "Start today's plan" : 'Train anyway'}
-          onPress={() => j.pausedNow ? act(() => setPaused(j.plan, false)) : start && router.push(`/referee/${j.nextTask!.exerciseId}`)}
-          icon={<Ionicons name="camera-outline" size={18} color={color.onAccent} />}
+          label={j.pausedNow ? 'Resume to train' : 'Open Train'}
+          onPress={() => j.pausedNow ? act(() => setPaused(j.plan, false)) : router.push('/train')}
+          icon={<Ionicons name="barbell-outline" size={18} color={color.onAccent} />}
         />
+        {/* Honest: this progress is built from sets on the server (workout_sessions); Train saves on this phone only. */}
+        <Text style={type.small}>Your days, streak and stages here count only camera sets from battles with friends. Train sessions and BOT matches are saved on this phone and do not move them yet.</Text>
       </GlassCard>
 
       <GlassCard style={{ gap: space.sm }}>

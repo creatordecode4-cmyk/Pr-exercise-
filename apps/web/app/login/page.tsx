@@ -3,7 +3,7 @@
 // Redirects after success are done by the one guard in lib/session.tsx (signed in on /login -> "/").
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AGE_GATE_TEXT, BRAND, MIN_AGE, mapAuthError } from '@pr/core';
+import { BRAND, mapAuthError } from '@pr/core';
 import { db, googleEnabled } from '../../lib/db';
 import { useOnline } from '../../lib/hooks';
 import { useSession } from '../../lib/session';
@@ -36,7 +36,6 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [oldEnough, setOldEnough] = useState(false);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const googleLock = useRef(false); // blocks a second click before React re-renders the disabled button
@@ -74,7 +73,7 @@ export default function Login() {
   const signUp = () => run(async () => {
     const problem = !name.trim() ? 'Enter your name.' : name.trim().length > 40 ? 'Name: 40 characters at most.'
       : !EMAIL.test(email.trim()) ? 'Enter a valid email.' : password.length < 8 ? 'Password must be at least 8 characters.'
-      : password !== confirm ? 'The two passwords do not match.' : !oldEnough ? AGE_GATE_TEXT : null;
+      : password !== confirm ? 'The two passwords do not match.' : null;
     if (problem) return setError(problem);
     const { data, error } = await c!.auth.signUp({
       email: email.trim(), password,
@@ -105,7 +104,6 @@ export default function Login() {
 
   async function google() {
     if (googleLock.current || !c) return;
-    if (tab === 'signup' && !oldEnough) return setError(AGE_GATE_TEXT);
     googleLock.current = true; setGoogleBusy(true); setError(null); setInfo(null);
     const fail = (message: string) => { say(message); googleLock.current = false; setGoogleBusy(false); };
     if ((await googleEnabled()) === false) return fail('provider is not enabled');
@@ -150,13 +148,6 @@ export default function Login() {
 
           <section id="auth-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="stack">
             <h1 style={{ margin: 0 }}>{tab === 'signin' ? <>Welcome <em className="serif">back</em></> : <>Create your <em className="serif">account</em></>}</h1>
-
-            {tab === 'signup' && (
-              <label className="row" style={{ gap: 10, alignItems: 'center' }}>
-                <input type="checkbox" checked={oldEnough} onChange={(e) => setOldEnough(e.target.checked)} style={{ width: 20, height: 20, minHeight: 0 }} />
-                <span>I am {MIN_AGE} or older</span>
-              </label>
-            )}
 
             <button type="button" onClick={google} disabled={googleBusy || !c || !online} aria-busy={googleBusy}
               style={{ background: '#fff', color: '#1f1f1f', borderColor: '#dadce0' }}>

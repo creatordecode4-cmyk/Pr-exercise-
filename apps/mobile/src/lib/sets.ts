@@ -23,14 +23,6 @@ export type Upload =
   | { state: 'saved'; xp: number | null; tier: string | null; capped: boolean }
   | { state: 'pending'; error: string };
 
-/** Creates the session row. Server time starts here; it caps how many reps can earn XP. */
-export async function startSession(exerciseId: string): Promise<string> {
-  if (!supabase) throw new Error('Backend not configured');
-  const { data, error } = await supabase.from('workout_sessions').insert({ exercise_id: exerciseId }).select('id').single();
-  if (error || !data) throw new Error(error?.message ?? 'Could not start the set');
-  return data.id as string;
-}
-
 /** Opens (or re-opens) your set for a battle. The server checks it is your turn and not expired. */
 export async function startBattleSet(battleId: string): Promise<string> {
   if (!supabase) throw new Error('Backend not configured');
@@ -103,7 +95,7 @@ export async function retry(sessionId?: string): Promise<Upload> {
   return mine;
 }
 
-// ---------- last finished set, for the summary screen ----------
+// ---------- last finished set, for the battle result screen ----------
 
 export type LastSet = {
   exerciseId: string;

@@ -44,6 +44,7 @@ export default function RootLayout() {
 }
 
 const PUBLIC = ['', 'sign-up']; // routes a signed-out user may see ('' = Welcome)
+const CALLBACK = 'auth-callback'; // Google sign-in is finishing: stay until there is a session
 const ANYONE = 'privacy'; // readable signed in or out, before or after onboarding
 
 /** Single place that decides where a user belongs: signed out -> Welcome, not onboarded -> onboarding, else app. */
@@ -55,9 +56,9 @@ function AuthGate() {
   useEffect(() => {
     if (!navReady || status === 'loading' || segment === ANYONE) return;
     const signedIn = status === 'signedIn';
-    if (!signedIn && !PUBLIC.includes(segment)) router.replace('/');
+    if (!signedIn && !PUBLIC.includes(segment) && segment !== CALLBACK) router.replace('/');
     else if (signedIn && !profile?.onboarded_at && segment !== 'onboarding') router.replace('/onboarding');
-    else if (signedIn && profile?.onboarded_at && (PUBLIC.includes(segment) || segment === 'onboarding')) router.replace('/home');
+    else if (signedIn && profile?.onboarded_at && (PUBLIC.includes(segment) || segment === 'onboarding' || segment === CALLBACK)) router.replace('/home');
   }, [navReady, status, profile?.onboarded_at, segment]);
 
   return null;

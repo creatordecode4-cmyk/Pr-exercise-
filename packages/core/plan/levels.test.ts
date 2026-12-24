@@ -141,3 +141,26 @@ test('match camera exercises: the four ranked ones, real catalog / referee ids',
     assert.ok(CATALOG.some((e) => e.id === id && e.dbId === id), `${id}: catalog row with a dbId`);
   }
 });
+
+test('level switch: the level you leave is kept; saved progress beats the profile level', async () => {
+  const { finishAtLevel, parseLevelProgress, switchLevel } = await import('./levels.ts');
+  const saved = { level: 'beginner', nextDay: 3, hitStreak: 2 } as const;
+  const p = parseLevelProgress(saved, null, 'advanced');
+  assert.deepEqual(p.current, saved, 'saved progress wins');
+  assert.deepEqual(parseLevelProgress(null, null, 'advanced').current, { level: 'advanced', nextDay: 1, hitStreak: 0 });
+  const adv = switchLevel(p, 'advanced');
+  assert.deepEqual(adv.current, { level: 'advanced', nextDay: 1, hitStreak: 0 });
+  const stored = JSON.parse(JSON.stringify(adv));
+  const again = parseLevelProgress(stored.current, stored.parked, 'beginner');
+  assert.deepEqual(switchLevel(again, 'beginner').current, saved, 'comes back as it was');
+  assert.equal(switchLevel(p, 'beginner'), p);
+  assert.deepEqual(parseLevelProgress('junk', { advanced: 5, beginner: { nextDay: 9 } }, 'beginner').parked, { beginner: { level: 'beginner', nextDay: 1, hitStreak: 0 } });
+  // Levelling up into a level with saved progress continues it.
+  const mid = { level: 'intermediate', nextDay: 2, hitStreak: 1 } as const;
+  const up = finishAtLevel({ current: saved, parked: { intermediate: mid } }, true);
+  assert.ok(up.leveledUp);
+  assert.deepEqual(up.progress.current, mid);
+  assert.deepEqual(up.progress.parked.beginner, { level: 'beginner', nextDay: 1, hitStreak: 0 });
+  const miss = finishAtLevel({ current: saved, parked: { intermediate: mid } }, false);
+  assert.deepEqual(miss.progress, { current: { level: 'beginner', nextDay: 1, hitStreak: 0 }, parked: { intermediate: mid } });
+});
