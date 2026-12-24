@@ -177,7 +177,7 @@ After that, most fixes reach friends in minutes without a new install and withou
 | Production Supabase not set up (**current blocker**) | sign-in works but saving, battles and food scan fail | fix the connector account / run migrations and deploy functions **before** round 1 |
 | Google sign-in redirect | browser opens, then "invalid redirect" or stuck | add `prexercise://auth-callback` in Supabase Redirect URLs; Google provider enabled in production |
 | Camera permission denied | referee shows the permission screen | it asks only after Start; if denied forever, the user turns it on in phone settings. Test that path |
-| Pose model "full" slow on low-end phones | low fps, missed reps | test on one cheap phone; if fps is under ~15, consider the "lite" model (native rebuild) |
+| Pose model "full" slow on low-end phones | low fps, missed reps | test on one cheap phone; if fps is under ~15, consider the "lite" model (native rebuild). One APK holds one model, so the app cannot switch per phone: build `preview-lite`, do the same sets on the same phone with both APKs, and compare the "Wrong count?" reports (fps, model, reps) before shipping lite |
 | Photo picker on Android 10–12 | can't choose a gallery photo (storage permissions are blocked on purpose) | test one older phone; the camera path still works |
 | Push | "Push is not set up in this build" | expected until section 4 is done |
 | Food scan | error after a photo | needs `food-scan` deployed plus the `ANTHROPIC_API_KEY` secret, set by you; the daily limit applies |
