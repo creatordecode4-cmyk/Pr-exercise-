@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { forwardRef, memo, useImperativeHandle, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
 import { referee } from '@pr/core';
@@ -21,6 +21,15 @@ type Props = {
   /** Drawn red. Everything else green. */
   bad: readonly Part[];
 };
+
+export type SkeletonHandle = { draw: (frame: referee.Frame | null, bad: readonly Part[]) => void };
+
+/** Holds the frame itself, so a new pose redraws only these lines, not the whole camera screen. */
+export const SkeletonLayer = forwardRef<SkeletonHandle, Omit<Props, 'frame' | 'bad'>>(function SkeletonLayer(props, ref) {
+  const [now, setNow] = useState<{ frame: referee.Frame | null; bad: readonly Part[] }>({ frame: null, bad: [] });
+  useImperativeHandle(ref, () => ({ draw: (frame, bad) => setNow((was) => (frame || was.frame ? { frame, bad } : was)) }), []);
+  return <Skeleton {...props} {...now} />;
+});
 
 /** Joint dots + bones over the camera preview. Green = good, red = part of an active fault. */
 export const Skeleton = memo(function Skeleton({ frame, aspect, mirrored, width, height, bad }: Props) {

@@ -20,6 +20,8 @@ export type PoseSourceProps = {
    * Gets the whole copyable report. The screen should show it above everything else.
    */
   onFatal?: (report: string) => void;
+  /** Pose runs per second to ask for; undefined = as fast as the phone can (always so while reps are counted). */
+  targetFps?: number;
   /** Dev: also draw the library's own skeleton, to check ours lines up. */
   nativeOverlay?: boolean;
   /** Drawn over the preview. */
@@ -27,9 +29,9 @@ export type PoseSourceProps = {
 };
 
 export type PoseSourceHandle = {
-  /** Model results per second over the last second; null if unknown. */
-  fps(): number | null;
-  /** Pose results per second measured on this phone since the last resetFps: average, lowest second, slow flag. */
+  /** Model runs per second over the last second, and what limits them; null if unknown. */
+  speed(): referee.CameraSpeed | null;
+  /** Pose results per second measured on this phone since the last resetFps: average and lowest second. */
   fpsStats(): referee.FpsStats;
   /** Start measuring again (each set gets its own numbers). */
   resetFps(): void;

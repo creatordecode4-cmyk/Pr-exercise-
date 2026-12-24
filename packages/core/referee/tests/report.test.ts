@@ -20,6 +20,11 @@ test('report: versions, phone, fps, every rep with its verdict and reason', () =
   }
 });
 
+test('report: the pose model and why the camera was slow, when known', () => {
+  const t = buildCountReport({ ...base, poseModel: 'full', slow: 'hot' });
+  assert.ok(t.includes('lowest 13 fps (phone was hot) · model full'), t);
+});
+
 test('report: unknown fps and phone, no reps, no pause line when 0, long lists cut', () => {
   const t = buildCountReport({ ...base, fps: { avg: null, min: null }, phone: '', os: '', reps: [], pausedMs: 0 });
   assert.ok(t.includes('average ? fps, lowest ? fps'));

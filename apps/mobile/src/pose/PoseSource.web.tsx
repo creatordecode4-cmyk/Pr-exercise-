@@ -8,13 +8,15 @@ import { color, space, type } from '../theme';
 import type { PoseSourceHandle, PoseSourceProps } from './types';
 
 // `fatal`: a test-only camera failure report, to check the full-screen error view in a browser.
-// `everyMs`: ms between replayed frames (default 50 = 20 fps; 100 = 10 fps, to check the "Phone is slow" chip).
-type Replay = { aspect: number; frames: referee.Frame[]; fatal?: string; everyMs?: number };
+// `everyMs`: ms between replayed frames (default 50 = 20 fps; 100 = 10 fps, to check the slow-phone chip).
+// `limitedBy`: the library's reason for that rate (default 'device').
+// `window.__POSE_TARGET__`: the rate the screen asks for, so a check can read it.
+type Replay = { aspect: number; frames: referee.Frame[]; fatal?: string; everyMs?: number; limitedBy?: referee.SpeedLimit };
 const replay = (): Replay | null =>
   process.env.EXPO_PUBLIC_POSE_REPLAY === '1' ? ((globalThis as { __POSE_REPLAY__?: Replay }).__POSE_REPLAY__ ?? null) : null;
 
 export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function PoseSource(
-  { style, detecting, onFrame, onInfo, onFatal, children },
+  { style, detecting, onFrame, onInfo, onFatal, targetFps, children },
   ref,
 ) {
   const at = useRef(0);
@@ -22,12 +24,16 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
   emit.current = onFrame;
   const meter = useRef(referee.NEW_FPS_METER);
   useImperativeHandle(ref, () => ({
-    fps: () => null,
+    speed: () => {
+      const now = replay();
+      return now ? { fps: 1000 / (now.everyMs ?? 50), limitedBy: now.limitedBy ?? 'device' } : null;
+    },
     fpsStats: () => referee.fpsStats(meter.current),
     resetFps: () => { meter.current = referee.NEW_FPS_METER; },
     flip: () => {},
   }));
   const r = replay();
+  if (r) (globalThis as { __POSE_TARGET__?: number | 'auto' }).__POSE_TARGET__ = targetFps ?? 'auto';
 
   useEffect(() => {
     if (r?.fatal) onFatal?.(r.fatal);

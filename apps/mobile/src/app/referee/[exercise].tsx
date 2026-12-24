@@ -6,26 +6,30 @@ import { ActivityIndicator, Animated, Platform, Pressable, Text, View } from 're
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BOT_CAMERA_COPY, BOT_PRACTICE_NOTE, autoStartDue, finalCountdown, canPlayWithoutCamera, countdownLeft, formatSeconds, isBetaMatchExercise, matchFlags, playerScore, prestartMode, referee, startButton, type PrestartMode } from '@pr/core';
+import { BOT_CAMERA_COPY, BOT_PRACTICE_NOTE, autoStartDue, finalCountdown, canPlayWithoutCamera, countdownLeft, formatSeconds, isBetaMatchExercise, matchFlags, playerScore, prestartMode, referee, startButton, type PrestartMode, type StartButton } from '@pr/core';
 import { ApproximateButton, MatchSpot } from '../../components/MatchCheck';
 // Camera + pose model load only when a set starts, not at app start (keeps launch light).
 const PoseSource = lazy(() => import('../../pose/PoseSource').then((m) => ({ default: m.PoseSource })));
 import type { PoseSourceHandle, SourceInfo } from '../../pose/types';
-import { Skeleton } from '../../components/Skeleton';
+import { SkeletonLayer, type SkeletonHandle } from '../../components/Skeleton';
+import { BodyOutline } from '../../components/BodyOutline';
+import { CameraCard, CardButton, type CardFold } from '../../components/CameraCard';
 import { Button } from '../../components/Button';
 import { CameraError } from '../../components/CameraError';
 import { usePhoneMotion } from '../../lib/motion';
+import { useCameraPrompt, useVoiceOn } from '../../lib/voice';
 import { finishSet, rememberSet, setLastSet, startBattleSet } from '../../lib/sets';
 import { getBotMatch, setBotMatch, setBotResult, type BotMatch } from '../../lib/arena';
 import { BotName, RaceBars } from '../../components/BotPanels';
 import { SetupChecks } from '../../components/SetupChecks';
+import { SideOnDrawing } from '../../components/SideOnDrawing';
 import { PositionPanel } from '../../components/PositionPanel';
 import { PushupGuide, usePushupGuide } from '../../components/PushupGuide';
 import { useAuth } from '../../lib/auth';
 import { useLiveBattle } from '../../lib/live';
 import { LiveLobby, LiveCountdown, LiveOpponent } from '../../components/LivePanels';
 import { saveRecording } from '../../lib/recording';
-import { rememberCountReport } from '../../lib/countReport';
+import { poseModel, rememberCountReport } from '../../lib/countReport';
 import { color, font, glass, radius, space, touch, type } from '../../theme';
 import { markSetStarted, useCameraConsent } from '../../lib/safety';
 import { SafetyNote } from '../../components/SafetyNote';
@@ -34,7 +38,11 @@ import { FirstSetConsent } from '../../components/FirstSetConsent';
 // 'ready' = live battle: pressed Ready, waiting for the server's start time.
 // 'position' = a match: "Get in position": side-on seen ~1 s, then 3-2-1, BEFORE the match clock and the BOT start.
 type Stage = 'setup' | 'position' | 'starting' | 'ready' | 'live' | 'paused' | 'saving';
-const UI_EVERY_MS = 33; // redraw at most ~30 times a second
+// Drawing costs the phone too. The skeleton is its own layer (~30 a second, 10 when the phone is slow or hot); the rest of
+// the screen redraws ~10 times a second, plus at once for every rep. The referee gets every frame either way.
+const SKELETON_EVERY_MS = 33;
+const SKELETON_SLOW_MS = 100;
+const HUD_EVERY_MS = 100;
 
 export default function Referee() {
   const { exercise: id, battle, seconds, live, bot: botParam } = useLocalSearchParams<{ exercise: string; battle?: string; seconds?: string; live?: string; bot?: string }>();
@@ -82,13 +90,15 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   const [camFail, setCamFail] = useState<string | null>(null);
   const [camKey, setCamKey] = useState(0);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [frame, setFrame] = useState<referee.Frame | null>(null);
+  const skeleton = useRef<SkeletonHandle>(null);
   const [checks, setChecks] = useState<referee.SetupCheck[] | null>(null);
   const [live, setLive] = useState<referee.Live | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fps, setFps] = useState<number | null>(null);
-  // Under 15 pose results per second for 3 s (measured in PoseSource): "Phone is slow or hot". No rule changes.
-  const [slow, setSlow] = useState(false);
+  // Too slow for 3 s, and why (hot, battery saver, slow phone). Resting because nobody is there is not slow. No rule changes.
+  const [slow, setSlow] = useState<referee.SlowCause | null>(null);
+  const slowState = useRef(referee.NOT_SLOW);
+  const slowInSet = useRef<referee.SlowCause | null>(null);
   const [record, setRecord] = useState(false);
   const [nativeOverlay, setNativeOverlay] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -101,7 +111,8 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   const session = useRef<ReturnType<typeof referee.createSession> | null>(null);
   const sessionId = useRef<string | null>(null);
   const recorded = useRef<referee.Frame[]>([]);
-  const lastUi = useRef(0);
+  const lastDraw = useRef(0);
+  const lastHud = useRef(0);
   const lastCheck = useRef(0);
   const lastRep = useRef<referee.RepEvent | null>(null);
   const stageRef = useRef(stage);
@@ -123,6 +134,11 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   infoRef.current = info;
   // First push-up set on this phone: a one-time "how to film it" card (remembered on the phone).
   const guide = usePushupGuide(ex.id);
+  const voice = useVoiceOn();
+  // The card folds to one line (all the cards before the set share this); an error opens it again.
+  const [folded, setFolded] = useState(false);
+  const fold: CardFold = { folded, toggle: () => setFolded(!folded) };
+  useEffect(() => { if (error) setFolded(false); }, [error]);
 
   // Live set timer (excludes pauses) and fps readout. A battle set ends itself when time is up.
   useEffect(() => {
@@ -133,8 +149,12 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
         setElapsed(ms);
         if (limitMs && ms >= limitMs) finishRef.current();
       }
-      setFps(cam.current?.fps() ?? null);
-      setSlow(cam.current?.fpsStats().slow ?? false);
+      const speed = cam.current?.speed() ?? null;
+      setFps(speed && Math.round(speed.fps));
+      slowState.current = referee.stepSlow(slowState.current, speed, Date.now());
+      const shown = slowState.current.shown;
+      if (shown && stageRef.current === 'live') slowInSet.current = shown;
+      setSlow(shown);
     }, limitMs ? 200 : 500);
     return () => clearInterval(t);
   }, [limitMs]);
@@ -155,13 +175,13 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     } else if (s === 'live' && session.current) {
       const l = session.current.push(f);
       if (record) recorded.current.push(f);
-      if (now - lastUi.current > UI_EVERY_MS || l.lastRep !== lastRep.current) setLive(l); // never miss a rep result
+      if (now - lastHud.current > HUD_EVERY_MS || l.lastRep !== lastRep.current) { lastHud.current = now; setLive(l); } // never miss a rep result
       if (battle?.live && l.lastRep && l.lastRep !== lastRep.current && sessionId.current) lv.sendRep(sessionId.current, l.lastRep);
       lastRep.current = l.lastRep;
     }
-    if (now - lastUi.current > UI_EVERY_MS) {
-      lastUi.current = now;
-      setFrame(f);
+    if (now - lastDraw.current > (slowState.current.shown ? SKELETON_SLOW_MS : SKELETON_EVERY_MS)) {
+      lastDraw.current = now;
+      skeleton.current?.draw(f, s === 'live' && session.current ? session.current.live.badParts : []);
     }
   }, [ex, info, record, battle?.live, lv.sendRep]);
 
@@ -169,12 +189,12 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   const detecting = stage !== 'saving' && stage !== 'paused';
   useEffect(() => {
     setLost(false);
-    if (!info || !detecting) { setFrame(null); return; }
+    if (!info || !detecting) { skeleton.current?.draw(null, []); return; }
     lastPoseAt.current = Date.now();
     const t = setInterval(() => {
       if (!referee.poseLost(lastPoseAt.current, Date.now())) return;
       setLost(true);
-      setFrame(null);
+      skeleton.current?.draw(null, []);
       // Old frames must not keep the checks or the side-on reading green.
       setupFrames.current = [];
       setChecks(null);
@@ -234,6 +254,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     session.current = referee.createSession(ex, i.aspect);
     recorded.current = [];
     cam.current?.resetFps(); // this set's own camera speed, for the "Wrong count?" report
+    slowInSet.current = null;
     clock.current = { runMs: 0, since: Date.now() };
     setElapsed(0);
     setLive(session.current.live);
@@ -269,6 +290,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     session.current = referee.createSession(ex, info.aspect);
     recorded.current = [];
     cam.current?.resetFps();
+    slowInSet.current = null;
     lastRep.current = null;
     clock.current = { runMs: 0, since: Date.now() - lv.phase.elapsedMs }; // aligned to the server start
     setLive(session.current.live);
@@ -293,7 +315,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     // "Wrong count?" on the result screen: kept on this phone only; the user decides whether to share it.
     const camFps = cam.current?.fpsStats() ?? { avg: null, min: null };
     rememberCountReport(bot ? 'bot' : battle ? `battle:${battle.id}` : `solo:${sessionId.current ?? ''}`, {
-      exerciseId: ex.id, mode: bot ? 'bot' : battle ? 'battle' : 'solo', fps: { avg: camFps.avg, min: camFps.min },
+      exerciseId: ex.id, mode: bot ? 'bot' : battle ? 'battle' : 'solo', fps: { avg: camFps.avg, min: camFps.min }, slow: slowInSet.current,
       reps: result.reps, pausedMs: result.pausedMs });
     void rememberSet(ex.id, valid, ex.kind === 'hold' ? valid * ex.secondsPerRep : 0); // on this phone only (bot target)
     if (bot) {
@@ -330,7 +352,17 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   finishRef.current = finish;
 
   const isLive = stage === 'live' || stage === 'paused';
-  const bad = isLive && live ? live.badParts : [];
+  const counting = stage === 'position' && posGate?.countFrom != null;
+  // Setup only looks where you stand: half the pose work keeps the phone cool. Full speed again from the 3-2-1 on, so
+  // the referee gets every frame it got before.
+  const easy = stage === 'setup' || (stage === 'position' && !counting);
+  const floor = referee.onFloor(ex.id);
+  const btn = startButton(mode, ready, stage === 'starting');
+  const prompt = useCameraPrompt(!camFail && info && (easy || counting) && !(stage === 'setup' && guide.open)
+    ? { stage: stage === 'position' ? 'position' : 'setup', floor, lost, checks, sideOn: posGate?.sideOn ?? null,
+        readyText: battle?.live ? 'Good. Tap Ready' : mode === 'advice' ? 'Good' : 'Good. Tap Start' }
+    : null, voice.on) ?? (info ? null : STARTING);
+  const outlineGood = stage === 'position' ? posGate?.sideOn === true && referee.legsInView(checks) === true : ready;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }} edges={['top', 'bottom']}>
@@ -344,9 +376,11 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
           onFrame={onFrame}
           onInfo={setInfo}
           onFatal={setCamFail}
+          targetFps={easy ? referee.SETUP_FPS : undefined}
           nativeOverlay={nativeOverlay}
         >
-          {info && <Skeleton frame={frame} aspect={info.aspect} mirrored={info.mirrored} width={size.w} height={size.h} bad={bad} />}
+          {info && easy && !guide.open && <BodyOutline floor={floor} good={outlineGood} />}
+          {info && <SkeletonLayer ref={skeleton} aspect={info.aspect} mirrored={info.mirrored} width={size.w} height={size.h} />}
         </PoseSource>
         </Suspense>
 
@@ -364,24 +398,26 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
             {ex.tuning === 'untuned' && <Text style={[type.small, { color: color.camText, textShadowColor: '#000', textShadowRadius: 4 }]}>Beta: thresholds not tuned yet</Text>}
             {(battle || bot) && isBetaMatchExercise(ex.id) && <Text style={[type.small, { color: color.camText, textShadowColor: '#000', textShadowRadius: 4 }]}>Beta match: the camera count is less sure</Text>}
           </View>
-          {__DEV__ && <Text style={[type.small, { color: color.camText }]} accessibilityLabel={`Frames per second ${fps ?? 'unknown'}`}>{fps === null ? '— fps' : `${Math.round(fps)} fps`}</Text>}
+          {__DEV__ && <Text style={[type.small, { color: color.camText }]} accessibilityLabel={`Frames per second ${fps ?? 'unknown'}`}>{fps === null ? '— fps' : `${fps} fps`}</Text>}
+          {!isLive && stage !== 'saving' && <IconButton name={voice.on === false ? 'volume-mute-outline' : 'volume-high-outline'}
+            label={voice.on === false ? 'Turn voice on' : 'Turn voice off'} onPress={voice.toggle} />}
           <IconButton name="camera-reverse-outline" label="Switch camera" onPress={() => cam.current?.flip()} disabled={isLive} />
         </View>
 
-        {detecting && (lost || slow) && <CameraChip lost={lost} top={isLive ? (bot ? 150 : 72) + 88 : 72} />}
+        {detecting && (lost || slow) && <CameraChip lost={lost} slow={slow} top={isLive ? (bot ? 150 : 72) + 88 : 72} />}
         {battle?.live && stage === 'ready' && lv.phase.phase === 'countdown' && <LiveCountdown n={lv.phase.n} />}
         {battle?.live && stage !== 'position' && (stage === 'setup' || stage === 'starting' || stage === 'ready')
           ? <LiveLobby lv={lv} me={auth?.user.id ?? ''} checks={checks} setupOk={ready} stage={stage} error={error} onReady={() => getReady(false)}
-              onApproximate={() => getReady(true)} spot={<MatchSpot id={ex.id} />} camera={ex.camera} />
+              onApproximate={() => getReady(true)} spot={<MatchSpot id={ex.id} />} camera={ex.camera} prompt={prompt} fold={fold} />
           : stage === 'position'
-          ? <PositionPanel exerciseId={ex.id} exerciseName={ex.name} sideOn={posGate?.sideOn ?? null} legs={referee.legsInView(checks)}
+          ? <PositionPanel prompt={prompt} fold={fold} sideOn={posGate?.sideOn ?? null} legs={referee.legsInView(checks)}
               countLeft={posGate?.countFrom != null && !battle?.live ? countdownLeft(posGate.countFrom, Date.now()) : null}
               onAnyway={posGate && referee.canStartAnyway(posGate, Date.now()) ? () => stepGate(true) : null} />
           : stage === 'setup' && guide.open
-          ? <PushupGuide onDone={guide.done} />
+          ? <PushupGuide onDone={guide.done} fold={fold} />
           : stage === 'setup' || stage === 'starting'
           ? <SetupPanel ex={ex} battleSeconds={limitMs ? limitMs / 1000 : null} bot={bot} checks={checks} ready={ready} starting={stage === 'starting'} error={error}
-              mode={mode} onStart={() => void start(false)}
+              mode={mode} btn={btn} prompt={prompt} fold={fold} fps={fps} onStart={() => void start(false)}
               onApproximate={battle ? () => start(true) : null}
               dev={__DEV__ ? { record, setRecord, nativeOverlay, setNativeOverlay } : null} />
           : <LiveHud ex={ex} live={live} elapsed={elapsed} limitMs={limitMs} stage={stage} recording={record} practice={!!bot}
@@ -394,7 +430,12 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   );
 }
 
-function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, mode, onStart, onApproximate, dev }: {
+const STARTING: referee.CameraPrompt = { id: 'wait', text: 'Starting the camera…', say: null };
+
+function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, mode, btn, prompt, fold, fps, onStart, onApproximate, dev }: {
+  btn: StartButton; prompt: referee.CameraPrompt | null; fold: CardFold;
+  /** Pose runs per second now (shown in the setup tips). */
+  fps: number | null;
   ex: referee.Exercise;
   battleSeconds: number | null;
   /** Practice vs BOT: who you play (with the BOT badge). */
@@ -410,39 +451,34 @@ function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, mo
   onApproximate: (() => void) | null;
   dev: { record: boolean; setRecord: (v: boolean) => void; nativeOverlay: boolean; setNativeOverlay: (v: boolean) => void } | null;
 }) {
-  // Small panel: header, the failed checks (max 3 lines), stop-if-pain, Start. Phone-spot tips fold away.
+  // One instruction and Start; the rest scrolls inside the card (never over 30% of the screen).
   const [tips, setTips] = useState(false);
-  const btn = startButton(mode, ready, starting);
   return (
-    <View style={[panel(), { bottom: space.md, gap: space.sm }]}>
+    <CameraCard prompt={prompt} title="Starting the set…" fold={fold} footerWhenFolded={btn.enabled}
+      footer={
+        <View style={{ flexDirection: 'row' }}>
+          <CardButton label={btn.label} a11yLabel={btn.label === 'Start' ? 'Start set' : btn.label}
+            hint={battleSeconds ? 'Next: get in position. The clock starts after that' : undefined} onPress={btn.enabled ? onStart : undefined} />
+        </View>
+      }>
+      {error && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="polite">{error}</Text>}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
         <Text style={type.label}>{bot ? `Practice · ${battleSeconds} s · vs` : battleSeconds ? `Battle · ${battleSeconds} s` : 'Before you start'}</Text>
         {bot && <BotName name={bot.name} />}
       </View>
-      <SetupChecks checks={checks} advice={mode === 'advice'} />
-      <SafetyNote compact />
-      {error && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="polite">{error}</Text>}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={btn.label === 'Start' ? 'Start set' : btn.label}
-        accessibilityHint={battleSeconds ? 'Next: get in position. The clock starts after that' : undefined}
-        accessibilityState={{ disabled: !btn.enabled }}
-        disabled={!btn.enabled}
-        onPress={onStart}
-        style={{ minHeight: touch + 8, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center',
-          backgroundColor: btn.enabled ? color.accentFill : color.track }}
-      >
-        <Text style={{ fontFamily: font.bodyBold, fontSize: 15, color: btn.enabled ? color.onAccent : color.muted }}>{btn.label}</Text>
-      </Pressable>
       {onApproximate && checks && !ready && <ApproximateButton onPress={onApproximate} disabled={starting} />}
+      <SafetyNote compact />
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: tips }} onPress={() => setTips(!tips)}
-        style={{ minHeight: 36, justifyContent: 'center' }}>
+        style={{ minHeight: touch, justifyContent: 'center' }}>
         <Text style={[type.small, { color: color.blue }]}>{tips ? 'Hide setup tips' : 'Setup tips'}</Text>
       </Pressable>
       {tips && (
-        <View style={{ gap: space.xs }}>
+        <View style={{ gap: space.sm }}>
+          <SetupChecks checks={checks} advice={mode === 'advice'} />
           {battleSeconds ? <MatchSpot id={ex.id} copy={bot ? BOT_CAMERA_COPY : undefined} /> : <Text style={type.small}>{ex.camera}</Text>}
+          <SideOnDrawing standing={!referee.onFloor(ex.id)} />
           {bot && <Text style={type.small}>{BOT_PRACTICE_NOTE}</Text>}
+          <Text style={type.small}>Camera speed: {fps ?? '?'} fps · pose model {poseModel()} (setup asks for {referee.SETUP_FPS}, the match runs at full speed)</Text>
         </View>
       )}
       {dev && (
@@ -451,7 +487,7 @@ function SetupPanel({ ex, battleSeconds, bot, checks, ready, starting, error, mo
           <DevToggle label="Library overlay" on={dev.nativeOverlay} set={dev.setNativeOverlay} />
         </View>
       )}
-    </View>
+    </CameraCard>
   );
 }
 
@@ -564,10 +600,10 @@ function PausedChip({ top }: { top: number }) {
 
 /**
  * One small calm chip about the camera, not an error: "Can't see you" (no pose for 500 ms, the skeleton is cleared), else
- * under 15 pose results a second for 3 s running.
+ * why the camera is too slow (hot, battery saver, slow phone; 3 s running).
  */
-function CameraChip({ lost, top }: { lost: boolean; top: number }) {
-  const text = lost ? "Can't see you" : referee.SLOW_PHONE_TEXT;
+function CameraChip({ lost, slow, top }: { lost: boolean; slow: referee.SlowCause | null; top: number }) {
+  const text = lost || !slow ? "Can't see you" : referee.SLOW_TEXT[slow];
   return (
     <View accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={text}
       pointerEvents="none" style={{ position: 'absolute', top, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: space.xs,
