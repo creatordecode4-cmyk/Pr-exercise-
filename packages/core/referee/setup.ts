@@ -79,7 +79,11 @@ export function setupReads(ex: Exercise, frame: Frame, aspect: number, t: Pick<S
 
 export type SetupCheckId = 'body' | 'side' | 'distance' | 'light' | 'confidence' | 'steady';
 /** `fix`: the full advice; `short`: the same advice in one short phone line. Both null when the check is OK. */
-export type SetupCheck = { id: SetupCheckId; label: string; ok: boolean; fix: string | null; short: string | null };
+export type SetupCheck = {
+  id: SetupCheckId; label: string; ok: boolean; fix: string | null; short: string | null;
+  /** 'body' only, while it fails: what is out of the picture now (null = nothing, or not known). */
+  cut?: 'both' | 'head' | 'feet' | 'other' | null;
+};
 
 const LABELS: Record<SetupCheckId, string> = {
   body: 'Full body in frame',
@@ -174,7 +178,9 @@ export function checkSetup(ex: Exercise, frames: readonly Frame[], { aspect, pho
   };
   return (Object.keys(LABELS) as SetupCheckId[]).map((id) => {
     const [ok, fix, short] = result[id];
-    return { id, label: LABELS[id], ok, fix: ok ? null : fix, short: ok ? null : short };
+    const c: SetupCheck = { id, label: LABELS[id], ok, fix: ok ? null : fix, short: ok ? null : short };
+    if (id === 'body' && !ok) c.cut = headCut && feetCut ? 'both' : headCut ? 'head' : feetCut ? 'feet' : cut.length ? 'other' : null;
+    return c;
   });
 }
 

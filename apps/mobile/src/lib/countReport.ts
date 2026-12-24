@@ -20,10 +20,13 @@ function phone(): { phone: string; os: string } {
   return { phone: model, os };
 }
 
+/** The pose model shipped in this build (app.config.ts). */
+export const poseModel = () => (Constants.expoConfig?.extra as { poseModel?: string } | undefined)?.poseModel ?? '?';
+
 /** Never throws: a report that cannot be built must not stop the set from finishing (the button just does not show). */
-export function rememberCountReport(key: ReportKey, r: Pick<referee.CountReport, 'exerciseId' | 'mode' | 'fps' | 'reps' | 'pausedMs'>): void {
+export function rememberCountReport(key: ReportKey, r: Pick<referee.CountReport, 'exerciseId' | 'mode' | 'fps' | 'reps' | 'pausedMs' | 'slow'>): void {
   try {
-    last = { key, text: referee.buildCountReport({ ...r, ...phone(), refereeVersion: referee.REFEREE_VERSION, appVersion: Constants.expoConfig?.version ?? '?' }) };
+    last = { key, text: referee.buildCountReport({ ...r, ...phone(), refereeVersion: referee.REFEREE_VERSION, poseModel: poseModel(), appVersion: Constants.expoConfig?.version ?? '?' }) };
   } catch {
     last = null;
   }

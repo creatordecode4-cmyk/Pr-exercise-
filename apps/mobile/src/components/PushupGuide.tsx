@@ -3,9 +3,9 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Button } from './Button';
+import { CameraCard, CardButton, type CardFold } from './CameraCard';
 import { SideOnDrawing } from './SideOnDrawing';
-import { color, font, glass, radius, space, type } from '../theme';
+import { color, space, type } from '../theme';
 
 const KEY = 'pr.pushupGuideSeen.v1';
 const isPushup = (id: string) => id.endsWith('pushup') && id !== 'knee_pushup';
@@ -29,12 +29,10 @@ export const PUSHUP_GUIDE_POINTS = [
   'Chest down until your elbows are about 90°',
 ] as const;
 
-export function PushupGuide({ onDone }: { onDone: () => void }) {
+export function PushupGuide({ onDone, fold }: { onDone: () => void; fold: CardFold }) {
   return (
-    <View style={{ position: 'absolute', left: space.md, right: space.md, bottom: space.md, backgroundColor: color.scrim,
-      borderColor: glass.border, borderWidth: 1, borderRadius: radius.lg, padding: space.lg, gap: space.md }}>
-      <Text style={type.label} accessibilityRole="header">How to film your push-ups</Text>
-      <SideOnDrawing standing={false} />
+    <CameraCard prompt={null} title="How to film your push-ups" fold={fold} footerWhenFolded
+      footer={<View style={{ flexDirection: 'row' }}><CardButton label="Got it" onPress={onDone} /></View>}>
       <View style={{ gap: space.xs }} accessibilityRole="list">
         {PUSHUP_GUIDE_POINTS.map((p) => (
           <View key={p} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
@@ -43,7 +41,7 @@ export function PushupGuide({ onDone }: { onDone: () => void }) {
           </View>
         ))}
       </View>
-      <Button label="Got it" onPress={onDone} />
-    </View>
+      <SideOnDrawing standing={false} />
+    </CameraCard>
   );
 }
