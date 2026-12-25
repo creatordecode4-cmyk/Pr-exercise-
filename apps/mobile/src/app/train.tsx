@@ -6,8 +6,8 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  clampAmount, exerciseMet, finishAtLevel, formatSeconds, goalMet, isPlanLevel, LEVEL_UP_STREAK, localToday, nextLevel, phoneBests, PLAN_LEVEL_NAME, PLAN_LEVELS, planDay,
-  practiceStreak, PRACTICE_LABEL, progressText, SAFETY_NOTE, setTarget, switchLevel, targetText, tickedResults, TRAIN_NOTE, WARM_UP, WEIGHT_SAFETY,
+  clampAmount, exerciseMet, finishAtLevel, formatSeconds, goalMet, isPlanLevel, LEVEL_UP_STREAK, nextLevel, phoneBests, PLAN_LEVEL_NAME, PLAN_LEVELS, planDay,
+  PRACTICE_LABEL, progressText, SAFETY_NOTE, sessionStreak, setTarget, switchLevel, targetText, tickedResults, TRAIN_NOTE, WARM_UP, WEIGHT_SAFETY,
   type LevelProgress, type LevelState, type PhoneBest, type PlanExercise, type PlanLevel, type PlanResults, type PracticeSession,
 } from '@pr/core';
 import { Screen } from '../components/Screen';
@@ -25,7 +25,6 @@ import { color, font, glass, radius, space, touch, type } from '../theme';
 type Sets = Record<string, number[]>;
 type Checks = Record<string, boolean[]>;
 
-const sessionDays = (list: readonly PracticeSession[]) => list.map((s) => localToday(new Date(s.at)));
 const amount = (unit: PlanExercise['unit'], n: number) => (unit === 'seconds' ? formatSeconds(n) : `${n}`);
 
 /** Counts up while running; Stop puts the seconds into the set and ticks it. */
@@ -218,7 +217,7 @@ export default function Train() {
     setSets((s) => { const a = [...(s[key] ?? [])]; a[i] = v; return { ...s, [key]: a }; });
   const setCheck = (key: string) => (i: number, c: boolean) =>
     setChecks((s) => { const a = [...(s[key] ?? [])]; a[i] = c; return { ...s, [key]: a }; });
-  const streak = practiceStreak(sessionDays(sessions), localToday());
+  const streak = sessionStreak(sessions);
 
   // Another level: its own day and ticks come back as you left them.
   const pickLevel = async (level: PlanLevel) => {
@@ -257,7 +256,7 @@ export default function Train() {
     setFinished({
       met, after, leveledUp,
       missed: day.exercises.filter((ex) => !exerciseMet(ex, results[ex.key])).map((ex) => ex.name),
-      streak: practiceStreak(sessionDays(r.sessions), localToday()),
+      streak: sessionStreak(r.sessions),
     });
   };
 

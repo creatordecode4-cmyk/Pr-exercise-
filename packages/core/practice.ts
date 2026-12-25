@@ -2,8 +2,9 @@
 // Self-reported reps / seconds: never XP, never rank, never matchmaking, nothing is sent anywhere.
 // Pure: the phone screen reads and writes storage; these helpers only shape the data.
 // Same storage shapes as the web page's device copy (apps/web/lib/plan/store.ts), so the two stay readable alike.
-import { LEVEL_PLANS, WARM_UP, isPlanDay, isPlanLevel, type PlanDayNo, type PlanLevel, type PlanResults } from './plan/levels.ts';
+import { LEVEL_PLANS, WARM_UP, isPlanDay, isPlanLevel, practiceStreak, type PlanDayNo, type PlanLevel, type PlanResults } from './plan/levels.ts';
 import { CATALOG } from './catalog.ts';
+import { localToday } from './dates.ts';
 import type { RecentSet } from './bot.ts';
 
 export const PRACTICE_STATE_KEY = 'pr.plan.state.v1';
@@ -48,6 +49,10 @@ export function parseSessions(v: unknown): PracticeSession[] {
 export function addSession(list: readonly PracticeSession[], s: Omit<PracticeSession, 'synced'>, max = MAX_PRACTICE_SESSIONS): PracticeSession[] {
   return [...list, { ...s, synced: false }].slice(-max);
 }
+
+/** THE streak number, on Home and on Train: practiceStreak over the finished sessions' local dates. */
+export const sessionStreak = (list: readonly PracticeSession[], now = new Date()): number =>
+  practiceStreak(list.map((s) => localToday(new Date(s.at))), localToday(now));
 
 /** In-progress sets, so leaving the tab doesn't lose them. Only for the same level and day. */
 export type PracticeDraft = { level: PlanLevel; day: PlanDayNo; results: PlanResults; checked: Record<string, boolean[]> };
