@@ -1,6 +1,7 @@
 // Ranked 1v1 matches: the ONLY exercises a battle can use, and the words around them.
 // Every battle is ranked and camera-verified. The server enforces the same list (send_challenge /
-// send_live_challenge, migration 20261221000000_battle_camera_exercises.sql); this file keeps the pickers in step.
+// send_live_challenge, migration 20261221000000_battle_camera_exercises.sql) plus 'pushup', which the apps no longer offer.
+// Battles that already exist are never checked against this list: refereePath opens any exercise the referee knows.
 import { MATCH_CAMERA_EXERCISES, type MatchCameraExercise } from './referee/support/config.ts';
 import { EXERCISES } from './referee/exercises/index.ts';
 import type { IntegrityFlags } from './referee/integrity.ts';
@@ -10,7 +11,7 @@ import { SPOT_CARD } from './referee/support/coach.ts';
 
 export { MATCH_CAMERA_EXERCISES, type MatchCameraExercise };
 
-/** Is this exercise id allowed in a battle? */
+/** Can a NEW battle use this exercise? */
 export const isMatchExercise = (id: unknown): id is MatchCameraExercise =>
   typeof id === 'string' && (MATCH_CAMERA_EXERCISES as readonly string[]).includes(id);
 
@@ -23,7 +24,7 @@ export const isBetaMatchExercise = (id: string) => id === 'pullup';
 export const MATCH_CAMERA_COPY = 'Ranked matches use your camera to count reps. The camera works on your phone; no video is uploaded.';
 /** What really leaves the phone for a match set (rep_events rows + the set's check flags). */
 export const MATCH_UPLOAD_COPY = 'Only your rep results are sent: count, timing, form score, a few joint angles and camera-check notes.';
-export const NOT_A_MATCH_EXERCISE = 'Ranked matches are push-ups, squats, pull-ups and planks only.';
+export const NOT_A_MATCH_EXERCISE = 'New ranked matches are squats, pull-ups and planks only.';
 export const APPROXIMATE_MATCH_NOTE = 'Approximate count: this match is marked for review and gets no XP until a reviewer clears it.';
 
 /**

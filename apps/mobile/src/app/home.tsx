@@ -66,6 +66,10 @@ export default function Home() {
         </Pressable>
       </View>
 
+      {/* The one main action: today's plan in Train (no camera). */}
+      <Button big label="Start workout" onPress={() => router.push('/train')}
+        icon={<Ionicons name="barbell" size={24} color={color.onAccent} />} />
+
       <RankCard rank={rank} error={rankError} />
 
       <GlassCard style={{ gap: space.md }}>

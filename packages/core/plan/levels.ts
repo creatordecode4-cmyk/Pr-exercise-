@@ -83,6 +83,7 @@ const T = {
   calf: 'Rise high onto your toes, pause, lower your heels slowly.',
   wallSit: 'Back flat on the wall, knees at about 90°, thighs level with the floor.',
   plank: 'Elbows under shoulders, body in one straight line, squeeze your belly and glutes.',
+  hollow: 'On your back, press your lower back into the floor; lift your shoulders and straight legs. Back lifts? Raise your legs higher.',
   jacks: 'Land softly on the balls of your feet; arms all the way up.',
   legRaise: 'Lower back pressed down; lift your legs slowly, lower without touching the floor.',
   twist: 'Lean back slightly, feet up or down; turn your shoulders, not just your arms.',
@@ -129,7 +130,7 @@ const INTERMEDIATE: LevelPlan = {
     { day: 2, title: 'Back & shoulders', exercises: [
       reps('wide_pullup', 'Wide pull-up', 2, 7, 8, T.pullup, { needsBar: true }),
       reps('chinup', 'Chin-up', 2, 10, 10, T.chinup, { needsBar: true }),
-      reps('austrian_pullup', 'Austrian pull-up', 2, 7, 8, T.austrian, { needsBar: true }),
+      reps('austrian_pullup', 'Australian pull-up', 2, 7, 8, T.austrian, { needsBar: true }),
       reps('lateral_raise', 'Lateral raise', 2, 20, 20, T.lateralRaise),
       reps('front_raise', 'Front raise', 2, 20, 20, T.frontRaise),
       reps('pike_pushup', 'Pike push-up', 2, 15, 15, T.pikePushup),
@@ -161,7 +162,7 @@ const ADVANCED: LevelPlan = {
     { day: 2, title: 'Back & shoulders', exercises: [
       reps('weighted_pullup', 'Weighted pull-up', 3, 6, 6, T.pullup, { weighted: true, needsBar: true }),
       reps('weighted_chinup', 'Weighted chin-up', 3, 8, 8, T.chinup, { weighted: true, needsBar: true }),
-      reps('weighted_austrian_pullup', 'Weighted Austrian pull-up', 3, 10, 10, T.austrian, { weighted: true, needsBar: true }),
+      reps('weighted_austrian_pullup', 'Weighted Australian pull-up', 3, 10, 10, T.austrian, { weighted: true, needsBar: true }),
       reps('weighted_lateral_raise', 'Weighted lateral raise', 3, 15, 15, T.lateralRaise, { weighted: true }),
       reps('weighted_front_raise', 'Weighted front raise', 3, 15, 15, T.frontRaise, { weighted: true }),
       reps('elevated_pike_pushup', 'Elevated pike push-up (feet on a chair)', 3, 10, 10, T.pikePushup),
@@ -173,6 +174,7 @@ const ADVANCED: LevelPlan = {
       secs('weighted_wall_sit', 'Weighted wall sit', 3, 90, 90, T.wallSit, { weighted: true }),
       reps('hanging_leg_raise', 'Hanging leg raise', 3, 12, 12, T.hangingLegRaise, { needsBar: true, alt: 'No bar: do lying leg raises instead.' }),
       secs('weighted_plank', 'Weighted plank', 3, 60, 60, T.plank, { weighted: true }),
+      secs('hollow_body_hold', 'Hollow body hold', 3, 30, 30, T.hollow),
       reps('weighted_russian_twist', 'Weighted Russian twist', 3, 30, 30, T.twist, { weighted: true }),
     ] },
   ],
@@ -264,10 +266,10 @@ export function parseLevelProgress(current: unknown, parked: unknown, start: Pla
   return { current: current ? parsePlanState(current) : kept[start] ?? fresh(start), parked: kept };
 }
 
-/** "2/3 to Intermediate", or "Top level" for Advanced. */
+/** "2/3 to next level (Intermediate)", or "Top level" for Advanced. */
 export function progressText(s: LevelState): string {
   const up = nextLevel(s.level);
-  return up ? `${Math.min(s.hitStreak, LEVEL_UP_STREAK)}/${LEVEL_UP_STREAK} to ${PLAN_LEVEL_NAME[up]}` : 'Top level';
+  return up ? `${Math.min(s.hitStreak, LEVEL_UP_STREAK)}/${LEVEL_UP_STREAK} to next level (${PLAN_LEVEL_NAME[up]})` : 'Top level';
 }
 
 /** Reads a stored state; anything broken falls back to the start (never throws). */
