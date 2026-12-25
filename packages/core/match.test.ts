@@ -6,19 +6,19 @@ import { EXERCISES } from './referee/exercises/index.ts';
 import { isBetaMatchExercise, isMatchExercise, MATCH_CAMERA_EXERCISES, matchExercises, matchFlags, matchSpot, refereePath } from './match.ts';
 import { REFEREE_VERSION } from './referee/replay.ts';
 
-const ALLOWED = ['pushup', 'squat', 'pullup', 'plank'];
+const ALLOWED = ['squat', 'pullup', 'plank'];
 
-test('allow-list: exactly the 4 match exercises; everything else rejected', () => {
+test('allow-list: exactly the 3 match exercises; everything else (push-up too) rejected', () => {
   assert.deepEqual([...MATCH_CAMERA_EXERCISES], ALLOWED);
   for (const id of ALLOWED) assert.equal(isMatchExercise(id), true, id);
-  for (const id of ['diamond_pushup', 'reverse_lunge', 'knee_pushup', 'dip', 'push_up', 'pull_up', 'PUSHUP', ' pushup', '', null, undefined, 3]) {
+  for (const id of ['pushup', 'diamond_pushup', 'reverse_lunge', 'knee_pushup', 'dip', 'push_up', 'pull_up', 'PUSHUP', ' pushup', '', null, undefined, 3]) {
     assert.equal(isMatchExercise(id), false, String(id));
   }
   // Every other exercise the referee knows is not allowed.
   for (const id of Object.keys(EXERCISES)) assert.equal(isMatchExercise(id), ALLOWED.includes(id), id);
 });
 
-test('picker list: the 4, in order, each a real referee exercise with a database row', () => {
+test('picker list: the 3, in order, each a real referee exercise with a database row', () => {
   const list = matchExercises();
   assert.deepEqual(list.map((e) => e.id), ALLOWED);
   for (const e of list) {
@@ -48,15 +48,16 @@ test('mobile and web battle pickers use matchExercises()', () => {
   }
 });
 
-test('refereePath for all 4 (async and live)', () => {
-  for (const id of ALLOWED) {
+test('refereePath for every match exercise, and for old push-up battles (async and live)', () => {
+  assert.ok(EXERCISES.pushup, 'the push-up referee is still there for old battles');
+  for (const id of [...ALLOWED, 'pushup']) {
     assert.equal(refereePath({ id: 'b-1', exercise_id: id, duration_s: 60, mode: 'async' }), `/referee/${id}?battle=b-1&seconds=60`);
     assert.equal(refereePath({ id: 'b-1', exercise_id: id, duration_s: 30, mode: 'live' }), `/referee/${id}?battle=b-1&seconds=30&live=1`);
   }
 });
 
-test('match camera check: a phone spot for all 4; pull-up uses the PR #35 card and is Beta', () => {
-  for (const id of ALLOWED) {
+test('match camera check: a phone spot for every match exercise and old push-up battles; pull-up uses the PR #35 card and is Beta', () => {
+  for (const id of [...ALLOWED, 'pushup']) {
     const s = matchSpot(id);
     assert.ok(s.title.length > 0 && s.lines.length > 0 && s.lines.every((l) => l.length > 10), id);
     assert.equal(s.beta, id === 'pullup', id);

@@ -33,7 +33,7 @@ export default function Battle() {
   const { session } = useAuth();
   const me = session?.user.id;
   const { data, error, reload } = useSocial(me);
-  const [exercise, setExercise] = useState<MatchCameraExercise>('pushup');
+  const [exercise, setExercise] = useState<MatchCameraExercise>(EXERCISES[0].id as MatchCameraExercise);
   const [difficulty, setDifficulty] = useState<BotDifficulty>(DEFAULT_BOT_DIFFICULTY);
   const [finding, setFinding] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);

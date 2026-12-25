@@ -7,23 +7,25 @@ type Props = {
   label: string;
   onPress?: () => void;
   variant?: 'primary' | 'secondary';
+  /** The one main action of a screen: taller, bigger text. */
+  big?: boolean;
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
   /** Screen-reader name when the visible label needs more context (e.g. which set a timer belongs to). */
   a11yLabel?: string;
 };
 
-export function Button({ label, onPress, variant = 'primary', icon, style, a11yLabel }: Props) {
+export function Button({ label, onPress, variant = 'primary', big, icon, style, a11yLabel }: Props) {
   const primary = variant === 'primary';
   const inner = (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
       {icon}
-      <Text style={{ fontFamily: font.bodyBold, fontSize: 15, color: primary ? color.onAccent : color.text }}>
+      <Text style={{ fontFamily: font.bodyBold, fontSize: big ? 20 : 15, color: primary ? color.onAccent : color.text }}>
         {label}
       </Text>
     </View>
   );
-  const box: ViewStyle = { minHeight: touch + 8, borderRadius: radius.md, justifyContent: 'center', paddingHorizontal: 20 };
+  const box: ViewStyle = { minHeight: big ? touch * 1.5 : touch + 8, borderRadius: radius.md, justifyContent: 'center', paddingHorizontal: 20 };
 
   return (
     <Pressable

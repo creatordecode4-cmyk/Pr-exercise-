@@ -51,6 +51,13 @@ test('target text', () => {
   assert.equal(targetText(find('advanced', 1, 'archer_pushup')), '3 x 6 per side');
   assert.equal(targetText(find('advanced', 3, 'bulgarian_split_squat')), '3 x 10 per leg');
   assert.equal(targetText(find('advanced', 3, 'weighted_wall_sit')), '3 x 90 s');
+  assert.equal(targetText(find('advanced', 3, 'hollow_body_hold')), '3 x 30 s');
+});
+
+test('the Australian pull-up keeps its stored keys (old sessions still show)', () => {
+  const name = (l: LevelState['level'], k: string) => planDay(l, 2).exercises.find((e) => e.key === k)?.name;
+  assert.equal(name('intermediate', 'austrian_pullup'), 'Australian pull-up');
+  assert.equal(name('advanced', 'weighted_austrian_pullup'), 'Weighted Australian pull-up');
 });
 
 test('the low end of a range counts as met; one set short does not', () => {
@@ -85,7 +92,7 @@ test('level-up: 3 goal-met sessions in a row; a miss resets to 0 and holds; Adva
   let s = INITIAL_PLAN;
   assert.deepEqual(s, { level: 'beginner', nextDay: 1, hitStreak: 0 });
   s = applySession(s, true).state; s = applySession(s, true).state;
-  assert.equal(progressText(s), '2/3 to Intermediate');
+  assert.equal(progressText(s), '2/3 to next level (Intermediate)');
   const miss = applySession(s, false);
   assert.deepEqual(miss.state, { level: 'beginner', nextDay: 1, hitStreak: 0 });
   assert.equal(miss.leveledUp, false);
@@ -134,8 +141,8 @@ test('stepper bounds, weight safety, practice streak', () => {
   assert.equal(practiceStreak(['2026-12-10'], '2026-12-17'), 0);
 });
 
-test('match camera exercises: the four ranked ones, real catalog / referee ids', () => {
-  assert.deepEqual([...MATCH_CAMERA_EXERCISES], ['pushup', 'squat', 'pullup', 'plank']);
+test('match camera exercises: the three ranked ones, real catalog / referee ids', () => {
+  assert.deepEqual([...MATCH_CAMERA_EXERCISES], ['squat', 'pullup', 'plank']);
   for (const id of MATCH_CAMERA_EXERCISES) {
     assert.ok(REFEREES[id], `${id}: referee`);
     assert.ok(CATALOG.some((e) => e.id === id && e.dbId === id), `${id}: catalog row with a dbId`);
