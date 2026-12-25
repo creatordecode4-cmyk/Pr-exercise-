@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { BackHandler, Platform, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  DAYS_PER_WEEK, GOALS, GOAL_LABELS, LEVELS, NOT_MEDICAL_ADVICE, ONBOARDING_STEPS, PACES, SEXES, stepError,
+  DAYS_PER_WEEK, GOALS, GOAL_LABELS, LEVELS, LEVEL_LABELS, NOT_MEDICAL_ADVICE, ONBOARDING_STEPS, PACES, SEXES, stepError,
   type OnboardingInput, type OnboardingStep,
 } from '@pr/core';
 import type { OnboardingErrors } from '@pr/data';
@@ -23,7 +23,7 @@ type Question = { title: string; highlight: string; note?: string } & (
 
 const QUESTIONS: Record<OnboardingStep, Question> = {
   goal: { title: 'What is your goal?', highlight: 'goal', options: GOALS.map((g) => ({ label: GOAL_LABELS[g], on: { goal: g } })) },
-  level: { title: 'What is your level?', highlight: 'level', options: LEVELS.map((l) => ({ label: nice(l), on: { level: l } })) },
+  level: { title: 'What is your level?', highlight: 'level', options: LEVELS.map((l) => ({ label: LEVEL_LABELS[l], on: { level: l } })) },
   pace: { title: 'Pick your pace', highlight: 'pace', note: 'No countdown, no deadline. You can change it any time.',
     options: PACES.map((p) => ({ label: `${nice(p)} · ${DAYS_PER_WEEK[p]} days/week`, on: { pace: p } })) },
   pullupBar: { title: 'What equipment do you have?', highlight: 'equipment',
@@ -43,7 +43,8 @@ export function DetailsWizard({ initial, submit, intro, save, onDone, onExit }: 
   /** One line above the first question. */
   intro: string;
   save: (form: OnboardingInput) => Promise<OnboardingErrors | null>;
-  onDone: () => Promise<void> | void;
+  /** Called once the server saved these answers. */
+  onDone: (form: OnboardingInput) => Promise<void> | void;
   /** Back on the first question; left out = no way back there. */
   onExit?: () => void;
 }) {
@@ -77,7 +78,7 @@ export function DetailsWizard({ initial, submit, intro, save, onDone, onExit }: 
         const at = ONBOARDING_STEPS.findIndex((k) => errs[k]);
         if (at >= 0) goTo(at, errs[ONBOARDING_STEPS[at]]);
         else setError(errs.form ?? 'Could not save. Try again.');
-      } else await onDone();
+      } else await onDone(form);
     } catch (e) {
       setError(`Could not save: ${e instanceof Error ? e.message : String(e)}`);
     } finally {

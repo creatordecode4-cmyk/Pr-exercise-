@@ -171,3 +171,15 @@ test('level switch: the level you leave is kept; saved progress beats the profil
   const miss = finishAtLevel({ current: saved, parked: { intermediate: mid } }, false);
   assert.deepEqual(miss.progress, { current: { level: 'beginner', nextDay: 1, hitStreak: 0 }, parked: { intermediate: mid } });
 });
+
+test('tickedResults: only ticked sets count; a tick without a number = the target', async () => {
+  const { tickedResults } = await import('./levels.ts');
+  const day = planDay('beginner', 1), [a, b] = day.exercises;
+  const r = tickedResults(day, { [a.key]: [1], [b.key]: [99] }, { [a.key]: Array(a.sets).fill(true), [b.key]: [false] });
+  assert.equal(r[a.key][0], 1);
+  assert.equal(r[a.key][1], setTarget(a, 1));
+  assert.ok(r[b.key].every((v) => v === null), 'typed but not ticked = not done');
+  const all = Object.fromEntries(day.exercises.map((e) => [e.key, Array(e.sets).fill(true)]));
+  assert.ok(goalMet(day, tickedResults(day, {}, all)));
+  assert.ok(!goalMet(day, tickedResults(day, {}, {})));
+});

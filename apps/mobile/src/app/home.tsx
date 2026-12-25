@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { STAGES, battleState, macroTargets, opponentOf, overallRank, rankFromXp, timeLeft, type Rank } from '@pr/core';
+import { battleState, isPlanLevel, macroTargets, opponentOf, overallRank, PLAN_LEVEL_NAME, progressText, rankFromXp, timeLeft, type Rank } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
@@ -13,13 +13,14 @@ import { Avatar } from '../components/Avatar';
 import { Chip } from '../components/Chip';
 import { RankEmblem } from '../components/RankEmblem';
 import { useAuth } from '../lib/auth';
-import { exerciseName, taskText, useJourney } from '../lib/journey';
+import { exerciseName, useJourney } from '../lib/journey';
+import { useTodayPlan } from '../lib/practice';
 import { name as cardName, useSocial } from '../lib/battles';
 import { useFoodToday } from '../lib/food';
 import { supabase } from '../lib/supabase';
 import { color, radius, space, type } from '../theme';
 import { ErrorNote } from '../components/ErrorNote';
-import { TextLink } from '../components/TextLink';
+import { TodayList } from '../components/TodayList';
 
 const n = (x: number) => x.toLocaleString('en-US');
 
@@ -29,6 +30,8 @@ export default function Home() {
   const [rank, setRank] = useState<Rank | null>(null);
   const [rankError, setRankError] = useState<string | null>(null);
   const { data: food } = useFoodToday(session?.user.id);
+  const plan = useTodayPlan(isPlanLevel(profile?.level) ? profile.level : undefined);
+  // Journey (its screen is no longer linked) still gives the streak and the calorie targets.
   const { data: j, error: jError, reload: jReload } = useJourney(profile);
   const { data: social } = useSocial(session?.user.id);
   const now = Date.now();
@@ -53,13 +56,15 @@ export default function Home() {
 
   return (
     <Screen>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View style={{ flex: 1 }}>
-          <Text style={type.label}>{j ? `Active weeks · ${j.plan.active_weeks}` : ' '}</Text>
-          <Heading tab="home" text={`Hey ${name}`} highlight={name} />
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
+        <View style={{ flex: 1, gap: space.xs }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 32 }}>
+            <Text style={type.label}>{j ? `Active weeks · ${j.plan.active_weeks}` : ' '}</Text>
+            {/* Only a real streak; no placeholder dash while it loads or when it can't load. */}
+            {j && <Chip label={`${j.streak}-day streak`} icon={<Ionicons name="flame-outline" size={14} color={color.red} />} />}
+          </View>
+          <Heading tab="home" oneLine text={`Hey ${name}`} highlight={name} />
         </View>
-        {/* Only a real streak; no placeholder dash while it loads or when it can't load. */}
-        {j && <Chip label={`${j.streak}-day streak`} icon={<Ionicons name="flame-outline" size={14} color={color.red} />} style={{ marginRight: space.sm }} />}
         <Pressable onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="Settings"
           style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
           <Avatar name={name} />
@@ -72,16 +77,14 @@ export default function Home() {
 
       <RankCard rank={rank} error={rankError} />
 
+      {/* The same session as Train, from the level plan. */}
       <GlassCard style={{ gap: space.md }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={type.label}>{!j ? (jError ? 'Your plan' : 'Loading your plan…') : j.pausedNow ? 'Paused' : j.todayPlan && !j.todayDone ? 'Next up today' : 'Next session'}</Text>
-          {j && <TextLink label={`${STAGES[j.plan.stage]} · ${Math.round(j.stageProgress * 100)}%`} a11yLabel={`Your journey: ${STAGES[j.plan.stage]}, ${Math.round(j.stageProgress * 100)}% to the next stage`} onPress={() => router.push('/journey')} />}
+        <View style={{ gap: 2 }}>
+          <Text style={type.label}>{plan ? `Next up today · Day ${plan.state.nextDay} of 3` : 'Loading your plan…'}</Text>
+          {plan && <Text style={type.h2} accessibilityRole="header">{plan.day.title}</Text>}
         </View>
-        {!j && jError && <ErrorNote what="load your plan" error={jError} onRetry={jReload} />}
-        <Text style={[type.h2, { fontVariant: ['tabular-nums'] }]}>{j?.nextTask ? taskText(j.nextTask) : j ? 'All done this week' : ' '}</Text>
-        {/* Training has no camera; the camera is only for Arena matches. */}
-        <Button variant="secondary" label="Your Journey" onPress={() => router.push('/journey')}
-          icon={<Ionicons name="map-outline" size={18} color={color.text} />} />
+        {plan && <TodayList day={plan.day} results={plan.results} />}
+        {plan && <Text style={type.small}>{PLAN_LEVEL_NAME[plan.state.level]} · {progressText(plan.state)}</Text>}
       </GlassCard>
 
       {invite && social ? (
@@ -101,6 +104,7 @@ export default function Home() {
           icon={<Ionicons name="flash-outline" size={18} color={color.text} />} />
       )}
 
+      {!j && jError && <ErrorNote what="load your calorie targets" error={jError} onRetry={jReload} />}
       <Pressable onPress={() => router.push('/food')} accessibilityRole="link" accessibilityLabel="Open Food">
         <FuelCard eaten={food?.totals ?? null} target={j?.targets ? macroTargets(j.targets.kcal, j.targets.proteinG) : null} />
       </Pressable>

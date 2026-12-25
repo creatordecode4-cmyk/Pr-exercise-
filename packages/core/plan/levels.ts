@@ -220,6 +220,11 @@ export function exerciseMet(ex: PlanExercise, done: readonly (number | null)[] |
   return true;
 }
 
+/** What the ticked sets add up to: a set without a tick = not done, a tick without a typed number = the target. */
+export const tickedResults = (day: LevelDay, sets: PlanResults, checks: Record<string, readonly boolean[]>): PlanResults =>
+  Object.fromEntries(day.exercises.map((ex) =>
+    [ex.key, Array.from({ length: ex.sets }, (_, i) => (checks[ex.key]?.[i] ? sets[ex.key]?.[i] ?? setTarget(ex, i) : null))]));
+
 /** Goal met: EVERY exercise of the day (not the warm-up) reached its low target in every set. */
 export const goalMet = (day: LevelDay, results: PlanResults) => day.exercises.every((ex) => exerciseMet(ex, results[ex.key]));
 
