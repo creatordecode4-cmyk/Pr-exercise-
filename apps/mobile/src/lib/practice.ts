@@ -5,7 +5,7 @@ import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   PRACTICE_DRAFT_KEY, PRACTICE_PARKED_KEY, PRACTICE_SESSIONS_KEY, PRACTICE_STATE_KEY, addSession, draftFor, parseLevelProgress,
-  parseSessions, planDay, practiceDraftKey, switchLevel, tickedResults,
+  parseSessions, planDay, practiceDraftKey, sessionStreak, switchLevel, tickedResults,
   type LevelDay, type LevelProgress, type LevelState, type PlanDayNo, type PlanLevel, type PlanResults, type PracticeDraft, type PracticeSession,
 } from '@pr/core';
 
@@ -51,18 +51,18 @@ export async function clearDraft(level: PlanLevel): Promise<void> {
   await Promise.all(keys.map((k) => AsyncStorage.removeItem(k).catch(() => {})));
 }
 
-export type TodayPlan = { state: LevelState; day: LevelDay; results: PlanResults };
+export type TodayPlan = { state: LevelState; day: LevelDay; results: PlanResults; streak: number };
 
-/** Today's session exactly as Train shows it (same saved level, day and ticks). null while the phone's storage is read. */
+/** Today's session and streak exactly as Train shows them (same saved level, day, ticks and sessions). null while the phone's storage is read. */
 export function useTodayPlan(start: PlanLevel | undefined): TodayPlan | null {
   const [plan, setPlan] = useState<TodayPlan | null>(null);
   useFocusEffect(useCallback(() => {
     let live = true;
     (async () => {
-      const state = (await loadPractice(start)).progress.current;
+      const { progress: { current: state }, sessions } = await loadPractice(start);
       const d = await loadDraft(state.level, state.nextDay);
       const day = planDay(state.level, state.nextDay);
-      if (live) setPlan({ state, day, results: tickedResults(day, d?.results ?? {}, d?.checked ?? {}) });
+      if (live) setPlan({ state, day, results: tickedResults(day, d?.results ?? {}, d?.checked ?? {}), streak: sessionStreak(sessions) });
     })();
     return () => { live = false; };
   }, [start]));

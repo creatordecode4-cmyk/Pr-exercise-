@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  addSession, draftFor, parseSessions, phoneBests, MAX_PRACTICE_SESSIONS, TRAIN_NOTE,
+  addSession, draftFor, parseSessions, phoneBests, sessionStreak, MAX_PRACTICE_SESSIONS, TRAIN_NOTE,
   PRACTICE_STATE_KEY, PRACTICE_SESSIONS_KEY, PRACTICE_DRAFT_KEY, type PracticeSession,
 } from './practice.ts';
 
@@ -74,4 +74,14 @@ test('practice is honest: no XP, no rank, no camera; nothing sent', () => {
   assert.match(TRAIN_NOTE, /No XP, no rank/);
   const src = readFileSync(new URL('./practice.ts', import.meta.url), 'utf8');
   assert.ok(!/fetch\(|supabase|\.rpc\(|AsyncStorage|xp_|award/i.test(src.replace(/^\s*\/\/.*$/gm, '')));
+});
+
+test('sessionStreak: finished sessions by local day; two in a day = 1, rest days allowed, a long gap ends it', () => {
+  const day = (d: number, h = 12) => s(new Date(2026, 11, d, h).toISOString(), {}, { goalMet: false });
+  const now = new Date(2026, 11, 17, 9);
+  assert.equal(sessionStreak([], now), 0);
+  assert.equal(sessionStreak([day(17, 7), day(17, 8)], now), 1, 'missed goals count too: you did train');
+  assert.equal(sessionStreak([day(10), day(12), day(15), day(17, 8)], now), 4);
+  assert.equal(sessionStreak([day(16, 23), day(17, 0)], now), 2, 'local days, not 24 hours');
+  assert.equal(sessionStreak([day(13)], now), 0, 'four days ago: over');
 });

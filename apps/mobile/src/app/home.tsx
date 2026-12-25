@@ -31,7 +31,7 @@ export default function Home() {
   const [rankError, setRankError] = useState<string | null>(null);
   const { data: food } = useFoodToday(session?.user.id);
   const plan = useTodayPlan(isPlanLevel(profile?.level) ? profile.level : undefined);
-  // Journey (its screen is no longer linked) still gives the streak and the calorie targets.
+  // Journey (its screen is no longer linked) still gives the calorie targets.
   const { data: j, error: jError, reload: jReload } = useJourney(profile);
   const { data: social } = useSocial(session?.user.id);
   const now = Date.now();
@@ -58,10 +58,9 @@ export default function Home() {
     <Screen>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
         <View style={{ flex: 1, gap: space.xs }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 32 }}>
-            <Text style={type.label}>{j ? `Active weeks · ${j.plan.active_weeks}` : ' '}</Text>
-            {/* Only a real streak; no placeholder dash while it loads or when it can't load. */}
-            {j && <Chip label={`${j.streak}-day streak`} icon={<Ionicons name="flame-outline" size={14} color={color.red} />} />}
+          <View style={{ flexDirection: 'row', minHeight: 32 }}>
+            {/* Train's practice streak, saved on this phone. No placeholder while it loads. */}
+            {plan && <Chip label={`${plan.streak}-day streak`} icon={<Ionicons name="flame-outline" size={14} color={color.red} />} />}
           </View>
           <Heading tab="home" oneLine text={`Hey ${name}`} highlight={name} />
         </View>
