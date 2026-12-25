@@ -230,6 +230,11 @@ test('nutrition: warnings for extreme cases', () => {
   assert.match(low.warnings.join(' '), /very low calories/);
   const teen = dailyTargets({ weightKg: 70, heightCm: 170, age: 15, sex: 'unspecified', goal: 'lose_fat', pace: 'fast' });
   assert.equal(teen.goal, 'get_fit');
+  for (const pace of PACES) for (const age of [16, 17, 18]) {
+    const who = { weightKg: 90, heightCm: 170, age, sex: 'male', pace } as const;
+    const cut = dailyTargets({ ...who, goal: 'lose_fat' }).kcal, keep = dailyTargets({ ...who, goal: 'get_fit' }).kcal;
+    assert.ok(age < 18 ? cut === keep : cut < keep, `${age}, ${pace}: under 18 never gets a cut`);
+  }
   const big = dailyTargets({ weightKg: 160, heightCm: 170, age: 40, sex: 'male', goal: 'lose_fat', pace: 'steady' });
   assert.match(big.warnings.join(' '), /doctor/);
   assert.ok(big.proteinG <= 2.0 * 25 * 1.7 * 1.7 + 5, 'protein from a reference weight, not 320 g');

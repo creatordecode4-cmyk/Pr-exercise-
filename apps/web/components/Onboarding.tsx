@@ -4,7 +4,7 @@
 // reuses <ProfileForm> with saveProfileEdit, which keeps the plan's start date and loads.
 import { useState } from 'react';
 import {
-  DAYS_PER_WEEK, GOALS, GOAL_LABELS, LEVELS, NOT_MEDICAL_ADVICE, PACES, SEXES, type Goal, type OnboardingInput,
+  DAYS_PER_WEEK, GOALS, GOAL_LABELS, LEVELS, LEVEL_LABELS, NEW_USER_FORM, NOT_MEDICAL_ADVICE, PACES, SEXES, type Goal, type Level, type OnboardingInput,
 } from '@pr/core';
 import { saveOnboarding, type OnboardingErrors } from '@pr/data';
 import { db, friendly } from '../lib/db';
@@ -17,7 +17,7 @@ const nice = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace('_', 
 const SEX_LABELS: Record<string, string> = { male: 'Male', female: 'Female', unspecified: 'Prefer not to say' };
 const LABELS: Record<Choice, (o: string) => string> = {
   goal: (o) => GOAL_LABELS[o as Goal],
-  level: nice,
+  level: (o) => LEVEL_LABELS[o as Level],
   sex: (o) => SEX_LABELS[o],
   pace: (o) => `${nice(o)} · ${DAYS_PER_WEEK[o as keyof typeof DAYS_PER_WEEK]} days/week`,
 };
@@ -32,7 +32,7 @@ const big = { minHeight: 48, padding: '0 16px' }; // larger than the 44px minimu
 
 export function Onboarding({ userId, onDone }: { userId: string; onDone: () => void }) {
   return (
-    <ProfileForm initial={{ weight: '', height: '', age: '', pace: 'steady', pullupBar: false }} submit="Build my plan"
+    <ProfileForm initial={NEW_USER_FORM} submit="Build my plan"
       save={(form) => saveOnboarding(db()!, userId, form)} onDone={onDone}
       intro={<div className="stack" style={{ gap: 6 }}>
         <h1 style={{ margin: 0 }}>Your <em className="serif">pace</em> starts now</h1>

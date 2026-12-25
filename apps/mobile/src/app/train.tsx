@@ -7,7 +7,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   clampAmount, exerciseMet, finishAtLevel, formatSeconds, goalMet, isPlanLevel, LEVEL_UP_STREAK, localToday, nextLevel, phoneBests, PLAN_LEVEL_NAME, PLAN_LEVELS, planDay,
-  practiceStreak, PRACTICE_LABEL, progressText, SAFETY_NOTE, setTarget, switchLevel, targetText, TRAIN_NOTE, WARM_UP, WEIGHT_SAFETY,
+  practiceStreak, PRACTICE_LABEL, progressText, SAFETY_NOTE, setTarget, switchLevel, targetText, tickedResults, TRAIN_NOTE, WARM_UP, WEIGHT_SAFETY,
   type LevelProgress, type LevelState, type PhoneBest, type PlanExercise, type PlanLevel, type PlanResults, type PracticeSession,
 } from '@pr/core';
 import { Screen } from '../components/Screen';
@@ -16,6 +16,7 @@ import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { ProgressBar } from '../components/ProgressBar';
+import { TodayList } from '../components/TodayList';
 import { clearDraft, loadDraft, loadPractice, recordPractice, saveDraft, saveProgress } from '../lib/practice';
 import { allRecentSets } from '../lib/sets';
 import { useAuth } from '../lib/auth';
@@ -121,18 +122,6 @@ function ExerciseCard({ ex, level, values, checks, setValue, setCheck, counted =
           onValue={(v) => setValue(i, v)} onCheck={(c) => setCheck(i, c)} />
       ))}
     </GlassCard>
-  );
-}
-
-/** One line of today's list: the exercise and its target (a tick when today's sets reach it). */
-function TodayRow({ ex, done }: { ex: PlanExercise; done: boolean }) {
-  return (
-    <View accessible accessibilityLabel={`${ex.name}, target ${targetText(ex)}${done ? ', target reached' : ''}`}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 36 }}>
-      <Ionicons name={done ? 'checkmark-circle' : 'ellipse-outline'} size={18} color={done ? color.mint : color.muted} />
-      <Text style={[type.body, { flex: 1 }]}>{ex.name}</Text>
-      <Text style={[type.body, { fontFamily: font.bodyBold, flexShrink: 0 }]}>{targetText(ex)}</Text>
-    </View>
   );
 }
 
@@ -249,9 +238,7 @@ export default function Train() {
   const finish = async () => {
     setBusy(true);
     setError(null);
-    const results: PlanResults = Object.fromEntries(
-      day.exercises.map((ex) => [ex.key, valuesOf(ex).map((v, i) => (checks[ex.key]?.[i] ? v : null))]),
-    );
+    const results = tickedResults(day, sets, checks);
     const met = goalMet(day, results);
     const { progress: next, leveledUp } = finishAtLevel(progress, met);
     const after = next.current;
@@ -291,9 +278,7 @@ export default function Train() {
           <Text style={type.label}>Today · Day {state.nextDay} of 3</Text>
           <Text style={type.h2} accessibilityRole="header">{day.title}</Text>
         </View>
-        <View>
-          {day.exercises.map((ex) => <TodayRow key={ex.key} ex={ex} done={exerciseMet(ex, valuesOf(ex).map((v, i) => (checks[ex.key]?.[i] ? v : null)))} />)}
-        </View>
+        <TodayList day={day} results={tickedResults(day, sets, checks)} />
         <View style={{ gap: space.sm }}>
           <Text style={[type.body, { fontFamily: font.bodyBold }]}>{progressText(state)}</Text>
           {nextLevel(state.level) && (

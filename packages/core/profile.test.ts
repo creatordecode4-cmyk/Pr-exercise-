@@ -100,3 +100,13 @@ test('stepError: one question at a time, same rules (16+ on the age question)', 
   assert.equal(stepError({ ...empty, age: '15' }, 'age'), AGE_GATE_TEXT);
   assert.equal(stepError({ ...empty, age: '16' }, 'age'), null);
 });
+
+test('goal and level answers: the shown words, their order, and Beginner by default', async () => {
+  const { GOALS, GOAL_LABELS, LEVELS, LEVEL_LABELS, NEW_USER_FORM, stepError } = await import('./profile.ts');
+  assert.deepEqual(GOALS.map((g) => GOAL_LABELS[g]), ['Gain muscle / weight', 'Lose fat', 'Stay fit (maintain)']);
+  assert.deepEqual([...GOALS].sort(), ['build_muscle', 'get_fit', 'lose_fat'], 'stored IDs match the database CHECK');
+  assert.deepEqual(LEVELS.map((l) => LEVEL_LABELS[l]), ['Just starting (Beginner)', 'Training a few months (Intermediate)', 'Training 1+ year (Advanced)']);
+  assert.equal(NEW_USER_FORM.level, 'beginner');
+  assert.equal(stepError(NEW_USER_FORM, 'level'), null);
+  assert.equal(stepError(NEW_USER_FORM, 'goal'), 'Pick a goal', 'the goal is never picked for you');
+});

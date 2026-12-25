@@ -1,9 +1,12 @@
 // Train tab storage: the level-plan practice, ON THIS PHONE ONLY (no network, no XP, no rank).
 // "Saved" is only said when the phone's storage really took the write.
+import { useCallback, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   PRACTICE_DRAFT_KEY, PRACTICE_PARKED_KEY, PRACTICE_SESSIONS_KEY, PRACTICE_STATE_KEY, addSession, draftFor, parseLevelProgress,
-  parseSessions, practiceDraftKey, type LevelProgress, type PlanDayNo, type PlanLevel, type PlanResults, type PracticeDraft, type PracticeSession,
+  parseSessions, planDay, practiceDraftKey, switchLevel, tickedResults,
+  type LevelDay, type LevelProgress, type LevelState, type PlanDayNo, type PlanLevel, type PlanResults, type PracticeDraft, type PracticeSession,
 } from '@pr/core';
 
 async function read(key: string): Promise<unknown> {
@@ -46,4 +49,31 @@ export async function clearDraft(level: PlanLevel): Promise<void> {
   const old = (await read(PRACTICE_DRAFT_KEY)) as { level?: unknown } | null;
   const keys = [practiceDraftKey(level), ...(old?.level === level ? [PRACTICE_DRAFT_KEY] : [])];
   await Promise.all(keys.map((k) => AsyncStorage.removeItem(k).catch(() => {})));
+}
+
+export type TodayPlan = { state: LevelState; day: LevelDay; results: PlanResults };
+
+/** Today's session exactly as Train shows it (same saved level, day and ticks). null while the phone's storage is read. */
+export function useTodayPlan(start: PlanLevel | undefined): TodayPlan | null {
+  const [plan, setPlan] = useState<TodayPlan | null>(null);
+  useFocusEffect(useCallback(() => {
+    let live = true;
+    (async () => {
+      const state = (await loadPractice(start)).progress.current;
+      const d = await loadDraft(state.level, state.nextDay);
+      const day = planDay(state.level, state.nextDay);
+      if (live) setPlan({ state, day, results: tickedResults(day, d?.results ?? {}, d?.checked ?? {}) });
+    })();
+    return () => { live = false; };
+  }, [start]));
+  return plan;
+}
+
+/** A new account picked `level`: Train opens there, even if this phone was training another level (that one is kept). */
+export async function startAtLevel(level: PlanLevel): Promise<LevelState> {
+  const { progress } = await loadPractice(level);
+  if (progress.current.level === level) return progress.current;
+  const next = switchLevel(progress, level);
+  await saveProgress(next);
+  return next.current;
 }

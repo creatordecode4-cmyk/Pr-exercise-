@@ -4,12 +4,19 @@ import { SEXES, type Sex } from './nutrition.ts';
 import { AGE_GATE_TEXT } from './legal.ts';
 import { localToday } from './dates.ts';
 
-export const GOALS = ['lose_fat', 'build_muscle', 'get_fit'] as const;
+/** In the order they are shown. */
+export const GOALS = ['build_muscle', 'lose_fat', 'get_fit'] as const;
 export const LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
 export type Goal = (typeof GOALS)[number];
 export type Level = (typeof LEVELS)[number];
-/** Shown names. IDs stay as stored: lose_fat = fat loss, build_muscle = lean bulk, get_fit = maintain. */
-export const GOAL_LABELS: Record<Goal, string> = { lose_fat: 'Fat loss', build_muscle: 'Lean bulk', get_fit: 'Maintain' };
+/** Shown names. IDs stay as stored in the database. */
+export const GOAL_LABELS: Record<Goal, string> = { build_muscle: 'Gain muscle / weight', lose_fat: 'Lose fat', get_fit: 'Stay fit (maintain)' };
+/** The answers to the level question. */
+export const LEVEL_LABELS: Record<Level, string> = {
+  beginner: 'Just starting (Beginner)', intermediate: 'Training a few months (Intermediate)', advanced: 'Training 1+ year (Advanced)',
+};
+/** The onboarding form before the first answer (phone and web). Level starts at Beginner; goal must be picked. */
+export const NEW_USER_FORM: OnboardingInput = { level: 'beginner', pace: 'steady', pullupBar: false, weight: '', height: '', age: '' };
 
 export const LIMITS = {
   weight_kg: [25, 350],
