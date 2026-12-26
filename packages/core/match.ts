@@ -41,6 +41,17 @@ export function matchFlags(flags: IntegrityFlags, approximate: boolean): MatchFl
 export const refereePath = (b: { id: string; exercise_id: string; duration_s: number; mode?: 'async' | 'live' | string }) =>
   `/referee/${encodeURIComponent(b.exercise_id)}?battle=${encodeURIComponent(b.id)}&seconds=${b.duration_s}${b.mode === 'live' ? '&live=1' : ''}` as const;
 
+/**
+ * Counted from the front (referee/front-count.ts)? Only push-ups in a practice match vs a BOT: no rank, no XP, nothing
+ * uploaded. Ranked and live matches are side-on.
+ */
+export const isFrontViewSet = (o: { bot: boolean; exerciseId: string }) => o.bot && o.exerciseId === 'pushup';
+export const FRONT_PUSHUP_SPOT = { title: 'Best phone spot for push-ups vs a BOT', beta: true, lines: [
+  'In front of your head, about 2 m away, selfie camera on',
+  'Raised to about knee height (a chair or a box) and tilted down a little, so your knees and feet show',
+  'Legs straight, knees off the floor. Reps count only when both knees and both feet are seen',
+] } as const;
+
 /** The recommended phone spot shown in the match camera check: the PR #35 spot card when there is one, else the
  *  exercise's own camera line. */
 export function matchSpot(id: string): { title: string; lines: readonly string[]; beta: boolean } {

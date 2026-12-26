@@ -14,7 +14,7 @@ const MAX_FONT = 1.3;
 const ICON: Record<referee.PromptId, keyof typeof Ionicons.glyphMap> = {
   wait: 'hourglass-outline', enter: 'enter-outline', whole: 'body-outline', back: 'arrow-undo-outline', feet: 'footsteps-outline',
   head: 'person-outline', middle: 'move-outline', closer: 'arrow-redo-outline', side: 'sync-outline', shoulders: 'body-outline',
-  light: 'sunny-outline', clear: 'eye-outline', steady: 'phone-portrait-outline', ready: 'checkmark-circle', hold: 'checkmark-circle',
+  light: 'sunny-outline', clear: 'eye-outline', steady: 'phone-portrait-outline', ready: 'checkmark-circle', hold: 'checkmark-circle', legs: 'arrow-up-circle-outline', face: 'person-outline', pushup: 'body-outline',
 };
 
 export type CardFold = { folded: boolean; toggle: () => void };

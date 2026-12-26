@@ -1,13 +1,13 @@
 // Ranked match camera check pieces: the recommended phone spot (PR #35 spot card) and the explicit
 // "approximate count" escape, which the server turns into a review flag (no XP until cleared).
 import { Text, View } from 'react-native';
-import { APPROXIMATE_MATCH_NOTE, MATCH_CAMERA_COPY, matchSpot } from '@pr/core';
+import { APPROXIMATE_MATCH_NOTE, FRONT_PUSHUP_SPOT, MATCH_CAMERA_COPY, matchSpot } from '@pr/core';
 import { Button } from './Button';
 import { font, type } from '../theme';
 
 /** Match camera check: where to put the phone (PR #35 spot card) and what leaves the phone. */
-export function MatchSpot({ id, copy = MATCH_CAMERA_COPY }: { id: string; copy?: string }) {
-  const spot = matchSpot(id);
+export function MatchSpot({ id, copy = MATCH_CAMERA_COPY, front }: { id: string; copy?: string; front?: boolean }) {
+  const spot = front ? FRONT_PUSHUP_SPOT : matchSpot(id);
   return (
     <View style={{ gap: 2 }} accessible accessibilityLabel={`${spot.title}${spot.beta ? ', Beta' : ''}. ${spot.lines.join(' ')}`}>
       <Text style={[type.body, { fontFamily: font.bodyBold }]}>{spot.title}{spot.beta ? '  · Beta' : ''}</Text>

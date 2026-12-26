@@ -9,6 +9,7 @@ import type { Frame, Joint, Landmark } from './types.ts';
 import { REFEREE_JOINTS, FACE_JOINTS } from './frame.ts';
 import { compactFrame } from './recording.ts';
 import { createSession } from './session.ts';
+import { createFrontSession } from './front-count.ts';
 import { REFEREES } from './exercises/index.ts';
 import type { JudgeOptions } from './engine.ts';
 
@@ -28,11 +29,13 @@ export type LogHeader = {
   source?: string;
   /** Judge options, when the clip should be judged like the web app; omitted = the phone (createSession defaults). */
   options?: JudgeOptions;
+  /** 'front' = counted from the front, as in a BOT push-up match (createFrontSession). Omitted = the normal referee. */
+  view?: 'front';
 };
 
 export type LandmarkLog = { header: LogHeader; frames: Frame[] };
 
-const HEADER_KEYS = new Set(['format', 'exercise', 'aspect', 'fps', 'synthetic', 'source', 'options']);
+const HEADER_KEYS = new Set(['format', 'exercise', 'aspect', 'fps', 'synthetic', 'source', 'options', 'view']);
 const FRAME_KEYS = new Set(['t', 'j']);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isLandmark = (l: unknown): l is Landmark => Array.isArray(l) && l.length === 4 && l.every(isNum);
@@ -61,6 +64,7 @@ export function parseLog(text: string): LandmarkLog {
   if (typeof h.synthetic !== 'boolean') throw new Error('line 1: synthetic must be true or false');
   if (h.source !== undefined && typeof h.source !== 'string') throw new Error('line 1: source must be text');
   if (h.options !== undefined && (typeof h.options !== 'object' || h.options === null)) throw new Error('line 1: options must be an object');
+  if (h.view !== undefined && (h.view !== 'front' || h.exercise !== 'pushup')) throw new Error('line 1: view must be "front", for push-ups only');
   const frames: Frame[] = [];
   let last = -Infinity;
   for (let i = 1; i < lines.length; i++) {
@@ -117,7 +121,7 @@ export type ClipRun = { counted: number; attempts: number; reasons: (string | nu
 export function runLog(log: LandmarkLog, opts: { exercise?: string } = {}): ClipRun {
   const ex = REFEREES[opts.exercise ?? log.header.exercise];
   if (!ex) throw new Error(`unknown exercise "${opts.exercise ?? log.header.exercise}"`);
-  const s = log.header.options ? createSession(ex, log.header.aspect, log.header.options) : createSession(ex, log.header.aspect);
+  const s = log.header.view === 'front' ? createFrontSession(log.header.aspect) : log.header.options ? createSession(ex, log.header.aspect, log.header.options) : createSession(ex, log.header.aspect);
   for (const f of log.frames) s.push(f);
   const r = s.finish();
   const fr = log.frames;

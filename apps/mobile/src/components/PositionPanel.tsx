@@ -7,7 +7,9 @@ import type { referee } from '@pr/core';
 import { color, font, glass, radius, space, type } from '../theme';
 import { CARD_MAX, CameraCard, CardButton, type CardFold } from './CameraCard';
 
-export function PositionPanel({ prompt, fold, sideOn, legs, countLeft, onAnyway }: {
+export function PositionPanel({ prompt, fold, front = false, sideOn, legs, countLeft, onAnyway }: {
+  /** Filmed from the front (push-ups vs a BOT): `sideOn` then means in push-up position, facing the phone. */
+  front?: boolean;
   prompt: referee.CameraPrompt | null;
   fold: CardFold;
   /** null = the camera can't tell (or sees nobody). */
@@ -18,12 +20,13 @@ export function PositionPanel({ prompt, fold, sideOn, legs, countLeft, onAnyway 
   onAnyway: (() => void) | null;
 }) {
   const [tapped, setTapped] = useState(false);
+  const what = front ? 'in position' : 'side-on';
   if (countLeft !== null) {
     return (
       <View testID="camera-card" accessible accessibilityLiveRegion="assertive" accessibilityLabel={`Starting in ${countLeft}`}
         style={{ position: 'absolute', left: space.md, right: space.md, bottom: space.md, maxHeight: CARD_MAX, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
           backgroundColor: color.scrim, borderColor: glass.border, borderWidth: 1, borderRadius: radius.lg, padding: space.sm }}>
-        <Text style={type.label} maxFontSizeMultiplier={1.3}>Starting · stay side-on</Text>
+        <Text style={type.label} maxFontSizeMultiplier={1.3}>Starting · stay {what}</Text>
         <Text maxFontSizeMultiplier={1} style={[type.number, { fontSize: 96, lineHeight: 104, color: color.accent }]}>{countLeft || 'Go'}</Text>
       </View>
     );
@@ -33,16 +36,18 @@ export function PositionPanel({ prompt, fold, sideOn, legs, countLeft, onAnyway 
       footer={
         <View style={{ flexDirection: 'row', gap: space.sm }}>
           {/* The tap is acknowledged, but only side-on starts the countdown. */}
-          <CardButton label={tapped ? 'Waiting for side-on…' : "I'm ready"} a11yLabel={tapped ? 'Waiting for side-on' : "I'm ready"}
-            hint="The countdown starts once you are side-on" onPress={tapped ? undefined : () => setTapped(true)} />
-          {onAnyway && <CardButton quiet label="Start anyway" hint="Reps are not counted until you are side-on" onPress={onAnyway} />}
+          <CardButton label={tapped ? (front ? 'Waiting for you…' : 'Waiting for side-on…') : "I'm ready"} a11yLabel={tapped ? `Waiting for you to be ${what}` : "I'm ready"}
+            hint={`The countdown starts once you are ${what}`} onPress={tapped ? undefined : () => setTapped(true)} />
+          {onAnyway && <CardButton quiet label="Start anyway" hint={front ? 'Reps are not counted until your knees and feet are seen' : 'Reps are not counted until you are side-on'} onPress={onAnyway} />}
         </View>
       }>
       <View style={{ flexDirection: 'row', gap: space.sm }}>
-        <Chip label="Side-on" ok={sideOn} />
+        <Chip label={front ? 'In position' : 'Side-on'} ok={sideOn} />
         <Chip label="Legs in view" ok={legs} />
       </View>
-      <Text style={type.small}>{onAnyway ? 'If you start anyway, reps count only side-on.' : 'Get in position. 3-2-1 starts when you are side-on.'}</Text>
+      <Text style={type.small}>{front
+        ? onAnyway ? 'If you start anyway, reps count only with your legs in view.' : 'Get in position, facing the phone. 3-2-1 starts when I see your knees and feet.'
+        : onAnyway ? 'If you start anyway, reps count only side-on.' : 'Get in position. 3-2-1 starts when you are side-on.'}</Text>
     </CameraCard>
   );
 }

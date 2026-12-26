@@ -169,5 +169,90 @@
     "count": 0,
     "type": "idle",
     "note": "getting down into position, then holding"
+  },
+  "syn_bot_full_mid": {
+    "count": 5,
+    "type": "full",
+    "note": "front view, clean reps, phone 0.6 m high"
+  },
+  "syn_bot_full_near": {
+    "count": 5,
+    "type": "full",
+    "note": "front view, 1.2 m away"
+  },
+  "syn_bot_full_far_drop10": {
+    "count": 4,
+    "type": "full",
+    "note": "front view, 3 m away, 10% of landmarks missing"
+  },
+  "syn_bot_full_mixed": {
+    "count": 2,
+    "type": "full",
+    "note": "front view: full, knee, full, knee"
+  },
+  "syn_bot_knee": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, shins on the floor"
+  },
+  "syn_bot_knee_high": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, shins on the floor, phone 1 m high"
+  },
+  "syn_bot_knee_feet_up": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, on the knees, feet up"
+  },
+  "syn_bot_half_130": {
+    "count": 0,
+    "type": "half",
+    "note": "front view, elbows only to 130 degrees"
+  },
+  "syn_bot_half_110": {
+    "count": 0,
+    "type": "half",
+    "note": "front view, elbows only to 110 degrees"
+  },
+  "syn_bot_bounce": {
+    "count": 0,
+    "type": "bounce",
+    "note": "front view, 0.6 s bounces, no rest"
+  },
+  "syn_bot_bounce_07": {
+    "count": 0,
+    "type": "bounce",
+    "note": "front view, 0.7 s bounces with a rest"
+  },
+  "syn_bot_sag": {
+    "count": 0,
+    "type": "sag",
+    "note": "front view, hips 20 cm below the line"
+  },
+  "syn_bot_legs_hidden": {
+    "count": 0,
+    "type": "facing",
+    "note": "front view, straight legs but knees and feet not seen"
+  },
+  "syn_bot_side_on": {
+    "count": 0,
+    "type": "facing",
+    "note": "full reps, but side-on: a BOT match counts from the front only"
+  },
+  "syn_bot_idle_wobble": {
+    "count": 0,
+    "type": "idle",
+    "note": "front view, holding the top, wobbling"
+  },
+  "syn_bot_idle_get_up": {
+    "count": 0,
+    "type": "idle",
+    "note": "front view, standing up and getting down again"
+  },
+  "syn_bot_idle_crouch": {
+    "count": 0,
+    "type": "idle",
+    "note": "front view, plank to crouch and back"
   }
 }

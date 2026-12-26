@@ -1,9 +1,10 @@
 // Camera setup: ONE short instruction at a time (shown big, and spoken by the phone), picked from the setup checks.
 // Pure: no clock, camera or speech of its own. Changes nothing in how reps are judged or when a clock may start.
+import { FRONT_LEGS } from './front.ts';
 import type { SetupCheck, SetupCheckId } from './setup.ts';
 
 export type PromptId = 'wait' | 'enter' | 'whole' | 'back' | 'feet' | 'head' | 'middle' | 'closer' | 'side' | 'shoulders'
-  | 'light' | 'clear' | 'steady' | 'ready' | 'hold';
+  | 'light' | 'clear' | 'steady' | 'ready' | 'hold' | 'legs' | 'face' | 'pushup';
 export type CameraPrompt = {
   id: PromptId;
   text: string;
@@ -15,7 +16,10 @@ export type CameraPrompt = {
 export const onFloor = (id: string) => id === 'plank' || (id.endsWith('pushup') && id !== 'wall_pushup');
 
 export type PromptInput = {
-  stage: 'setup' | 'position';
+  /** 'legs': the front-view set runs and the legs are hidden (Live.legsHidden): the only thing said during a set. */
+  stage: 'setup' | 'position' | 'legs';
+  /** Filmed from the front (BOT push-ups): `checks` from checkFrontSetup, `sideOn` = frontReady. */
+  front?: boolean;
   /** Exercise on the floor: "Move back", not "Step back". */
   floor: boolean;
   /** No pose for a while (poseLost). */
@@ -30,7 +34,8 @@ export type PromptInput = {
 const make = (id: PromptId, text: string, say: string | null = text): CameraPrompt => ({ id, text, say });
 
 /** The one thing to fix first: be seen, whole body, distance, side-on, then light, clear view, steady phone. */
-export function pickPrompt({ stage, floor, lost, checks, sideOn, readyText }: PromptInput): CameraPrompt {
+export function pickPrompt({ stage, front, floor, lost, checks, sideOn, readyText }: PromptInput): CameraPrompt {
+  if (stage === 'legs') return make('legs', FRONT_LEGS);
   if (lost) return make('enter', 'Step into the picture');
   if (!checks) return make('wait', 'Starting the camera…', null);
   // Side-on is what starts the clock, so say it at once; the rest is advice by then.
@@ -41,13 +46,15 @@ export function pickPrompt({ stage, floor, lost, checks, sideOn, readyText }: Pr
   if (body) {
     switch (body.cut) {
       case 'both': return make('back', back);
-      case 'feet': return make('feet', `${back}. Show your feet`);
+      case 'feet': return front ? make('legs', FRONT_LEGS) : make('feet', `${back}. Show your feet`);
       case 'head': return make('head', `${back}. Show your head`);
       case 'other': return make('middle', 'Move to the middle');
       default: return make('whole', 'Show your whole body');
     }
   }
   if (bad('distance')) return make('closer', 'Come closer');
+  if (front && bad('side')) return make('face', 'Face the phone');
+  if (front && stage === 'position') return make('pushup', 'Get into push-up position, hands on the floor');
   if (bad('side') || (stage === 'position' && sideOn === false)) return make('side', 'Turn sideways');
   if (stage === 'position') return make('shoulders', 'Show your shoulders and hips');
   if (bad('light')) return make('light', 'Turn on a light');

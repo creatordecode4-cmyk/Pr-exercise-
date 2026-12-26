@@ -86,8 +86,9 @@ export function holdTop(secs: number, cam: Cam = {}, amp = 4): Frame[] {
 // ---- Seen from the FRONT: the same body, head towards the phone, through a simple camera (perspective) ----
 /** Half widths across the body (m), from the middle line. */
 const HALF: Record<string, number> = { shoulder: 0.19, elbow: 0.3, wrist: 0.25, hip: 0.14, knee: 0.13, ankle: 0.12, heel: 0.12, foot_index: 0.12 };
-/** dist: phone to the hands (m), height: phone above the floor (m), both along the floor; hide: parts not seen. */
-export type FrontCam = { dist?: number; height?: number; hide?: RegExp; seed?: number };
+/** dist: phone to the hands (m), height: phone above the floor (m), both along the floor; hide: parts not seen;
+ *  aim: where the horizon is in the picture (0.55 = level; smaller = the phone tilted down, for a high phone). */
+export type FrontCam = { dist?: number; height?: number; hide?: RegExp; seed?: number; aim?: number };
 
 export function frontFrame(t: number, b: Record<string, P>, cam: FrontCam, n: () => number): Frame {
   const D = cam.dist ?? 2, h = cam.height ?? 0.3;
@@ -96,7 +97,7 @@ export function frontFrame(t: number, b: Record<string, P>, cam: FrontCam, n: ()
     const z = D - x; // the head is nearest, the feet are furthest
     for (const side of part === 'nose' ? [0] : [-1, 1]) {
       const name = `${side < 0 ? 'left_' : side > 0 ? 'right_' : ''}${part}` as Joint;
-      j[name] = [ASPECT / 2 + (side * (HALF[part] ?? 0)) / z + 0.002 * n(), 0.55 + (h - y) / z + 0.002 * n(), 0, cam.hide?.test(part) ? 0.2 : 0.95];
+      j[name] = [ASPECT / 2 + (side * (HALF[part] ?? 0)) / z + 0.002 * n(), (cam.aim ?? 0.55) + (h - y) / z + 0.002 * n(), 0, cam.hide?.test(part) ? 0.2 : 0.95];
     }
   }
   return { t: Math.round(t), j };
@@ -117,3 +118,41 @@ export function frontSet(reps: number, shape: (k: number) => Shape = () => ({}),
   }
   return out;
 }
+
+// ---- Seen from the front, but NOT push-ups: standing, crouching, rocking and so on ----
+type Body = Record<string, P>;
+const mix = (a: Body, b: Body, k: number): Body =>
+  Object.fromEntries(Object.entries(a).map(([p, v]) => [p, [v[0] + (b[p][0] - v[0]) * k, v[1] + (b[p][1] - v[1]) * k] as P]));
+const STAND: Body = { shoulder: [-0.6, 1.45], elbow: [-0.6, 1.15], wrist: [-0.55, 0.88], hip: [-0.65, 0.95], knee: [-0.62, 0.5], ankle: [-0.65, 0.08], heel: [-0.7, 0.03], foot_index: [-0.5, 0.02], nose: [-0.5, 1.6] };
+const SQUAT: Body = { shoulder: [-0.45, 0.95], elbow: [-0.3, 0.75], wrist: [-0.1, 0.9], hip: [-0.85, 0.45], knee: [-0.4, 0.48], ankle: [-0.65, 0.08], heel: [-0.7, 0.03], foot_index: [-0.5, 0.02], nose: [-0.35, 1.1] };
+const CROUCH: Body = { shoulder: [-0.3, 0.7], elbow: [-0.15, 0.4], wrist: [0, 0.05], hip: [-0.8, 0.6], knee: [-0.4, 0.4], ankle: [-0.7, 0.08], heel: [-0.75, 0.05], foot_index: [-0.55, 0.02], nose: [-0.15, 0.75] };
+const TOP = body(170, {});
+const CHILD: Body = { ...body(170, { legs: 'knees' }), shoulder: [-0.35, 0.3], hip: [-1.1, 0.3], elbow: [-0.2, 0.15], nose: [-0.2, 0.2] };
+const COBRA: Body = { ...TOP, hip: [-0.5, 0.12], knee: [-0.95, 0.05] };
+const between = (a: Body, b: Body, secs: number) => (t: number) => mix(a, b, (1 - Math.cos((2 * Math.PI * t) / secs)) / 2);
+const moved = (f: (b: Body, t: number) => void) => (t: number) => { const b = structuredClone(TOP); f(b, t); return b; };
+/** What the person does after 2 s at the top of a push-up. No push-up in any of them. */
+export const NOT_PUSHUPS: Record<string, (t: number) => Body> = {
+  hold: () => TOP,
+  wobble: (t) => body(162 + 8 * Math.sin(t * 6), {}),
+  stand: () => STAND,
+  squats: between(STAND, SQUAT, 2),
+  'down and up again': between(STAND, TOP, 4),
+  'crouch to plank': between(CROUCH, TOP, 2),
+  'stand to crouch': between(STAND, CROUCH, 2),
+  'child pose': between(CHILD, TOP, 2.4),
+  'hips to the floor': between(COBRA, TOP, 1.6),
+  'hips up and down': between(TOP, body(170, { pike: 0.35 }), 1.6),
+  'knees down and up': between(TOP, body(170, { legs: 'knees' }), 2),
+  'lying on the floor': () => body(50, {}),
+  'half way up from the floor': between(body(50, {}), body(125, {}), 2),
+  rocking: moved((b, t) => { const d = 0.15 * Math.sin(t * 4); for (const p of ['shoulder', 'hip', 'knee', 'nose', 'elbow']) b[p][0] += d; b.shoulder[1] -= 0.03 * Math.abs(Math.sin(t * 4)); }),
+  nodding: moved((b, t) => { b.nose[1] -= 0.15 * Math.sin(t * 5); }),
+  'lifting the hands': moved((b, t) => { b.wrist[1] += 0.3 * Math.max(0, Math.sin(t * 4)); }),
+};
+export function frontMove(name: string, cam: FrontCam = {}, secs = 14): Frame[] {
+  const n = rng(cam.seed ?? 4);
+  return Array.from({ length: secs * FPS }, (_, i) => { const t = i / FPS; return frontFrame(t * 1000, t < 2 ? TOP : NOT_PUSHUPS[name](t - 2), cam, n); });
+}
+/** Camera places for the front view: distance x height, tilted so the body stays in the picture. */
+export const FRONT_CAMS: FrontCam[] = [1.2, 2, 3].flatMap((dist) => [0.1, 0.3, 0.6, 1].map((height) => ({ dist, height, aim: 0.5 - ((height - 0.3) / dist) * 0.8 })));
