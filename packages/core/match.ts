@@ -47,9 +47,9 @@ export const refereePath = (b: { id: string; exercise_id: string; duration_s: nu
  */
 export const isFrontViewSet = (o: { bot: boolean; exerciseId: string }) => o.bot && o.exerciseId === 'pushup';
 export const FRONT_PUSHUP_SPOT = { title: 'Best phone spot for push-ups vs a BOT', beta: true, lines: [
-  'In front of your head, about 2 m away, selfie camera on',
-  'Raised to about knee height (a chair or a box) and tilted down a little, so your knees and feet show',
-  'Legs straight, knees off the floor. Reps count only when both knees and both feet are seen',
+  'In front of your head, about 1.5 m away, selfie camera on',
+  'Shoulders, elbows and hands in the picture: reps are counted from them',
+  'Legs straight, knees off the floor. If I can\'t see your legs, the rep counts as "Legs not checked"',
 ] } as const;
 
 /** The recommended phone spot shown in the match camera check: the PR #35 spot card when there is one, else the

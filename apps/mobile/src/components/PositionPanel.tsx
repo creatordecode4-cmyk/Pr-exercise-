@@ -13,7 +13,9 @@ export function PositionPanel({ prompt, fold, front = false, sideOn, legs, count
   prompt: referee.CameraPrompt | null;
   fold: CardFold;
   /** null = the camera can't tell (or sees nobody). */
-  sideOn: boolean | null; legs: boolean | null;
+  sideOn: boolean | null;
+  /** The setup check 'body': legs in view, or the arms when filmed from the front. */
+  legs: boolean | null;
   /** The 3-2-1, or null while waiting for side-on. */
   countLeft: number | null;
   /** null = not offered yet. */
@@ -38,15 +40,15 @@ export function PositionPanel({ prompt, fold, front = false, sideOn, legs, count
           {/* The tap is acknowledged, but only side-on starts the countdown. */}
           <CardButton label={tapped ? (front ? 'Waiting for you…' : 'Waiting for side-on…') : "I'm ready"} a11yLabel={tapped ? `Waiting for you to be ${what}` : "I'm ready"}
             hint={`The countdown starts once you are ${what}`} onPress={tapped ? undefined : () => setTapped(true)} />
-          {onAnyway && <CardButton quiet label="Start anyway" hint={front ? 'Reps are not counted until your knees and feet are seen' : 'Reps are not counted until you are side-on'} onPress={onAnyway} />}
+          {onAnyway && <CardButton quiet label="Start anyway" hint={front ? 'Reps are not counted until I see your shoulders, elbows and hands' : 'Reps are not counted until you are side-on'} onPress={onAnyway} />}
         </View>
       }>
       <View style={{ flexDirection: 'row', gap: space.sm }}>
         <Chip label={front ? 'In position' : 'Side-on'} ok={sideOn} />
-        <Chip label="Legs in view" ok={legs} />
+        <Chip label={front ? 'Arms in view' : 'Legs in view'} ok={legs} />
       </View>
       <Text style={type.small}>{front
-        ? onAnyway ? 'If you start anyway, reps count only with your legs in view.' : 'Get in position, facing the phone. 3-2-1 starts when I see your knees and feet.'
+        ? onAnyway ? 'If you start anyway, reps count only when I see your shoulders, elbows and hands.' : '3-2-1 starts when I see your shoulders, elbows and hands, arms straight. Legs are not needed.'
         : onAnyway ? 'If you start anyway, reps count only side-on.' : 'Get in position. 3-2-1 starts when you are side-on.'}</Text>
     </CameraCard>
   );

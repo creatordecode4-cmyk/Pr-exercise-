@@ -1,25 +1,29 @@
 // Camera setup: ONE short instruction at a time (shown big, and spoken by the phone), picked from the setup checks.
 // Pure: no clock, camera or speech of its own. Changes nothing in how reps are judged or when a clock may start.
-import { FRONT_LEGS } from './front.ts';
+import type { FrontNeed } from './front-read.ts';
 import type { SetupCheck, SetupCheckId } from './setup.ts';
 
 export type PromptId = 'wait' | 'enter' | 'whole' | 'back' | 'feet' | 'head' | 'middle' | 'closer' | 'side' | 'shoulders'
-  | 'light' | 'clear' | 'steady' | 'ready' | 'hold' | 'legs' | 'face' | 'pushup';
+  | 'light' | 'clear' | 'steady' | 'ready' | 'hold' | 'face' | 'arms' | 'pushup' | 'lock';
 export type CameraPrompt = {
   id: PromptId;
   text: string;
   /** What the phone says; null = shown only. */
   say: string | null;
+  /** Something is missing and a clock or a count waits for it: said every PROMPT_NAG_MS for as long as it is missing. */
+  nag?: boolean;
 };
 
 /** Done on the floor: every push-up except against a wall, and the plank. */
 export const onFloor = (id: string) => id === 'plank' || (id.endsWith('pushup') && id !== 'wall_pushup');
 
 export type PromptInput = {
-  /** 'legs': the front-view set runs and the legs are hidden (Live.legsHidden): the only thing said during a set. */
-  stage: 'setup' | 'position' | 'legs';
+  /** 'live': a front-view set runs and nothing can be counted (FrontLive.missing): the only thing said during a set. */
+  stage: 'setup' | 'position' | 'live';
   /** Filmed from the front (BOT push-ups): `checks` from checkFrontSetup, `sideOn` = frontReady. */
   front?: boolean;
+  /** Front view: exactly what is missing (frontNeed). */
+  need?: FrontNeed | null;
   /** Exercise on the floor: "Move back", not "Step back". */
   floor: boolean;
   /** No pose for a while (poseLost). */
@@ -34,9 +38,11 @@ export type PromptInput = {
 const make = (id: PromptId, text: string, say: string | null = text): CameraPrompt => ({ id, text, say });
 
 /** The one thing to fix first: be seen, whole body, distance, side-on, then light, clear view, steady phone. */
-export function pickPrompt({ stage, front, floor, lost, checks, sideOn, readyText }: PromptInput): CameraPrompt {
-  if (stage === 'legs') return make('legs', FRONT_LEGS);
-  if (lost) return make('enter', 'Step into the picture');
+export function pickPrompt({ stage, front, need, floor, lost, checks, sideOn, readyText }: PromptInput): CameraPrompt {
+  if (lost) return { ...make('enter', 'Step into the picture'), nag: front };
+  // Getting into position comes after Start: during setup only what the camera needs.
+  if (front && need && (stage !== 'setup' || !['pushup', 'lock', 'hold'].includes(need.id))) return { ...make(need.id, need.text), nag: true };
+  if (stage === 'live') return make('wait', '', null);
   if (!checks) return make('wait', 'Starting the camera…', null);
   // Side-on is what starts the clock, so say it at once; the rest is advice by then.
   if (stage === 'position' && sideOn) return make('hold', 'Good. Hold still');
@@ -46,15 +52,13 @@ export function pickPrompt({ stage, front, floor, lost, checks, sideOn, readyTex
   if (body) {
     switch (body.cut) {
       case 'both': return make('back', back);
-      case 'feet': return front ? make('legs', FRONT_LEGS) : make('feet', `${back}. Show your feet`);
+      case 'feet': return make('feet', `${back}. Show your feet`);
       case 'head': return make('head', `${back}. Show your head`);
       case 'other': return make('middle', 'Move to the middle');
       default: return make('whole', 'Show your whole body');
     }
   }
   if (bad('distance')) return make('closer', 'Come closer');
-  if (front && bad('side')) return make('face', 'Face the phone');
-  if (front && stage === 'position') return make('pushup', 'Get into push-up position, hands on the floor');
   if (bad('side') || (stage === 'position' && sideOn === false)) return make('side', 'Turn sideways');
   if (stage === 'position') return make('shoulders', 'Show your shoulders and hips');
   if (bad('light')) return make('light', 'Turn on a light');
@@ -71,6 +75,8 @@ export const PROMPT_MIN_MS = 1500;
 /** The same instruction is said again after this long, at most PROMPT_SAY_MAX times in all. */
 export const PROMPT_REPEAT_MS = 7000;
 export const PROMPT_SAY_MAX = 4;
+/** ...except when a clock or a count waits for it (nag): after this long, and never silent. */
+export const PROMPT_NAG_MS = 5000;
 const CALM: readonly PromptId[] = ['wait', 'ready', 'hold'];
 
 export type PromptState = {
@@ -88,7 +94,7 @@ export function stepPrompt(s: PromptState, p: CameraPrompt, now: number): { stat
   const show = () => ({ state: { shown: p, shownAt: now, next: null, nextAt: 0, saidAt: now, said: 1 }, say: p.say });
   if (!s.shown) return show();
   if (p.id === s.shown.id) {
-    const again = !CALM.includes(p.id) && s.said < PROMPT_SAY_MAX && now - s.saidAt >= PROMPT_REPEAT_MS;
+    const again = p.nag ? now - s.saidAt >= PROMPT_NAG_MS : !CALM.includes(p.id) && s.said < PROMPT_SAY_MAX && now - s.saidAt >= PROMPT_REPEAT_MS;
     return again
       ? { state: { ...s, shown: p, next: null, saidAt: now, said: s.said + 1 }, say: p.say }
       : { state: { ...s, shown: p, next: null }, say: null };

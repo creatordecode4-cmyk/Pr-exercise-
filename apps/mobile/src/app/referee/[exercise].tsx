@@ -43,6 +43,9 @@ type Stage = 'setup' | 'position' | 'starting' | 'ready' | 'live' | 'paused' | '
 const SKELETON_EVERY_MS = 33;
 const SKELETON_SLOW_MS = 100;
 const HUD_EVERY_MS = 100;
+// Push-ups vs a BOT (front view) run on less work, so a budget phone keeps up: the counter needs about 10 results a second
+// (front-count.test.ts), and every redraw takes time from the pose model. Ranked and live matches keep the numbers above.
+const FRONT = { SKELETON_MS: 66, HUD_MS: 200, GATE_MS: 200, SET_FPS: 24 } as const;
 
 export default function Referee() {
   const { exercise: id, battle, seconds, live, bot: botParam } = useLocalSearchParams<{ exercise: string; battle?: string; seconds?: string; live?: string; bot?: string }>();
@@ -94,7 +97,9 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   const [size, setSize] = useState({ w: 0, h: 0 });
   const skeleton = useRef<SkeletonHandle>(null);
   const [checks, setChecks] = useState<referee.SetupCheck[] | null>(null);
-  const [live, setLive] = useState<referee.Live | null>(null);
+  const [live, setLive] = useState<referee.Live | referee.FrontLive | null>(null);
+  // Front view: exactly what is missing before a rep can count (null = nothing).
+  const [need, setNeed] = useState<referee.FrontNeed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fps, setFps] = useState<number | null>(null);
   // Too slow for 3 s, and why (hot, battery saver, slow phone). Resting because nobody is there is not slow. No rule changes.
@@ -172,16 +177,17 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
       if (now - lastCheck.current > 200) {
         lastCheck.current = now;
         // Faster, gentler pre-start thresholds (about 0.5 s hold). The referee's own rep checks are unchanged.
+        if (front) setNeed(referee.frontNeed(w, info.aspect));
         setChecks(front ? referee.checkFrontSetup(w, { aspect: info.aspect, phoneMotion: motion.current }) : referee.checkSetup(ex, w, { aspect: info.aspect, phoneMotion: motion.current, tuning: referee.MATCH_SETUP }));
       }
     } else if (s === 'live' && session.current) {
       const l = session.current.push(f);
       if (record) recorded.current.push(f);
-      if (now - lastHud.current > HUD_EVERY_MS || l.lastRep !== lastRep.current) { lastHud.current = now; setLive(l); } // never miss a rep result
+      if (now - lastHud.current > (front ? FRONT.HUD_MS : HUD_EVERY_MS) || l.lastRep !== lastRep.current) { lastHud.current = now; setLive(l); } // never miss a rep result
       if (battle?.live && l.lastRep && l.lastRep !== lastRep.current && sessionId.current) lv.sendRep(sessionId.current, l.lastRep);
       lastRep.current = l.lastRep;
     }
-    if (now - lastDraw.current > (slowState.current.shown ? SKELETON_SLOW_MS : SKELETON_EVERY_MS)) {
+    if (now - lastDraw.current > (slowState.current.shown ? SKELETON_SLOW_MS : front ? FRONT.SKELETON_MS : SKELETON_EVERY_MS)) {
       lastDraw.current = now;
       skeleton.current?.draw(f, s === 'live' && session.current ? session.current.live.badParts : []);
     }
@@ -245,7 +251,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
     { anyway, countdownMs: battle?.live ? 0 : undefined }));
   useEffect(() => {
     if (stage !== 'position') return;
-    const t = setInterval(() => stepGate(), 100);
+    const t = setInterval(() => stepGate(), front ? FRONT.GATE_MS : 100);
     return () => clearInterval(t);
   }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -361,10 +367,10 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
   const easy = stage === 'setup' || (stage === 'position' && !counting);
   const floor = referee.onFloor(ex.id);
   const btn = startButton(mode, ready, stage === 'starting');
-  // During a front-view set you look at the floor, so hidden legs are also said out loud.
-  const legsLost = front && stage === 'live' && !!live?.legsHidden;
-  const prompt = useCameraPrompt(legsLost && !camFail ? { stage: 'legs', floor, lost, checks, sideOn: null, readyText: '' } : !camFail && info && (easy || counting) && !(stage === 'setup' && guide.open)
-    ? { stage: stage === 'position' ? 'position' : 'setup', front, floor, lost, checks, sideOn: posGate?.sideOn ?? null,
+  // During a front-view set you look at the floor, so what is missing is also said out loud.
+  const missing = front && stage === 'live' && live && 'missing' in live ? live.missing : null;
+  const prompt = useCameraPrompt((missing || (front && stage === 'live' && lost)) && !camFail ? { stage: 'live', front, need: missing, floor, lost, checks, sideOn: null, readyText: '' } : !camFail && info && (easy || counting) && !(stage === 'setup' && guide.open)
+    ? { stage: stage === 'position' ? 'position' : 'setup', front, need, floor, lost, checks, sideOn: posGate?.sideOn ?? null,
         readyText: battle?.live ? 'Good. Tap Ready' : mode === 'advice' ? 'Good' : 'Good. Tap Start' }
     : null, voice.on) ?? (info ? null : STARTING);
   const outlineGood = stage === 'position' ? posGate?.sideOn === true && referee.legsInView(checks) === true : ready;
@@ -381,7 +387,8 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
           onFrame={onFrame}
           onInfo={setInfo}
           onFatal={setCamFail}
-          targetFps={easy ? referee.SETUP_FPS : undefined}
+          targetFps={easy ? referee.SETUP_FPS : front ? FRONT.SET_FPS : undefined}
+          light={front}
           nativeOverlay={nativeOverlay}
         >
           {info && easy && !guide.open && <BodyOutline floor={floor} front={front} good={outlineGood} />}
@@ -423,7 +430,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
           ? <PushupGuide onDone={guide.done} fold={fold} front={front} />
           : stage === 'setup' || stage === 'starting'
           ? <SetupPanel ex={ex} front={front} battleSeconds={limitMs ? limitMs / 1000 : null} bot={bot} checks={checks} ready={ready} starting={stage === 'starting'} error={error}
-              mode={mode} btn={btn} prompt={prompt} fold={fold} fps={fps} onStart={() => void start(false)}
+              mode={mode} btn={btn} prompt={prompt} fold={fold} fps={fps} engine={() => cam.current?.engine() ?? Promise.resolve(null)} onStart={() => void start(false)}
               onApproximate={battle ? () => start(true) : null}
               dev={__DEV__ ? { record, setRecord, nativeOverlay, setNativeOverlay } : null} />
           : <LiveHud ex={ex} front={front} live={live} elapsed={elapsed} limitMs={limitMs} stage={stage} recording={record} practice={!!bot}
@@ -438,10 +445,12 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
 
 const STARTING: referee.CameraPrompt = { id: 'wait', text: 'Starting the camera…', say: null };
 
-function SetupPanel({ ex, front, battleSeconds, bot, checks, ready, starting, error, mode, btn, prompt, fold, fps, onStart, onApproximate, dev }: {
+function SetupPanel({ ex, front, battleSeconds, bot, checks, ready, starting, error, mode, btn, prompt, fold, fps, engine, onStart, onApproximate, dev }: {
   btn: StartButton; prompt: referee.CameraPrompt | null; fold: CardFold;
   /** Pose runs per second now (shown in the setup tips). */
   fps: number | null;
+  /** Where the pose model runs and how long one picture takes (setup tips). */
+  engine: () => Promise<string | null>;
   ex: referee.Exercise;
   /** Push-ups vs a BOT: filmed from the front. */
   front: boolean;
@@ -461,6 +470,8 @@ function SetupPanel({ ex, front, battleSeconds, bot, checks, ready, starting, er
 }) {
   // One instruction and Start; the rest scrolls inside the card (never over 30% of the screen).
   const [tips, setTips] = useState(false);
+  const [runs, setRuns] = useState<string | null>(null);
+  const toggleTips = () => { setTips(!tips); if (!tips) engine().then(setRuns, () => setRuns(null)); };
   return (
     <CameraCard prompt={prompt} title="Starting the set…" fold={fold} footerWhenFolded={btn.enabled}
       footer={
@@ -476,7 +487,7 @@ function SetupPanel({ ex, front, battleSeconds, bot, checks, ready, starting, er
       </View>
       {onApproximate && checks && !ready && <ApproximateButton onPress={onApproximate} disabled={starting} />}
       <SafetyNote compact />
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: tips }} onPress={() => setTips(!tips)}
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: tips }} onPress={toggleTips}
         style={{ minHeight: touch, justifyContent: 'center' }}>
         <Text style={[type.small, { color: color.blue }]}>{tips ? 'Hide setup tips' : 'Setup tips'}</Text>
       </Pressable>
@@ -486,7 +497,7 @@ function SetupPanel({ ex, front, battleSeconds, bot, checks, ready, starting, er
           {battleSeconds ? <MatchSpot id={ex.id} front={front} copy={bot ? BOT_CAMERA_COPY : undefined} /> : <Text style={type.small}>{ex.camera}</Text>}
           {front ? <FrontDrawing /> : <SideOnDrawing standing={!referee.onFloor(ex.id)} />}
           {bot && <Text style={type.small}>{BOT_PRACTICE_NOTE}</Text>}
-          <Text style={type.small}>Camera speed: {fps ?? '?'} fps · pose model {poseModel()} (setup asks for {referee.SETUP_FPS}, the match runs at full speed)</Text>
+          <Text style={type.small}>Camera speed: {fps ?? '?'} fps · pose model {poseModel()}{runs ? `, ${runs}` : ''} (setup asks for {referee.SETUP_FPS}{front ? `, the match for ${FRONT.SET_FPS}` : ', the match runs at full speed'})</Text>
         </View>
       )}
       {dev && (
@@ -505,7 +516,7 @@ const MATCH_NOTE_MS = 4000;
 function LiveHud({ ex, front, live, elapsed, limitMs, stage, recording, practice, onPause, onResume, onFinish, opponent, race }: {
   ex: referee.Exercise;
   front: boolean;
-  live: referee.Live | null;
+  live: referee.Live | referee.FrontLive | null;
   elapsed: number;
   /** Battle: count down to this, and hide Pause / Finish. */
   limitMs: number | null;
@@ -523,6 +534,7 @@ function LiveHud({ ex, front, live, elapsed, limitMs, stage, recording, practice
   const hold = ex.kind === 'hold';
   const big = hold ? formatSeconds((live?.valid ?? 0) * ex.secondsPerRep) : String(live?.valid ?? 0);
   const banner = live?.banner;
+  const missing = live && 'missing' in live ? live.missing?.text ?? null : null;
   const top = race ? 150 : 72; // messages sit under the race bars
   const countdown = limitMs && stage === 'live' ? finalCountdown(elapsed, limitMs / 1000) : null;
   return (
@@ -536,16 +548,16 @@ function LiveHud({ ex, front, live, elapsed, limitMs, stage, recording, practice
       )}
       {/* One column, so messages never cover each other. */}
       <View pointerEvents="none" style={{ position: 'absolute', top, left: space.md, right: space.md, alignItems: 'center', gap: space.sm }}>
-        {live?.countingPaused && <PausedChip text={!front ? 'Not counting: turn side-on' : live.legsHidden ? 'Not counting' : 'Not counting: face the phone'} />}
+        {live?.countingPaused && <PausedChip text={!front ? 'Not counting: turn side-on' : missing ? 'Not counting' : 'Not counting: face the phone'} />}
         {banner && (
           <View accessibilityLiveRegion="assertive" style={{ alignSelf: 'stretch', backgroundColor: color.redFill, borderRadius: radius.md, padding: space.md }}>
             <Text style={[type.body, { fontFamily: font.bodyBold, color: color.onFill }]}>{banner}</Text>
           </View>
         )}
-        {live?.legsHidden && (
-          <View accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={live.legsHidden}
+        {(missing ?? live?.legsHidden) && (
+          <View accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={missing ?? live?.legsHidden ?? ''}
             style={{ backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: radius.md, paddingVertical: space.xs, paddingHorizontal: space.md }}>
-            <Text style={[front ? [type.body, { fontFamily: font.bodyBold }] : type.small, { color: color.camText, textAlign: 'center' }]}>{live.legsHidden}</Text>
+            <Text style={[front ? [type.body, { fontFamily: font.bodyBold }] : type.small, { color: color.camText, textAlign: 'center' }]}>{missing ?? live?.legsHidden}</Text>
           </View>
         )}
         <SideHint text={live?.sideHint ?? null} />
@@ -601,7 +613,7 @@ function RepLine({ rep }: { rep: referee.RepEvent }) {
   );
 }
 
-/** Counting paused (facing the camera; front view: legs hidden or side-on): one calm amber chip that stays until counting resumes. Not a red banner. */
+/** Counting paused (facing the camera; front view: an arm not seen, or side-on): one calm amber chip that stays until counting resumes. Not a red banner. */
 function PausedChip({ text }: { text: string }) {
   return (
     <View accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={text}

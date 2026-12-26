@@ -4,7 +4,7 @@
 // start with "syn_", and keeps their labels.
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { LOG_FORMAT, serializeLog, type ClipLabel } from '../harness.ts';
-import { ASPECT, FPS, FRONT_CAMS, frontMove, frontSet, holdTop, set } from '../tests/pushup-synth.ts';
+import { ASPECT, FPS, FRONT_CAMS, frontMove, frontSet, holdTop, PHONE_CAMS, set } from '../tests/pushup-synth.ts';
 import { scenario } from '../tests/rep-synth.ts';
 import { dropout } from '../stress.ts';
 import type { Frame } from '../types.ts';
@@ -12,7 +12,11 @@ import type { Frame } from '../types.ts';
 const dir = new URL('../../../../docs/referee-fixtures/', import.meta.url);
 
 /** `bot`: judged by the front-view counter of BOT push-up matches (header view 'front'). */
-type Clip = { name: string; label: ClipLabel; frames: Frame[]; bot?: true };
+type Clip = { name: string; label: ClipLabel; frames: Frame[]; bot?: true; aspect?: number; fps?: number };
+/** A phone in front of the head: legs not seen, or guessed (unsure) in a wrong place. */
+const LOWER = /hip|knee|ankle|heel|foot/;
+const GUESS = { part: LOWER, sure: 0.6, by: [0.05, -0.12] as [number, number] };
+const slow = (n: number, frames: Frame[]) => frames.filter((_, i) => i % n === 0);
 const turned = () => true;
 /** Clips one after the other (each starts 1.5 s at the top), times continuing. */
 const then = (...parts: Frame[][]): Frame[] => {
@@ -73,11 +77,27 @@ const clips: Clip[] = [
     { name: 'bot_bounce', label: { count: 0, type: 'bounce', note: 'front view, 0.6 s bounces, no rest' }, frames: frontSet(5, undefined, { seed: 70 }, { secs: 0.6, rest: 0 }) },
     { name: 'bot_bounce_07', label: { count: 0, type: 'bounce', note: 'front view, 0.7 s bounces with a rest' }, frames: frontSet(4, undefined, { seed: 71 }, { secs: 0.7, rest: 0.6 }) },
     { name: 'bot_sag', label: { count: 0, type: 'sag', note: 'front view, hips 20 cm below the line' }, frames: frontSet(3, () => ({ sag: 0.2 }), { seed: 72 }) },
-    { name: 'bot_legs_hidden', label: { count: 0, type: 'facing', note: 'front view, straight legs but knees and feet not seen' }, frames: frontSet(3, undefined, { hide: /knee|ankle|heel|foot/, seed: 73 }) },
+    { name: 'bot_legs_hidden', label: { count: 3, type: 'full', note: 'front view, knees and feet not seen: counted, "Legs not checked"' }, frames: frontSet(3, undefined, { hide: /knee|ankle|heel|foot/, seed: 73 }) },
     { name: 'bot_side_on', label: { count: 0, type: 'facing', note: 'full reps, but side-on: a BOT match counts from the front only' }, frames: set(3, undefined, { seed: 74 }) },
     { name: 'bot_idle_wobble', label: { count: 0, type: 'idle', note: 'front view, holding the top, wobbling' }, frames: frontMove('wobble', { seed: 75 }, 10) },
     { name: 'bot_idle_get_up', label: { count: 0, type: 'idle', note: 'front view, standing up and getting down again' }, frames: frontMove('down and up again', { ...FRONT_CAMS[10], seed: 76 }) },
     { name: 'bot_idle_crouch', label: { count: 0, type: 'idle', note: 'front view, plank to crouch and back' }, frames: frontMove('crouch to plank', { ...FRONT_CAMS[3], seed: 77 }) },
+    { name: 'bot_full_close_no_legs', label: { count: 4, type: 'full', note: 'front view, upright phone 1 m away, hips and legs not seen' }, frames: frontSet(4, undefined, { ...PHONE_CAMS[4], hide: LOWER, seed: 81 }), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_full_guessed_legs', label: { count: 4, type: 'full', note: 'front view, legs guessed in a wrong place, unsure (0.6)' }, frames: frontSet(4, undefined, { ...PHONE_CAMS[1], guess: GUESS, seed: 82 }), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_full_10fps', label: { count: 4, type: 'full', note: 'front view, legs not seen, 10 frames a second' }, frames: slow(3, frontSet(4, undefined, { hide: LOWER, seed: 83 })), fps: 10 },
+    { name: 'bot_no_legs_half', label: { count: 0, type: 'half', note: 'front view, legs not seen, elbows only to 115 degrees' }, frames: frontSet(4, undefined, { ...PHONE_CAMS[4], hide: LOWER, seed: 84 }, { bottom: 115 }), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_no_legs_half_10fps', label: { count: 0, type: 'half', note: 'front view, legs not seen, elbows only to 120 degrees, 10 frames a second' }, frames: slow(3, frontSet(4, undefined, { hide: LOWER, seed: 85 }, { bottom: 120 })), fps: 10 },
+    { name: 'bot_no_legs_bounce', label: { count: 0, type: 'bounce', note: 'front view, legs not seen, 0.6 s bounces, no rest' }, frames: frontSet(5, undefined, { ...PHONE_CAMS[1], hide: LOWER, seed: 86 }, { secs: 0.6, rest: 0 }), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_no_legs_bounce_10fps', label: { count: 0, type: 'bounce', note: 'front view, legs not seen, 0.7 s bounces, 10 frames a second' }, frames: slow(3, frontSet(5, undefined, { hide: LOWER, seed: 87 }, { secs: 0.7, rest: 0.4 })), fps: 10 },
+    { name: 'bot_knee_no_feet', label: { count: 0, type: 'knee', note: 'front view, shins on the floor, knees seen, feet hidden behind them' }, frames: frontSet(3, () => ({ legs: 'knees' }), { hide: /ankle|heel|foot/, seed: 88 }) },
+    { name: 'bot_knee_close', label: { count: 0, type: 'knee', note: 'front view, shins on the floor, upright phone 1 m away' }, frames: frontSet(3, () => ({ legs: 'knees' }), { ...PHONE_CAMS[4], seed: 89 }), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_no_legs_stand', label: { count: 0, type: 'idle', note: 'front view, standing, arms hanging, bouncing, legs not seen' }, frames: frontMove('standing, arms hanging, bouncing', { ...PHONE_CAMS[0], hide: LOWER, seed: 90 }, 10, false), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_no_legs_sit', label: { count: 0, type: 'idle', note: 'front view, sitting, leaning forward and back, legs not seen' }, frames: frontMove('sitting, leaning forward and back', { ...PHONE_CAMS[4], hide: LOWER, seed: 91 }, 10, false), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_sit_dips', label: { count: 0, type: 'idle', note: 'front view, sitting, dips with the hands on the floor, hips seen' }, frames: frontMove('sitting, dips with the hands on the floor', { ...PHONE_CAMS[1], hide: /knee|ankle|heel|foot/, seed: 92 }, 10, false), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_no_legs_bent_over', label: { count: 0, type: 'idle', note: 'front view, standing bent over, hands on the knees, bending, legs not seen' }, frames: frontMove('hands on the knees, bending', { ...PHONE_CAMS[5], hide: LOWER, seed: 93 }, 10, false), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_no_legs_child_pose', label: { count: 0, type: 'idle', note: 'front view, sitting back on the heels and forward again, legs not seen' }, frames: frontMove('child pose', { hide: LOWER, seed: 94 }, 10) },
+    { name: 'bot_no_legs_get_up', label: { count: 0, type: 'idle', note: 'front view, standing up and getting down again, unsure leg guesses' }, frames: frontMove('down and up again', { ...PHONE_CAMS[1], guess: GUESS, seed: 95 }), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_too_close', label: { count: 0, type: 'facing', note: 'front view, 0.55 m away: the arms leave the picture' }, frames: frontSet(3, undefined, { ...PHONE_CAMS[0], dist: 0.55, hide: LOWER, seed: 96 }), aspect: PHONE_CAMS[0].aspect },
   ] satisfies Clip[]).map((c): Clip => ({ ...c, bot: true })),
 ];
 
@@ -91,7 +111,7 @@ for (const f of readdirSync(dir)) if (f.startsWith('syn_') && f.endsWith('.jsonl
 for (const c of clips) {
   const name = `syn_${c.name}`;
   writeFileSync(new URL(`${name}.jsonl`, dir), serializeLog({
-    header: { format: LOG_FORMAT, exercise: 'pushup', aspect: Math.round(ASPECT * 1e4) / 1e4, fps: FPS, synthetic: true, ...(c.bot ? { view: 'front' as const } : {}), source: c.bot ? 'tests/pushup-synth.ts (stick body, front view, judged as a BOT match)' : c.name.startsWith('front_') ? 'tests/pushup-synth.ts frontSet (stick body, front view)' : 'tests/pushup-synth.ts or tests/rep-synth.ts (stick body, side view)' },
+    header: { format: LOG_FORMAT, exercise: 'pushup', aspect: Math.round((c.aspect ?? ASPECT) * 1e4) / 1e4, fps: c.fps ?? FPS, synthetic: true, ...(c.bot ? { view: 'front' as const } : {}), source: c.bot ? 'tests/pushup-synth.ts (stick body, front view, judged as a BOT match)' : c.name.startsWith('front_') ? 'tests/pushup-synth.ts frontSet (stick body, front view)' : 'tests/pushup-synth.ts or tests/rep-synth.ts (stick body, side view)' },
     frames: c.frames,
   }));
   labels[name] = c.label;

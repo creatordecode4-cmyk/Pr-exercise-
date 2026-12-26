@@ -1,121 +1,40 @@
 // Counting push-ups from the FRONT (phone in front of your head): practice matches vs a BOT only. Ranked matches, live
 // matches and every other set keep createSession (side-on), which this file does not touch.
 //
-// What a person facing the camera shows without 3D: the shoulders come down towards the hands. Two readings, both needed:
+// Counted from the shoulders, elbows and hands alone: on a real phone the legs are usually hidden behind the body. What
+// they show without 3D is the shoulders coming down towards the hands. Three readings, all needed:
 //   reach = shoulder-to-hand distance in the picture (shoulder widths), as a share of the same distance at the top. It is
 //           the straight line across the elbow, so it stands for the elbow angle: 0.76 is an elbow of about 100°, the
 //           side view's "deep enough".
 //   drop  = the shoulders really moved down in the picture (shoulder widths), so lifting the hands is not a rep.
-// A rep counts only if ALL hold: hands on the floor and still, both knees and both feet seen, knees clearly off the
-// floor, hips on the shoulder-to-foot line, full depth, back at the top, not too fast (the same MIN_REP_MS rule).
-// Anything that can't be seen is never counted. UNTUNED: synthetic bodies only (tests/front-count.test.ts).
+//   bend  = the shoulders came down towards the elbows too, so a wrongly guessed hand is not a rep.
+// A rep counts only if ALL hold: hands below the shoulders and still, full depth, back at the top, not too fast (the same
+// MIN_REP_MS rule). The legs are used only when hips, knees and feet are all CLEARLY seen: then knees on the floor or a
+// bent body line reject the rep. Not clearly seen = the pose model is guessing: the guess is ignored, and the rep counts
+// with the label LEGS_NOT_CHECKED. UNTUNED: synthetic bodies only (tests/front-count.test.ts).
 import { MIN_OWN_REP_MS, MIN_REP_MS, TOO_FAST } from './engine.ts';
 import { NO_PAUSE, stepPauseClock } from './explain.ts';
 import { pushup } from './exercises/pushup.ts';
-import { inFrame } from './frame.ts';
-import { FRONT, FRONT_BODY, FRONT_FACE, FRONT_HANDS, FRONT_KNEES_UNSURE, FRONT_LEGS, FRONT_SHALLOW, FRONT_TOP, frontKnees, KNEES_ON_FLOOR } from './front.ts';
-import { dist, FACING_LIMIT, facingRatio, oneEuro, poseView } from './geometry.ts';
+import { FRONT, FRONT_ARMS_OUT, FRONT_BODY, FRONT_FACE, FRONT_HANDS, FRONT_SHALLOW, FRONT_STILL, FRONT_TOP, frontKnees, KNEES_ON_FLOOR, LEGS_NOT_CHECKED } from './front.ts';
+import { ARMS, clearly, FRONT_COUNT, frontNeed, holdBlinks, metresAway, readFront, type FrontFrame, type FrontNeed } from './front-read.ts';
+import { oneEuro, poseView } from './geometry.ts';
 import { createIntegrity, INTEGRITY_REASONS, type IntegrityEvent } from './integrity.ts';
 import { FACING_GATE_MS, FACING_HINT_MS, type Live, type SetResult } from './session.ts';
-import type { Frame, Joint, RepEvent } from './types.ts';
+import type { Frame, RepEvent } from './types.ts';
 
-export const FRONT_COUNT = {
-  /** reach / top reach at the bottom: at or under this = full depth (elbow about 100° or less). */
-  DEEP: 0.76,
-  /** ...and the shoulders at least this far down in the picture (shoulder widths). */
-  DROP: 0.28,
-  /** An attempt starts under LEAVE of the top reach and ends back over BACK. Over AT_TOP = still at the top (timing). */
-  LEAVE: 0.94, BACK: 0.95, AT_TOP: 0.97,
-  /** A dip that never got under this share of the top reach is movement at the top, not an attempt. */
-  TRY: 0.93,
-  /** Lying, not standing or squatting: feet at most this far under the shoulders in the picture (shoulder widths). */
-  FEET_DROP: 2,
-  /** Hands on the floor: the wrists are not above the feet in the picture by more than this (shoulder widths). */
-  HANDS_LOW: 0.2,
-  /** ...and each hand and foot stays within this of where it was at the top (shoulder widths). */
-  HANDS_MOVE: 0.35, FEET_MOVE: 0.35,
-  /** ...and the shoulders keep their size in the picture to this share: more = rocking or crouching back, not going down. */
-  SIZE: 0.13,
-  /** Shoulder width is averaged over about this long. */
-  WIDTH_MS: 300,
-  /** Hips off the shoulder-to-foot line by more than this (shoulder widths) = sagging or piked. */
-  HIP_LINE: 0.32,
-  /** Still at the top this long before the first rep. */
-  ARM_MS: 500,
-  /** ...with the reach staying within this share. */
-  STEADY: 0.08,
-  /** Of the frames in a rep, at least this share must show both knees and both feet / the knees clearly up. */
-  LEGS_SHARE: 0.8, KNEES_SHARE: 0.7,
-  /** The body in position not seen for longer than this drops the attempt. */
-  BLIND_MS: 500,
-  /**
-   * Readings further apart than CROSS_MS (a 15 fps phone has 67 ms) don't tell when the half-way line was crossed: the time
-   * between them is not given to the rep. A gap of LOW_GAP_MS around the lower half could hide a whole trip up and down again
-   * (0.2 s of a 0.4 s bounce), so two bounces would look like one slow rep: not counted.
-   */
-  CROSS_MS: 100, LOW_GAP_MS: 200,
-  /** A knee, foot or hand missing for a blink of the pose model still counts as seen this long. */
-  BLINK_MS: 200,
-  /** The filter was made for degrees: readings in shoulder widths are scaled up for it, or it lags half a rep behind. */
-  SCALE: 100,
-  /**
-   * A rep of MIN_REP_MS spends 0.37 to 0.47 of it in its lower half (measured on the test bodies). Less than the top of that
-   * range = too fast, so no bounce under MIN_REP_MS passes; the price is that some 0.9 s reps are not counted.
-   */
-  LOW_HALF: 0.475,
-  /** An attempt that lasts longer than this is dropped (resting on the floor). */
-  MAX_MS: 12_000,
-} as const;
-
-type FrontFrame = {
-  /** Lying towards the camera with both hands on the floor. `handsLow` = the hands part of it. */
-  lying: boolean; handsLow: boolean;
-  /** Shoulder width / torso (facingRatio), null = can't tell. */
-  ratio: number | null;
-  /** Both knees and both ankles seen, inside the picture (this frame) / the ones that are not. */
-  legs: boolean; unseen: Joint[];
-  /** Shoulder width in the picture, the shoulders' height, and shoulder-to-hand distance in shoulder widths. */
-  sw: number; y: number; reach: number;
-  wrists: [number, number, number, number] | null;
-  /** Middle of the feet, null = not both seen. */
-  feet: [number, number] | null;
-  /** Hip distance from the shoulder-to-foot line (shoulder widths), null = not seen. */
-  hipOff: number | null;
-};
-
-const LEGS: readonly Joint[] = ['left_knee', 'right_knee', 'left_ankle', 'right_ankle'];
-
-/** What one frame says about a push-up filmed from the front. null = no shoulders. */
-export function readFront(frame: Frame, aspect: number): FrontFrame | null {
-  const p = poseView(frame);
-  const ls = p.get('left_shoulder'), rs = p.get('right_shoulder');
-  if (!ls || !rs) return null;
-  const sw = dist(ls, rs);
-  if (!(sw > 0)) return null;
-  const ratio = facingRatio(p);
-  const inView = (j: Joint) => p.get(j) !== null && inFrame(frame.j[j]!, aspect);
-  const unseen = LEGS.filter((j) => !inView(j));
-  // Hands out of the picture are guesses: not on the floor as far as the counter knows.
-  const lw = inView('left_wrist') ? p.get('left_wrist') : null, rw = inView('right_wrist') ? p.get('right_wrist') : null;
-  const y = (ls[1] + rs[1]) / 2;
-  const reach = lw && rw ? (dist(ls, lw) + dist(rs, rw)) / 2 / sw : NaN;
-  const la = p.get('left_ankle'), ra = p.get('right_ankle');
-  const feet = la && ra ? (la[1] + ra[1]) / 2 : null;
-  const handsLow = lw !== null && rw !== null && Math.min(lw[1], rw[1]) > y
-    && (feet === null || Math.min(lw[1], rw[1]) >= feet - FRONT_COUNT.HANDS_LOW * sw);
-  const lying = ratio !== null && ratio >= FRONT.PRONE_RATIO && handsLow && (feet === null || (feet - y) / sw <= FRONT_COUNT.FEET_DROP);
-  const lh = p.get('left_hip'), rh = p.get('right_hip');
-  // The hips sit about half way down the line in the picture (0.45 to 0.54, for 3 m to 1.2 m away).
-  const hipOff = lh && rh && feet !== null ? ((lh[1] + rh[1]) / 2 - (y + 0.49 * (feet - y))) / sw : null;
-  return { lying, handsLow, ratio, legs: unseen.length === 0, unseen, sw, y, reach, wrists: lw && rw ? [lw[0], lw[1], rw[0], rw[1]] : null,
-    feet: la && ra ? [(la[0] + ra[0]) / 2, (la[1] + ra[1]) / 2] : null, hipOff };
-}
+/** What the front view adds to Live. `missing`: nothing can be counted now, and exactly why (shown and spoken). */
+export type FrontLive = Live & { missing: FrontNeed | null };
 
 type Attempt = {
   /** Every reading of the attempt, for its half-way time. `raw` = before the filter. */
   path: { t: number; reach: number; raw: number }[];
   from: number; low: number; drop: number;
-  frames: number; legs: number; up: number; kneeFrames: number;
+  /** Frames: all, elbows seen, both legs clearly seen, knees clearly up / down (one leg is enough), and both knees clearly seen (feet or not). */
+  frames: number; elbows: number; legs: number; up: number; down: number; knees: number;
+  /** Shoulder-to-elbow height at its smallest, and the knees' height near the bottom (sum and frames). */
+  bend: number; kneeSum: number; kneeLow: number;
+  /** Shoulder width while low (sum and frames), for the mean. */
+  wide: number; wideN: number;
   /** Signed sum of hip offsets, for the mean. */
   hip: number; hipN: number;
   hands: boolean; moved: boolean; told: boolean;
@@ -127,7 +46,8 @@ type Attempt = {
  */
 export function createFrontSession(aspect: number) {
   const C = FRONT_COUNT;
-  const integrity = createIntegrity(pushup, aspect);
+  // The arms only: hips, legs and the face may be out of the picture.
+  const integrity = createIntegrity({ ...pushup, joints: [...ARMS] }, aspect, { nose: false });
   const reps: RepEvent[] = [];
   let smoothReach = oneEuro(), smoothY = oneEuro();
   let t0: number | null = null;
@@ -136,36 +56,33 @@ export function createFrontSession(aspect: number) {
   let width: number | null = null, widthT = 0, topWidth = 0; // shoulder width in the picture, smoothed: now, and at the last top
   let hold: { t: number; reach: number; y: number }[] = []; // recent readings at the top
   let hands: FrontFrame['wrists'] = null; // where the hands were at the last top
-  let feet: FrontFrame['feet'] = null; // ...and the feet
+  let feet: FrontFrame['feet'] = null, kneeTop: number | null = null, bendTop = NaN; // ...the feet, the knees' height and the elbows
   let atTop = 0; // last frame still at the top
   let tryNow: Attempt | null = null;
   let lastEnd: number | null = null;
   let trouble: IntegrityEvent | null = null; // a camera problem that is still going on
   let taint: IntegrityEvent | null = null; // ...or happened during this attempt
-  const lastSeen = new Map<Joint, number>();
-  const lastHand = new Map<Joint, { t: number; l: NonNullable<Frame['j'][Joint]> }>();
-  let lyingAt: number | null = null, seenAt: number | null = null; // last frame seen lying / with a usable reading
-  let legsAt: number | null = null, legsSince: number | null = null, legsHidden = false;
+  let seenAt: number | null = null, uprightAt: number | null = null; // last usable frame / last one clearly standing or sitting
+  let legsAt: number | null = null; // last frame with the legs clearly seen
+  const steady = holdBlinks();
+  let recent: Frame[] = []; // for `missing`
+  let okAt: number | null = null, missing: FrontLive['missing'] = null, missSince: number | null = null;
   let downSince: number | null = null, upSince: number | null = null, kneesDown = false;
   let sideSince: number | null = null;
   let pauseClock = NO_PAUSE;
-  let state: Live = { count: 0, valid: 0, formPct: null, phase: 'waiting', banner: null, sideHint: null, countingPaused: false, legsHidden: null, badParts: [],
+  let state: FrontLive = { missing: null, count: 0, valid: 0, formPct: null, phase: 'waiting', banner: null, sideHint: null, countingPaused: false, legsHidden: null, badParts: [],
     facingCamera: false, lastRep: null, level: 'good', view: 'front', tip: null, mode: 'normal', inPosition: false, armed: false, debug: {} };
 
-  /** The hands stay on the floor in a push-up: one missing for a blink is where it was. Longer = really not seen. */
-  const withHands = (frame: Frame): Frame => {
-    const p = poseView(frame);
-    const j = { ...frame.j };
-    for (const w of ['left_wrist', 'right_wrist'] as const) {
-      const seen = p.get(w) ? frame.j[w] : undefined, last = lastHand.get(w);
-      if (seen) lastHand.set(w, { t: frame.t, l: seen });
-      else if (last && frame.t - last.t <= C.BLINK_MS) j[w] = last.l;
-    }
-    return { t: frame.t, j };
+  const reset = () => { top = null; width = null; hold = []; hands = null; feet = null; kneeTop = null; bendTop = NaN; tryNow = null; smoothReach = oneEuro(); smoothY = oneEuro(); };
+  /** Where the feet, knees and elbows are at the top, to compare with during the next rep. Knees and elbows: a slow mean. */
+  const rest = (r: FrontFrame) => {
+    const mean = (was: number | null, v: number) => (was === null || Number.isNaN(was) ? v : was + 0.3 * (v - was));
+    feet = r.feet ?? feet;
+    if (r.knees !== null) kneeTop = mean(kneeTop, r.knees);
+    if (!Number.isNaN(r.bend)) bendTop = mean(bendTop, r.bend);
   };
-  const reset = () => { top = null; width = null; hold = []; hands = null; feet = null; tryNow = null; smoothReach = oneEuro(); smoothY = oneEuro(); };
-  const record = (t: number, reason: string | null, a: Attempt): RepEvent => {
-    const rep: RepEvent = { rep_no: reps.length + 1, valid: reason === null, reason, form_score: reason === null ? 1 : 0.5,
+  const record = (t: number, a: Attempt, valid: boolean, reason: string | null): RepEvent => {
+    const rep: RepEvent = { rep_no: reps.length + 1, valid, reason, form_score: valid ? 1 : 0.5,
       angles: { front_reach_min: Math.round((a.low / (top ?? 1)) * 100) / 100, front_drop: Math.round(a.drop * 100) / 100 },
       at_ms: Math.max(0, Math.round(t - (t0 ?? t))) };
     reps.push(rep);
@@ -209,14 +126,25 @@ export function createFrontSession(aspect: number) {
     }
     return dips > 1;
   };
+  /** Knees clearly seen all through, feet not (behind the knees): straight legs move the knees down, knees on the floor stay. */
+  const kneesStill = (a: Attempt) => a.knees >= C.LEGS_SOME * a.frames && a.kneeLow > 0 && kneeTop !== null
+    && (a.kneeSum / a.kneeLow - kneeTop) / a.drop / width! < C.KNEE_STILL;
+  /** The shoulders moved back from the phone, or towards it, while low (the mean, or noise far away would look like it). */
+  const swayed = (a: Attempt) => {
+    if (!a.wideN) return false;
+    const near = metresAway(topWidth), size = a.wide / a.wideN / topWidth;
+    return size < near / (near + C.SWAY_M) || size > near / (near - C.SWAY_M);
+  };
+  /** Knees and body line were really checked in this rep. */
+  const legsChecked = (a: Attempt) => a.legs >= C.LEGS_SHARE * a.frames && a.up >= C.KNEES_SHARE * a.legs;
   /** Why the attempt that just ended is not a rep, most useful reason first; null = it counts. */
   const judge = (a: Attempt, t: number): string | null => {
-    if (taint) return INTEGRITY_REASONS[taint];
-    if (a.legs < a.frames * C.LEGS_SHARE) return FRONT_LEGS;
-    if (a.up < a.kneeFrames * C.KNEES_SHARE || !a.kneeFrames) return FRONT_KNEES_UNSURE;
+    if (taint) return taint === 'out_of_frame' ? FRONT_ARMS_OUT : INTEGRITY_REASONS[taint];
+    if (a.down + a.up >= C.KNEE_READS ? a.down >= C.DOWN_SHARE * (a.down + a.up) : kneesStill(a)) return KNEES_ON_FLOOR;
     if (a.hands) return FRONT_HANDS;
-    if (a.moved || !a.hipN || Math.abs(a.hip / a.hipN) > C.HIP_LINE) return FRONT_BODY;
-    if (a.low > C.DEEP * top! || a.drop < C.DROP) return FRONT_SHALLOW;
+    if (a.moved || swayed(a) || (a.hipN >= C.HIP_READS && Math.abs(a.hip / a.hipN) > C.HIP_LINE)) return FRONT_BODY;
+    if (a.elbows < C.ELBOWS_SHARE * a.frames) return INTEGRITY_REASONS.low_confidence;
+    if (a.low > C.DEEP * top! || a.drop < C.DROP || !(a.bend <= C.BEND * bendTop)) return FRONT_SHALLOW;
     if (blindLow(a)) return INTEGRITY_REASONS.low_confidence;
     if (dippedTwice(a)) return FRONT_TOP;
     if (lowHalfMs(a) < C.LOW_HALF * MIN_REP_MS || t - a.from < MIN_OWN_REP_MS || (lastEnd !== null && t - lastEnd < MIN_REP_MS)) return TOO_FAST;
@@ -224,52 +152,49 @@ export function createFrontSession(aspect: number) {
   };
 
   return {
-    get live() { return state; },
-    push(frame: Frame): Live {
+    get live(): FrontLive { return state; },
+    push(frame: Frame): FrontLive {
       const t = frame.t;
       t0 ??= t;
       const event = integrity.push(frame);
       if (event) trouble = taint = event;
-      const r = readFront(withHands(frame), aspect);
-      if (r) for (const j of LEGS) if (!r.unseen.includes(j)) lastSeen.set(j, t);
-      const legsSeen = r !== null && LEGS.every((j) => lastSeen.has(j) && t - lastSeen.get(j)! <= C.BLINK_MS);
+      const held = steady(frame);
+      const r = readFront(held, aspect);
+      if (r?.legs) legsAt = t;
       let done: RepEvent | null = null;
 
-      // Legs: hidden for a moment = say so and count nothing; seen again for as long before it clears (no flicker).
-      if (legsSeen) { legsAt = t; legsSince ??= t; if (t - legsSince >= FRONT.UNSEEN_MS) legsHidden = false; }
-      else if (r) { legsAt ??= t; if (t - legsAt >= C.BLIND_MS) legsSince = null; if (t - legsAt >= FRONT.UNSEEN_MS) legsHidden = true; }
-      const side = r !== null && r.ratio !== null && r.ratio < FACING_LIMIT;
-      if (side) sideSince ??= t; else if (r?.ratio != null) sideSince = null;
+      if (r?.turned) sideSince ??= t; else if (r && Number.isFinite(r.reach)) sideSince = null;
       const sideways = sideSince !== null && t - sideSince >= FACING_GATE_MS;
 
-      // Knees: a steady reading either way (front.ts has the geometry).
-      const knees = r?.legs ? frontKnees(poseView(frame)) : null;
+      // Knees: a steady reading either way (front.ts has the geometry), only from clearly seen legs.
+      const knees = frontKnees(clearly(held, poseView(held), aspect));
       if (knees === 'down') { upSince = null; downSince ??= t; if (t - downSince >= FRONT.KNEE_MS) kneesDown = true; }
       else if (knees === 'up') { downSince = null; upSince ??= t; if (t - upSince >= FRONT.KNEE_MS) kneesDown = false; }
-      if (legsHidden || (r && !r.lying)) { kneesDown = false; downSince = null; }
+      if ((legsAt !== null && t - legsAt > FRONT.UNSEEN_MS) || (r && !r.lying)) { kneesDown = false; downSince = null; }
 
-      // A hip missing for a blink (the torso can't be measured) doesn't lose the frame: the arms are what is counted.
-      if (r?.lying) lyingAt = t;
-      const inPos = r !== null && Number.isFinite(r.reach) && (r.lying || (r.ratio === null && r.handsLow && lyingAt !== null && t - lyingAt <= C.BLINK_MS));
+      // Clearly standing or sitting a moment ago: legs flickering out of sight don't turn that into a push-up.
+      if (r?.upright) uprightAt = t;
+      const inPos = r !== null && r.lying && !(uprightAt !== null && t - uprightAt <= C.BLIND_MS);
       if (inPos) seenAt = t;
-      if (legsHidden || sideways || seenAt === null || t - seenAt > C.BLIND_MS) reset();
+      if (sideways || seenAt === null || t - seenAt > C.BLIND_MS) reset();
       else if (inPos) {
-        const reach = smoothReach(r.reach * C.SCALE, t) / C.SCALE, y = smoothY(r.y * C.SCALE, t) / C.SCALE;
         // The body does not grow or shrink within a rep: a slow mean, or its noise would move the shoulders' height too.
         width = width === null ? r.sw : width + (1 - Math.exp(-(t - widthT) / C.WIDTH_MS)) * (r.sw - width);
         widthT = t;
+        const raw = (r.reach * r.sw) / width; // over the steady width: far away the noise in one frame's width is as big as a rep
+        const reach = smoothReach(raw * C.SCALE, t) / C.SCALE, y = smoothY(r.y * C.SCALE, t) / C.SCALE;
         if (!tryNow) {
           // The top: a steady stretch of ARM_MS. Only ever goes up while in position, so a low start never makes depth easier.
           hold.push({ t, reach, y });
           while (hold.length && t - hold[0].t > C.ARM_MS + 100) hold.shift();
-          if (t - hold[0].t >= C.ARM_MS) {
+          if (t - hold[0].t >= C.ARM_MS && r.atTop) {
             const lo = Math.min(...hold.map((h) => h.reach)), hi = Math.max(...hold.map((h) => h.reach));
             const mid = (lo + hi) / 2;
             if ((hi - lo) / mid <= C.STEADY && (top === null || mid > top)) top = mid;
           }
           if (top !== null) {
-            if (reach >= C.AT_TOP * top) { atTop = t; topY = y; topWidth = width; hands = r.wrists; feet = r.feet ?? feet; if (!integrity.troubled && !event) trouble = null; taint = trouble; }
-            if (reach < C.LEAVE * top && hands) tryNow = { path: [], from: atTop, low: reach, drop: 0, frames: 0, legs: 0, up: 0, kneeFrames: 0, hip: 0, hipN: 0, hands: false, moved: false, told: false };
+            if (reach >= C.AT_TOP * top) { atTop = t; topY = y; topWidth = width; hands = r.wrists; rest(r); if (!integrity.troubled && !event) trouble = null; taint = trouble; }
+            if (reach < C.LEAVE * top && hands) tryNow = { path: [], from: atTop, low: reach, drop: 0, frames: 0, elbows: 0, legs: 0, up: 0, down: 0, knees: 0, bend: Infinity, kneeSum: 0, kneeLow: 0, wide: 0, wideN: 0, hip: 0, hipN: 0, hands: false, moved: false, told: false };
           }
         }
         if (tryNow && top !== null) {
@@ -277,55 +202,72 @@ export function createFrontSession(aspect: number) {
           a.low = Math.min(a.low, reach);
           a.drop = Math.max(a.drop, (y - topY) / width);
           a.frames++;
-          a.path.push({ t, reach, raw: r.reach });
-          if (legsSeen) a.legs++;
-          if (r.legs) { a.kneeFrames++; if (knees === 'up') a.up++; }
+          a.path.push({ t, reach, raw });
+          if (!Number.isNaN(r.bend)) { a.elbows++; a.bend = Math.min(a.bend, r.bend); }
+          if (r.legs) a.legs++;
+          if (knees === 'up') a.up++; else if (knees === 'down') a.down++;
+          if (r.knees !== null) { a.knees++; if (reach < (C.DEEP + 0.06) * top) { a.kneeSum += r.knees; a.kneeLow++; } }
           if (r.hipOff !== null) { a.hip += r.hipOff; a.hipN++; }
           const w = r.wrists!;
           if (Math.max(Math.hypot(w[0] - hands![0], w[1] - hands![1]), Math.hypot(w[2] - hands![2], w[3] - hands![3])) > C.HANDS_MOVE * r.sw) a.hands = true;
           if (r.feet && feet && Math.hypot(r.feet[0] - feet[0], r.feet[1] - feet[1]) > C.FEET_MOVE * r.sw) a.moved = true;
-          if (Math.abs(width / topWidth - 1) > C.SIZE) a.moved = true;
+          if (Math.abs(width / topWidth - 1) > Math.max(C.SIZE, C.SIZE_NEAR * topWidth)) a.moved = true;
+          if (reach < (C.DEEP + 0.06) * top) { a.wide += r.sw; a.wideN++; }
           // On the knees: told at once, on the way down; the rest of this attempt says nothing more.
-          if (kneesDown && !a.told && a.low < C.TRY * top) { a.told = true; done = record(t, KNEES_ON_FLOOR, a); }
+          if (kneesDown && !a.told && a.low < C.TRY * top) { a.told = true; done = record(t, a, false, KNEES_ON_FLOOR); }
           if (reach >= C.BACK * top) {
             // Lifting up too little to be an attempt: silent. Everything else is judged once, here.
             if (!a.told && a.low < C.TRY * top) {
               const why = judge(a, t);
-              done = record(t, why, a);
+              done = record(t, a, why === null, why ?? (legsChecked(a) ? null : LEGS_NOT_CHECKED));
             }
             if (a.low < C.TRY * top) { lastEnd = t; taint = trouble; }
-            tryNow = null; hold = []; atTop = t; topY = y; topWidth = width; hands = r.wrists; feet = r.feet ?? feet;
+            tryNow = null; hold = []; atTop = t; topY = y; topWidth = width; hands = r.wrists; rest(r);
           } else if (t - a.from > C.MAX_MS) reset();
         }
       }
 
-      const paused = legsHidden || sideways;
+      // Never wait silently: what stops the counting, in words. At once it could be a blink or a rest between reps.
+      recent.push(held);
+      while (t - recent[0].t > C.BLIND_MS) recent.shift();
+      const inPlay = !sideways && seenAt === t && top !== null;
+      if (inPlay && !Number.isNaN(r!.bend)) { okAt = t; missSince = null; missing = null; }
+      else {
+        okAt ??= t;
+        const need = frontNeed(recent, aspect);
+        // An elbow hidden for part of a rep is normal: only a long wait is said.
+        const cut = !inPlay && need !== null && (need.id === 'back' || need.id === 'arms');
+        missSince = cut ? missSince ?? t : null;
+        missing = t - okAt >= C.SAY_MS || (cut && t - missSince! >= C.SAY_CLOSE_MS) ? need ?? { id: 'hold', text: FRONT_STILL } : null;
+      }
+
+      const paused = sideways || missing !== null;
       pauseClock = stepPauseClock(pauseClock, t, paused);
       const down = kneesDown && !paused;
-      const camera = integrity.troubled ? INTEGRITY_REASONS[integrity.troubled] : null;
+      const camera = integrity.troubled === 'low_confidence' ? INTEGRITY_REASONS.low_confidence : null;
       const valid = reps.filter((x) => x.valid).length;
       state = {
         ...state,
         count: reps.length, valid,
         formPct: reps.length ? Math.round((reps.reduce((s, x) => s + x.form_score, 0) / reps.length) * 100) : null,
         phase: top === null ? 'waiting' : !tryNow ? 'up' : tryNow.low <= C.DEEP * top ? 'goingUp' : 'goingDown',
-        // Hidden legs have their own line: never also "body out of frame", which says the same less clearly.
-        banner: down ? KNEES_ON_FLOOR : legsHidden || sideways ? null : camera,
+        // An arm out of the picture has its own line (missing).
+        banner: down ? KNEES_ON_FLOOR : paused ? null : camera,
         sideHint: sideways && t - sideSince! < FACING_GATE_MS + FACING_HINT_MS ? FRONT_FACE : null,
         countingPaused: paused,
-        legsHidden: legsHidden ? FRONT_LEGS : null,
+        missing,
         badParts: down ? ['knee'] : [],
-        facingCamera: r?.ratio != null && r.ratio >= FACING_LIMIT,
+        facingCamera: r !== null && !r.turned,
         lastRep: done ?? state.lastRep,
         level: down ? 'bad' : paused || camera ? 'warn' : 'good',
         inPosition: top !== null, armed: top !== null,
-        debug: { reach: r && Number.isFinite(r.reach) ? Math.round(r.reach * 100) / 100 : null, top: top === null ? null : Math.round(top * 100) / 100, knees, legs: legsSeen },
+        debug: { reach: r && Number.isFinite(r.reach) ? Math.round(r.reach * 100) / 100 : null, top: top === null ? null : Math.round(top * 100) / 100, knees, legs: r?.legs ?? false },
       };
       return state;
     },
     /** Ends the set. A rep in progress is dropped (not judged). */
     finish(): SetResult {
-      return { reps: [...reps], flags: integrity.flags, warning: null, unverified: null, cues: [], approximate: false, pausedMs: Math.round(pauseClock.ms) };
+      return { reps: [...reps], flags: integrity.flags, warning: null, unverified: null, cues: [], approximate: reps.some((x) => x.valid && x.reason === LEGS_NOT_CHECKED), pausedMs: Math.round(pauseClock.ms) };
     },
   };
 }
