@@ -68,18 +68,16 @@ export const BOT_DIFFICULTY: Record<BotDifficulty, { lo: number; hi: number; mul
   insane: { lo: 6, hi: 9, mult: 1.3 },
 };
 
-/** What the bot can play. Push-up is not offered (MATCH_CAMERA_EXERCISES); its numbers stay so it can come back. */
-export type BotExercise = MatchCameraExercise | 'pushup';
 /**
  * The bot's floor with no history (the first match), for a Beginner: reps in a 60 s match, plank seconds. Higher
  * levels (from the Train tab) scale it by BOT_LEVEL_FACTOR. The bot never ends below this (unless the match is too
  * short to fit it: then it fills the match).
  */
-export const BOT_BASELINE: Record<BotExercise, number> = { pushup: 15, squat: 25, pullup: 5, plank: 45 };
+export const BOT_BASELINE: Record<MatchCameraExercise, number> = { pushup: 15, squat: 25, pullup: 5, plank: 45 };
 export const BOT_LEVEL_FACTOR: Record<PlanLevel, number> = { beginner: 1, intermediate: 1.3, advanced: 1.6 };
 
 /** The level baseline for this exercise and level (rounded). */
-export const botBaseline = (exerciseId: BotExercise, level: PlanLevel = 'beginner') =>
+export const botBaseline = (exerciseId: MatchCameraExercise, level: PlanLevel = 'beginner') =>
   Math.round(BOT_BASELINE[exerciseId] * BOT_LEVEL_FACTOR[level]);
 
 /** The player's recent sets of one exercise, kept on the phone. `holdS` is plank seconds (0 for reps). */
@@ -102,7 +100,7 @@ export function maxBotReps(durationS: number): number {
  * difficulty on top (BOT_DIFFICULTY). Capped by what fits in the match. `from` says which one was the base.
  */
 export function botTarget(
-  exerciseId: BotExercise,
+  exerciseId: MatchCameraExercise,
   durationS: number,
   recent: readonly RecentSet[],
   opts: { level?: PlanLevel; difficulty?: BotDifficulty; rng?: Rng } = {},
@@ -126,7 +124,7 @@ export function botTarget(
  * sprint at the end, so the lead can change hands.
  * Plank: one tick a second after a short start delay; the hold ends at `target` seconds (never past the match end).
  */
-export function botSchedule(exerciseId: BotExercise, target: number, durationS: number, rng: Rng = Math.random): number[] {
+export function botSchedule(exerciseId: MatchCameraExercise, target: number, durationS: number, rng: Rng = Math.random): number[] {
   const D = durationS * 1000;
   const n = Math.max(0, Math.floor(target));
   if (!n) return [];
@@ -186,5 +184,5 @@ export function playerScore(exerciseId: string, valid: number): number {
   return ex?.kind === 'hold' ? valid * ex.secondsPerRep : valid;
 }
 
-export const isBotExercise = (id: unknown): id is MatchCameraExercise =>
+export const isMatchCameraExercise = (id: unknown): id is MatchCameraExercise =>
   typeof id === 'string' && (MATCH_CAMERA_EXERCISES as readonly string[]).includes(id);

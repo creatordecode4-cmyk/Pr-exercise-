@@ -9,6 +9,7 @@ import { createPositionGate, inPushupPosition } from './support/position.ts';
 import { createStandingCheck } from './support/squat.ts';
 import { CLOSE_TIP, closeSizes, createCloseCounter, HOLD_TOP, LEGS_UNVERIFIED_TIP, looksClose, TOO_CLOSE, UNVERIFIED_VIEW, UPPER_TIP, type ScaleView } from './support/close.ts';
 import { createCueLog, type KneeCues } from './support/cues.ts';
+import { createFrontWatch, KNEES_ON_FLOOR, LEGS_NOT_VISIBLE } from './front.ts';
 import type { CycleCues, GateReason, LightFlags, TraceRow } from './support/cycle.ts';
 
 /** One entry of the landmarks file's `cues`: knee cues (push-ups, close view) or pull-up / dip cues. */
@@ -54,6 +55,8 @@ export type Live = {
    * and hips not all seen for over FACING_HOLD_MS (side-on can't be told).
    */
   countingPaused?: boolean;
+  /** Side-view push-ups, while counting is paused: the legs are not in the picture (LEGS_NOT_VISIBLE). null = seen. */
+  legsHidden?: string | null;
   /** Parts to draw red. */
   badParts: SidePart[];
   facingCamera: boolean;
@@ -180,6 +183,8 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
   // Faults that make a rep approximate when never measured (legs out of view). Plain side-view rules only.
   const unseenFaults = legsOptional ? faultsOf(ex, opts).filter((f) => f.unseen) : [];
   let approximate = false;
+  // Push-ups seen from the front: never counted, but told why at once (front.ts).
+  const frontWatch = sideOnly && legsOptional && ex.support?.strictKnees === true ? createFrontWatch() : null;
   let pauseClock = NO_PAUSE;
 
   const reps: RepEvent[] = [];
@@ -332,6 +337,15 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
       const paused = repCounter !== null && (sideOn === 'unknown' || needSide || (facingSince !== null && frame.t - facingSince >= FACING_GATE_MS));
       if (paused && repCounter!.phase !== 'waiting') repCounter!.reset();
       if (!warming) pauseClock = stepPauseClock(pauseClock, frame.t, paused);
+      const front = frontWatch?.(p, frame.t, paused) ?? null;
+      let rejected: RepEvent | null = null;
+      if (front?.reject) {
+        // The camera-problem mark belongs to the next side-on rep: it must neither hide this reason nor be used up here.
+        const kept = taint;
+        taint = null;
+        rejected = record({ rep_no: 0, valid: false, reason: KNEES_ON_FLOOR, form_score: 0.5, angles: {} }, frame.t);
+        taint = kept;
+      }
       const sideHint = facing && hintAt !== null && frame.t - hintAt < FACING_HINT_MS ? FACING_WARNING : null;
       let rep = outNow || paused ? null : counter.push(frame);
       // Ended before the gate armed (shadow counter): not a rep, logged with the reason.
@@ -353,7 +367,7 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         // a problem while resting at the top, with clean frames since, doesn't count against the next rep
         if (cleanTop >= CLEAN_TOP_FRAMES) taint = null;
       }
-      let done: RepEvent | null = null;
+      let done: RepEvent | null = rejected;
       if (rep) {
         done = record(rep, frame.t);
         // only full reps (down and back to lockout) say anything about rhythm
@@ -402,13 +416,15 @@ export function createSession(ex: Exercise, aspect: number, opts: JudgeOptions =
         // Not in position yet: the shadow counter's phase is not an attempt, so the screen says "waiting".
         phase: inPos === false ? 'waiting' : after,
         // Facing the camera: form faults read from the front mean nothing, so only the hint (sideHint) speaks.
-        banner: facing ? null : camera ?? support ?? active[0]?.message ?? null,
+        // Knees on the floor is the exception: seen from the front too (front.ts).
+        banner: front?.kneesDown ? KNEES_ON_FLOOR : facing ? null : camera ?? support ?? active[0]?.message ?? null,
         sideHint,
         countingPaused: paused,
-        badParts: facing ? [] : [...new Set(active.flatMap((f) => f.parts))],
+        legsHidden: front?.legsHidden ? LEGS_NOT_VISIBLE : null,
+        badParts: front?.kneesDown ? ['knee'] : facing ? [] : [...new Set(active.flatMap((f) => f.parts))],
         facingCamera: facing,
         lastRep: done ?? state.lastRep,
-        level: (failing || cheating) && !facing && !camera ? 'bad' : facing || camera || support || active.length ? 'warn' : 'good',
+        level: front?.kneesDown || (failing || cheating) && !facing && !camera ? 'bad' : facing || camera || support || active.length ? 'warn' : 'good',
         view,
         // Front view (squat): depth is estimated, so say where the phone gives the exact one.
         tip: (cycle ? repCounter!.tip : null) ?? supLive?.tip ?? (notStanding && !SUPPORT.ENFORCE ? NOT_STANDING : null) ?? (view === 'front' && sup?.frontTip ? sup.frontTip : null),

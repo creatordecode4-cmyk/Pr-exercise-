@@ -5,11 +5,11 @@ import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   PRACTICE_DRAFT_KEY, PRACTICE_PARKED_KEY, PRACTICE_SESSIONS_KEY, PRACTICE_STATE_KEY, addSession, draftFor, parseLevelProgress,
-  parseSessions, planDay, practiceDraftKey, sessionStreak, switchLevel, tickedResults,
+  parseSessions, planDay, practiceDraftKey, sessionStreak, switchLevel, tickedResults, trainedDays,
   type LevelDay, type LevelProgress, type LevelState, type PlanDayNo, type PlanLevel, type PlanResults, type PracticeDraft, type PracticeSession,
 } from '@pr/core';
 
-async function read(key: string): Promise<unknown> {
+export async function read(key: string): Promise<unknown> {
   try {
     const raw = await AsyncStorage.getItem(key);
     return raw ? JSON.parse(raw) : null;
@@ -17,7 +17,7 @@ async function read(key: string): Promise<unknown> {
     return null; // broken storage: start clean rather than crash the tab
   }
 }
-async function write(key: string, v: unknown): Promise<boolean> {
+export async function write(key: string, v: unknown): Promise<boolean> {
   try { await AsyncStorage.setItem(key, JSON.stringify(v)); return true; } catch { return false; }
 }
 
@@ -51,7 +51,7 @@ export async function clearDraft(level: PlanLevel): Promise<void> {
   await Promise.all(keys.map((k) => AsyncStorage.removeItem(k).catch(() => {})));
 }
 
-export type TodayPlan = { state: LevelState; day: LevelDay; results: PlanResults; streak: number };
+export type TodayPlan = { state: LevelState; day: LevelDay; results: PlanResults; streak: number; /** Days trained this week. */ trained: number };
 
 /** Today's session and streak exactly as Train shows them (same saved level, day, ticks and sessions). null while the phone's storage is read. */
 export function useTodayPlan(start: PlanLevel | undefined): TodayPlan | null {
@@ -62,18 +62,17 @@ export function useTodayPlan(start: PlanLevel | undefined): TodayPlan | null {
       const { progress: { current: state }, sessions } = await loadPractice(start);
       const d = await loadDraft(state.level, state.nextDay);
       const day = planDay(state.level, state.nextDay);
-      if (live) setPlan({ state, day, results: tickedResults(day, d?.results ?? {}, d?.checked ?? {}), streak: sessionStreak(sessions) });
+      if (live) setPlan({ state, day, results: tickedResults(day, d?.results ?? {}, d?.checked ?? {}), streak: sessionStreak(sessions), trained: trainedDays(sessions) });
     })();
     return () => { live = false; };
   }, [start]));
   return plan;
 }
 
-/** A new account picked `level`: Train opens there, even if this phone was training another level (that one is kept). */
-export async function startAtLevel(level: PlanLevel): Promise<LevelState> {
+/** Onboarding or the check-in picked `level`: Train opens there, even if this phone was training another level (that one is kept). */
+export async function openAtLevel(level: PlanLevel): Promise<{ state: LevelState; saved: boolean }> {
   const { progress } = await loadPractice(level);
-  if (progress.current.level === level) return progress.current;
+  if (progress.current.level === level) return { state: progress.current, saved: true };
   const next = switchLevel(progress, level);
-  await saveProgress(next);
-  return next.current;
+  return { state: next.current, saved: await saveProgress(next) };
 }

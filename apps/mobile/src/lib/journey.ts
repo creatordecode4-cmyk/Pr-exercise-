@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { loadJourney, setPace as setPaceDb, setPaused as setPausedDb, type Journey, type PlanRow } from '@pr/data';
 import type { Pace, Profile } from '@pr/core';
+import { loadCheckIn } from './checkin';
 import { supabase } from './supabase';
 
 export { exerciseName, taskText, type Journey } from '@pr/data';
@@ -19,7 +20,8 @@ export function useJourney(profile: Profile | null) {
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(() => {
     if (!profile) return;
-    Promise.resolve().then(() => loadJourney(need(), profile)).then((j) => { setData(j); setError(null); }, (e: Error) => setError(e.message));
+    // Goal and training days answered on this phone change the calorie targets shown (never the server's plan).
+    loadCheckIn(profile).then((c) => loadJourney(need(), profile, c?.answers)).then((j) => { setData(j); setError(null); }, (e: Error) => setError(e.message));
   }, [profile]);
   useFocusEffect(reload); // also when coming back from a set: refresh streak and progress
   return { data, error, reload };

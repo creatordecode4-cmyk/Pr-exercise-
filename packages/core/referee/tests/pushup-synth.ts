@@ -82,3 +82,38 @@ export function holdTop(secs: number, cam: Cam = {}, amp = 4): Frame[] {
   for (let i = 0, t = 0; i < Math.round(secs * FPS); i++, t += DT) out.push(frame(t, body(170 - amp - amp * Math.sin((2 * Math.PI * i) / FPS), {}), cam, n));
   return out;
 }
+
+// ---- Seen from the FRONT: the same body, head towards the phone, through a simple camera (perspective) ----
+/** Half widths across the body (m), from the middle line. */
+const HALF: Record<string, number> = { shoulder: 0.19, elbow: 0.3, wrist: 0.25, hip: 0.14, knee: 0.13, ankle: 0.12, heel: 0.12, foot_index: 0.12 };
+/** dist: phone to the hands (m), height: phone above the floor (m), both along the floor; hide: parts not seen. */
+export type FrontCam = { dist?: number; height?: number; hide?: RegExp; seed?: number };
+
+export function frontFrame(t: number, b: Record<string, P>, cam: FrontCam, n: () => number): Frame {
+  const D = cam.dist ?? 2, h = cam.height ?? 0.3;
+  const j: Frame['j'] = {};
+  for (const [part, [x, y]] of Object.entries(b)) {
+    const z = D - x; // the head is nearest, the feet are furthest
+    for (const side of part === 'nose' ? [0] : [-1, 1]) {
+      const name = `${side < 0 ? 'left_' : side > 0 ? 'right_' : ''}${part}` as Joint;
+      j[name] = [ASPECT / 2 + (side * (HALF[part] ?? 0)) / z + 0.002 * n(), 0.55 + (h - y) / z + 0.002 * n(), 0, cam.hide?.test(part) ? 0.2 : 0.95];
+    }
+  }
+  return { t: Math.round(t), j };
+}
+
+/** Like set(), facing the camera. `t0`: start time (ms), to put it after another clip. */
+export function frontSet(reps: number, shape: (k: number) => Shape = () => ({}), cam: FrontCam = {}, tempo: Tempo = {}, t0 = 0): Frame[] {
+  const n = rng(cam.seed ?? 3);
+  const out: Frame[] = [];
+  let t = t0;
+  const bottom = tempo.bottom ?? 80, secs = tempo.secs ?? 1.6, rest = tempo.rest ?? 0.6;
+  const emit = (a: number, s: Shape) => { out.push(frontFrame(t, body(a, s), cam, n)); t += DT; };
+  for (let i = 0; i < 45; i++) emit(170, shape(0));
+  for (let k = 0; k < reps; k++) {
+    const m = Math.round(secs * FPS);
+    for (let i = 1; i <= m; i++) emit(170 - ((170 - bottom) * (1 - Math.cos((2 * Math.PI * i) / m))) / 2, shape(k));
+    for (let i = 0; i < Math.round(rest * FPS); i++) emit(170, shape(k));
+  }
+  return out;
+}

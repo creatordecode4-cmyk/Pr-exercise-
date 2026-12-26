@@ -180,8 +180,8 @@ test('bot score depends only on its fixed schedule; outcome and player units', (
   assert.equal(playerScore('plank', 15), 30); // 15 valid plank "reps" = 30 s
 });
 
-test('bot works for exactly the 3 match exercises', () => {
-  assert.deepEqual([...MATCH_CAMERA_EXERCISES], ['squat', 'pullup', 'plank']);
+test('bot works for exactly the 4 match exercises', () => {
+  assert.deepEqual([...MATCH_CAMERA_EXERCISES], ['pushup', 'squat', 'pullup', 'plank']);
   for (const ex of MATCH_CAMERA_EXERCISES) {
     const { target } = botTarget(ex, 60, [], { rng: always(0.5) });
     assert.ok(botSchedule(ex, target, 60, always(0.5)).length > 0);

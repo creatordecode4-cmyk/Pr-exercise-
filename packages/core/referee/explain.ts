@@ -1,6 +1,7 @@
 // Explaining the count, and getting in position before the clock (pure: no clock, storage or network of its own).
 // Nothing here changes what the referee counts: it only explains its decisions and decides WHEN a match clock starts.
 import { KNEE_PUSHUP_REASON, LEGS_UNSEEN } from './exercises/pushup.ts';
+import { KNEES_ON_FLOOR } from './front.ts';
 import { INTEGRITY_REASONS } from './integrity.ts';
 import { TOO_FAST } from './engine.ts';
 import { FACING_LIMIT, MIN_VISIBILITY, facingRatio, poseView } from './geometry.ts';
@@ -124,7 +125,7 @@ const CAMERA = new Set(Object.values(INTEGRITY_REASONS));
 /** Which group a rep's reason belongs to (the referee's own words, nothing re-judged). */
 export function whyKind(reason: string | null | undefined): WhyKind {
   if (!reason) return 'other';
-  if (reason === KNEE_PUSHUP_REASON) return 'knees';
+  if (reason === KNEE_PUSHUP_REASON || reason === KNEES_ON_FLOOR) return 'knees';
   if (reason === LEGS_UNSEEN) return 'legs_unseen';
   if (reason === TOO_FAST) return 'too_fast';
   if (reason.startsWith('Not deep enough')) return 'shallow';

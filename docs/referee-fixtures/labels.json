@@ -95,6 +95,66 @@
     "type": "facing",
     "note": "turned towards the camera, 20% of landmarks missing"
   },
+  "syn_front_knee_low": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, shins on the floor, phone 0.1 m high"
+  },
+  "syn_front_knee_mid": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, shins on the floor, phone 0.3 m high"
+  },
+  "syn_front_knee_high": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, shins on the floor, phone 1 m high"
+  },
+  "syn_front_knee_near": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, shins on the floor, 1.2 m away"
+  },
+  "syn_front_knee_far": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, shins on the floor, 3 m away"
+  },
+  "syn_front_knee_feet_up": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, on the knees, feet up"
+  },
+  "syn_front_knee_drop15": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, shins on the floor, 15% of landmarks missing"
+  },
+  "syn_front_legs_hidden": {
+    "count": 0,
+    "type": "facing",
+    "note": "front view, knees and feet not in the picture"
+  },
+  "syn_front_hips_hidden": {
+    "count": 0,
+    "type": "facing",
+    "note": "front view, hips and legs hidden behind the body"
+  },
+  "syn_front_straight": {
+    "count": 0,
+    "type": "facing",
+    "note": "front view, straight legs: not counted from the front"
+  },
+  "syn_front_half": {
+    "count": 0,
+    "type": "half",
+    "note": "front view, elbows only to 130 degrees"
+  },
+  "syn_front_bounce": {
+    "count": 0,
+    "type": "bounce",
+    "note": "front view, 0.6 s bounces"
+  },
   "syn_idle_hold_10s": {
     "count": 0,
     "type": "idle",

@@ -13,6 +13,10 @@ export function mifflin(weightKg: number, heightCm: number, age: number, sex: Se
 
 /** Activity multiplier from training days per week (bodyweight sessions, otherwise light activity). */
 const ACTIVITY: Record<number, number> = { 3: 1.375, 4: 1.45, 5: 1.55 };
+/** 6 and 7 days use the 5-day factor on purpose: these sessions are short, and too many calories is the likelier mistake. */
+const activityFor = (days: number) => ACTIVITY[Math.min(5, Math.max(3, days))];
+/** Shown wherever someone under 18 picks weight loss. */
+export const UNDER_18_NO_CUT = 'Under 18: no calorie cut. Growing bodies need full fuel; train and eat well instead.';
 /** Share of maintenance calories added (or removed). lose_fat = fat loss, build_muscle = lean bulk. */
 const ADJUST: Record<Goal, Record<Pace, number>> = {
   lose_fat: { slow: -0.1, steady: -0.15, fast: -0.2 },
@@ -38,7 +42,8 @@ export type Targets = {
   warnings: string[];
 };
 
-export function dailyTargets(p: { weightKg: number; heightCm: number; age: number; sex: Sex; goal: Goal; pace: Pace }): Targets {
+/** `days`: training days a week when the user told us (3-7); left out = the pace's own number. */
+export function dailyTargets(p: { weightKg: number; heightCm: number; age: number; sex: Sex; goal: Goal; pace: Pace; days?: number }): Targets {
   const warnings: string[] = [];
   const m = p.heightCm / 100;
   const bmi = p.weightKg / (m * m);
@@ -51,11 +56,11 @@ export function dailyTargets(p: { weightKg: number; heightCm: number; age: numbe
   }
   if (goal === 'lose_fat' && p.age < 18) {
     goal = 'get_fit';
-    warnings.push('Under 18: no calorie cut. Growing bodies need full fuel; train and eat well instead.');
+    warnings.push(UNDER_18_NO_CUT);
   }
 
   const bmr = mifflin(p.weightKg, p.heightCm, p.age, p.sex);
-  const maintenance = bmr * ACTIVITY[DAYS_PER_WEEK[p.pace]];
+  const maintenance = bmr * activityFor(p.days ?? DAYS_PER_WEEK[p.pace]);
   let kcal = maintenance * (1 + ADJUST[goal][p.pace]);
   const floor = Math.max(MIN_KCAL, bmr);
   if (kcal < floor) {

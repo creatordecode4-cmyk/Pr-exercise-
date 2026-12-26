@@ -16,11 +16,10 @@
 
 /**
  * The ONLY exercises the camera is used for: ranked 1v1 matches (wired in a later PR). Solo workouts never open the
- * camera. Ids are the exercises table / catalog ids ('pullup'; the spec's 'pull_up' does not exist).
- * Push-up is hidden from NEW matches for now. Its referee stays: old push-up battles are still played, judged and
- * shown, and the server still accepts 'pushup' (migration 20261221000000), so bringing it back is only this line.
+ * camera. Ids are the exercises table / catalog ids ('pushup', 'pullup'; the spec's 'push_up' / 'pull_up' do not exist).
+ * The server checks the same four (migration 20261221000000).
  */
-export const MATCH_CAMERA_EXERCISES = ['squat', 'pullup', 'plank'] as const;
+export const MATCH_CAMERA_EXERCISES = ['pushup', 'squat', 'pullup', 'plank'] as const;
 export type MatchCameraExercise = (typeof MATCH_CAMERA_EXERCISES)[number];
 
 export const SUPPORT = {

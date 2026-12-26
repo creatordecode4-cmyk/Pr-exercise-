@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import {
-  dailyTargets, NEW_USER_FORM, NOT_MEDICAL_ADVICE, parseOnboarding, PLAN_LEVEL_NAME, planDay, type LevelState, type OnboardingInput, type Targets,
+  dailyTargets, DAYS_PER_WEEK, NEW_USER_FORM, NOT_MEDICAL_ADVICE, parseOnboarding, PLAN_LEVEL_NAME, planDay, type LevelState, type OnboardingInput, type Targets,
 } from '@pr/core';
 import { saveOnboarding } from '@pr/data';
 import { Screen } from '../components/Screen';
@@ -11,7 +11,8 @@ import { Button } from '../components/Button';
 import { ErrorNote } from '../components/ErrorNote';
 import { DetailsWizard } from '../components/DetailsWizard';
 import { TodayList } from '../components/TodayList';
-import { startAtLevel } from '../lib/practice';
+import { openAtLevel } from '../lib/practice';
+import { saveCheckIn } from '../lib/checkin';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { color, space, type } from '../theme';
@@ -38,8 +39,10 @@ export default function Onboarding() {
     const r = parseOnboarding(form);
     if (!r.ok) return refreshProfile();
     const { weight_kg, height_cm, age, sex, goal, level } = r.value;
+    // They just answered: the check-in for existing users must not ask again.
+    await saveCheckIn(profile.id, { goal, level, days: DAYS_PER_WEEK[r.plan.pace], targetKg: null });
     setSummary({
-      state: await startAtLevel(level),
+      state: (await openAtLevel(level)).state,
       targets: dailyTargets({ weightKg: weight_kg, heightCm: height_cm, age, sex, goal, pace: r.plan.pace }),
     });
   };
