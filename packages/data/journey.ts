@@ -80,7 +80,8 @@ async function planDays(db: SupabaseClient, plan: PlanRow, monday: string, state
   if (error) throw new Error(error.message);
 }
 
-export async function loadJourney(db: SupabaseClient, profile: Profile): Promise<Journey> {
+/** `own`: goal and training days saved on the phone; they change only the calorie targets, nothing on the server. */
+export async function loadJourney(db: SupabaseClient, profile: Profile, own?: { goal: Goal; days: number } | null): Promise<Journey> {
   const userId = profile.id;
   const level = levelOf(profile);
   const today = localToday();
@@ -129,7 +130,8 @@ export async function loadJourney(db: SupabaseClient, profile: Profile): Promise
   const nextDay = week.find((p) => p.date > today) ?? null;
   const open = todayPlan?.tasks.find((t) => taskShare(t, todaySets) < 1) ?? null;
   const runs = streakRuns(statuses);
-  const canEstimate = profile.weight_kg && profile.height_cm && profile.age && profile.goal;
+  const goal = own?.goal ?? (profile.goal as Goal | null);
+  const canEstimate = profile.weight_kg && profile.height_cm && profile.age && goal;
 
   return {
     plan,
@@ -149,7 +151,7 @@ export async function loadJourney(db: SupabaseClient, profile: Profile): Promise
     sets,
     targets: canEstimate ? dailyTargets({
       weightKg: profile.weight_kg!, heightCm: profile.height_cm!, age: profile.age!,
-      sex: (profile.sex as Sex) ?? 'unspecified', goal: profile.goal as Goal, pace: plan.pace,
+      sex: (profile.sex as Sex) ?? 'unspecified', goal: goal!, pace: plan.pace, days: own?.days,
     }) : null,
   };
 }

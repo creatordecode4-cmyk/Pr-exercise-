@@ -26,4 +26,5 @@ export * from './rankEmblem';
 export * from './cameraRecovery';
 export * from './tapCount';
 export * from './practice';
+export * from './checkin';
 export * from './prestart';

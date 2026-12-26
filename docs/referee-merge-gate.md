@@ -34,7 +34,7 @@ How to run what can be run today: `npm test` and `npm run referee:eval` (add `--
 
 ## Where we are today (honest)
 
-- All clips in `docs/referee-fixtures` are **synthetic** (22 push-up clips, 13 negative). The gate is **not met**:
+- All clips in `docs/referee-fixtures` are **synthetic** (34 push-up clips, 25 negative). The gate is **not met**:
   far fewer than 60 negatives, no real clips, no real-phone smoke test yet. Everything else in the gate passes.
 - The two gaps the harness found are fixed in `2026.12-counting-35` (both only make the referee stricter):
   1. **Bounce:** a rep whose own down-and-up is shorter than `MIN_OWN_REP_MS` (500 ms, measured from leaving the top)
@@ -42,6 +42,9 @@ How to run what can be run today: `npm test` and `npm run referee:eval` (add `--
   2. **Facing + missing points:** the facing check is sure only with both shoulders and both hips seen. Otherwise the
      last sure reading is kept for `FACING_HOLD_MS` (1 s); after that the state is "unknown" and nothing is counted.
      After "unknown" (and at the start) counting begins only from a sure side-on reading.
+- `2026.12-counting-36` (front view, `front.ts`): still nothing counts while facing the camera. New: an attempt with the
+  knees clearly on the floor is recorded as "not counted" at once with the reason, and hidden legs are said on screen.
+  It only adds rejections. The hip-knee-ankle test is checked on synthetic bodies only: try it on a real phone.
 - New risk from fix 2, to check on real phones: if the pose model never returns the far shoulder or far hip (visibility
   under 0.5) for someone side-on, the referee now shows "Not counting: turn side-on" and counts nothing.
 - Landmark logs freeze the pose model's output. A new MediaPipe version or GPU/CPU delegate will not show up in them:

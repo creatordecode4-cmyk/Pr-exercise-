@@ -4,7 +4,7 @@
 // start with "syn_", and keeps their labels.
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { LOG_FORMAT, serializeLog, type ClipLabel } from '../harness.ts';
-import { ASPECT, FPS, holdTop, set } from '../tests/pushup-synth.ts';
+import { ASPECT, FPS, frontSet, holdTop, set } from '../tests/pushup-synth.ts';
 import { scenario } from '../tests/rep-synth.ts';
 import { dropout } from '../stress.ts';
 import type { Frame } from '../types.ts';
@@ -42,6 +42,19 @@ const clips: Clip[] = [
   { name: 'facing_4', label: { count: 0, type: 'facing', note: 'turned towards the camera the whole set' }, frames: set(4, undefined, { turned }) },
   { name: 'facing_4_drop10', label: { count: 0, type: 'facing', note: 'turned towards the camera, 10% of landmarks missing' }, frames: dropout(set(4, undefined, { turned, seed: 16 }), 0.1, 1) },
   { name: 'facing_4_drop20', label: { count: 0, type: 'facing', note: 'turned towards the camera, 20% of landmarks missing' }, frames: dropout(set(4, undefined, { turned, seed: 17 }), 0.2, 2) },
+  // From the front (phone on the floor in front of the head): knees down, knees hidden, and straight legs. None counts.
+  { name: 'front_knee_low', label: { count: 0, type: 'knee', note: 'front view, shins on the floor, phone 0.1 m high' }, frames: frontSet(3, () => ({ legs: 'knees' }), { height: 0.1, seed: 41 }) },
+  { name: 'front_knee_mid', label: { count: 0, type: 'knee', note: 'front view, shins on the floor, phone 0.3 m high' }, frames: frontSet(3, () => ({ legs: 'knees' }), { seed: 42 }) },
+  { name: 'front_knee_high', label: { count: 0, type: 'knee', note: 'front view, shins on the floor, phone 1 m high' }, frames: frontSet(3, () => ({ legs: 'knees' }), { height: 1, seed: 43 }) },
+  { name: 'front_knee_near', label: { count: 0, type: 'knee', note: 'front view, shins on the floor, 1.2 m away' }, frames: frontSet(3, () => ({ legs: 'knees' }), { dist: 1.2, seed: 44 }) },
+  { name: 'front_knee_far', label: { count: 0, type: 'knee', note: 'front view, shins on the floor, 3 m away' }, frames: frontSet(3, () => ({ legs: 'knees' }), { dist: 3, seed: 45 }) },
+  { name: 'front_knee_feet_up', label: { count: 0, type: 'knee', note: 'front view, on the knees, feet up' }, frames: frontSet(3, () => ({ legs: 'knees_feet_up' }), { seed: 46 }) },
+  { name: 'front_knee_drop15', label: { count: 0, type: 'knee', note: 'front view, shins on the floor, 15% of landmarks missing' }, frames: dropout(frontSet(3, () => ({ legs: 'knees' }), { seed: 47 }), 0.15, 3) },
+  { name: 'front_legs_hidden', label: { count: 0, type: 'facing', note: 'front view, knees and feet not in the picture' }, frames: frontSet(3, () => ({ legs: 'knees' }), { hide: /knee|ankle|heel|foot/, seed: 48 }) },
+  { name: 'front_hips_hidden', label: { count: 0, type: 'facing', note: 'front view, hips and legs hidden behind the body' }, frames: frontSet(3, undefined, { hide: /hip|knee|ankle|heel|foot/, seed: 49 }) },
+  { name: 'front_straight', label: { count: 0, type: 'facing', note: 'front view, straight legs: not counted from the front' }, frames: frontSet(3, undefined, { seed: 50 }) },
+  { name: 'front_half', label: { count: 0, type: 'half', note: 'front view, elbows only to 130 degrees' }, frames: frontSet(3, undefined, { seed: 51 }, { bottom: 130 }) },
+  { name: 'front_bounce', label: { count: 0, type: 'bounce', note: 'front view, 0.6 s bounces' }, frames: frontSet(3, undefined, { seed: 52 }, { secs: 0.6, rest: 0 }) },
   { name: 'idle_hold_10s', label: { count: 0, type: 'idle', note: 'in position at the top, small wobble' }, frames: holdTop(10) },
   { name: 'idle_walk', label: { count: 0, type: 'idle', note: 'someone walking past the phone' }, frames: scenario('push', [{ walk: 6 }]) },
   { name: 'idle_get_in', label: { count: 0, type: 'idle', note: 'getting down into position, then holding' }, frames: scenario('push', [{ getIn: 2 }, { hold: 4 }]) },
@@ -57,7 +70,7 @@ for (const f of readdirSync(dir)) if (f.startsWith('syn_') && f.endsWith('.jsonl
 for (const c of clips) {
   const name = `syn_${c.name}`;
   writeFileSync(new URL(`${name}.jsonl`, dir), serializeLog({
-    header: { format: LOG_FORMAT, exercise: 'pushup', aspect: Math.round(ASPECT * 1e4) / 1e4, fps: FPS, synthetic: true, source: 'tests/pushup-synth.ts or tests/rep-synth.ts (stick body, side view)' },
+    header: { format: LOG_FORMAT, exercise: 'pushup', aspect: Math.round(ASPECT * 1e4) / 1e4, fps: FPS, synthetic: true, source: c.name.startsWith('front_') ? 'tests/pushup-synth.ts frontSet (stick body, front view)' : 'tests/pushup-synth.ts or tests/rep-synth.ts (stick body, side view)' },
     frames: c.frames,
   }));
   labels[name] = c.label;

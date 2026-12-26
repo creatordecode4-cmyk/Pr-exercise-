@@ -5,6 +5,7 @@ export * from './exercises/index.ts';
 export * from './setup.ts';
 export * from './integrity.ts';
 export * from './session.ts';
+export { KNEES_ON_FLOOR, LEGS_NOT_VISIBLE } from './front.ts';
 export * from './explain.ts';
 export * from './prompt.ts';
 export * from './recording.ts';

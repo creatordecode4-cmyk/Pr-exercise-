@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { battleState, isPlanLevel, macroTargets, opponentOf, overallRank, PLAN_LEVEL_NAME, progressText, rankFromXp, timeLeft, type Rank } from '@pr/core';
+import { router, useIsFocused } from 'expo-router';
+import { battleState, isPlanLevel, GOAL_LABELS, macroTargets, opponentOf, overallRank, PLAN_LEVEL_NAME, progressText, rankFromXp, targetLine, timeLeft, type Rank } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
@@ -15,6 +15,7 @@ import { RankEmblem } from '../components/RankEmblem';
 import { useAuth } from '../lib/auth';
 import { exerciseName, useJourney } from '../lib/journey';
 import { useTodayPlan } from '../lib/practice';
+import { askNow, useCheckIn } from '../lib/checkin';
 import { name as cardName, useSocial } from '../lib/battles';
 import { useFoodToday } from '../lib/food';
 import { supabase } from '../lib/supabase';
@@ -34,6 +35,14 @@ export default function Home() {
   // Journey (its screen is no longer linked) still gives the calorie targets.
   const { data: j, error: jError, reload: jReload } = useJourney(profile);
   const { data: social } = useSocial(session?.user.id);
+  // Existing users answer four short questions once (saved on this phone). Asked here, never over a battle or a set.
+  const checkIn = useCheckIn(profile);
+  const isFocused = useIsFocused();
+  useEffect(() => {
+    if (isFocused && profile?.onboarded_at && checkIn === null && askNow(profile.id)) router.replace('/checkin');
+  }, [isFocused, profile, checkIn]);
+  const mine = checkIn?.answers;
+  const target = mine ? targetLine(mine, profile?.weight_kg) : null;
   const now = Date.now();
   // Inbox: a friend's challenge waiting for you, else a battle where it's your turn.
   const invite = social?.battles.find((b) => battleState(b, social.me, now) === 'incoming')
@@ -84,6 +93,8 @@ export default function Home() {
         </View>
         {plan && <TodayList day={plan.day} results={plan.results} />}
         {plan && <Text style={type.small}>{PLAN_LEVEL_NAME[plan.state.level]} · {progressText(plan.state)}</Text>}
+        {plan && mine && <Text style={type.small}>This week: {plan.trained} of {mine.days} training days</Text>}
+        {mine && <Text style={type.small}>Goal: {GOAL_LABELS[mine.goal]}{target ? ` · ${target}` : ''}</Text>}
       </GlassCard>
 
       {invite && social ? (

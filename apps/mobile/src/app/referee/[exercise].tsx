@@ -404,7 +404,7 @@ function RefereeFor({ ex, battle, bot = null }: { ex: referee.Exercise; battle: 
           <IconButton name="camera-reverse-outline" label="Switch camera" onPress={() => cam.current?.flip()} disabled={isLive} />
         </View>
 
-        {detecting && (lost || slow) && <CameraChip lost={lost} slow={slow} top={isLive ? (bot ? 150 : 72) + 88 : 72} />}
+        {detecting && (lost || slow) && <CameraChip lost={lost} slow={slow} top={isLive ? (bot ? 150 : 72) + 136 /* under the live messages */ : 72} />}
         {battle?.live && stage === 'ready' && lv.phase.phase === 'countdown' && <LiveCountdown n={lv.phase.n} />}
         {battle?.live && stage !== 'position' && (stage === 'setup' || stage === 'starting' || stage === 'ready')
           ? <LiveLobby lv={lv} me={auth?.user.id ?? ''} checks={checks} setupOk={ready} stage={stage} error={error} onReady={() => getReady(false)}
@@ -525,14 +525,22 @@ function LiveHud({ ex, live, elapsed, limitMs, stage, recording, practice, onPau
           <Text style={[type.number, { fontSize: 96, color: color.camText, textShadowColor: '#000', textShadowRadius: 8 }]}>{countdown}</Text>
         </View>
       )}
-      {live?.countingPaused && <PausedChip top={top} />}
-      <SideHint text={live?.sideHint ?? null} top={live?.countingPaused ? top + 44 : top} />
-      {banner && (
-        <View accessibilityLiveRegion="assertive" style={{ position: 'absolute', top, left: space.md, right: space.md,
-          backgroundColor: color.redFill, borderRadius: radius.md, padding: space.md }}>
-          <Text style={[type.body, { fontFamily: font.bodyBold, color: color.onFill }]}>{banner}</Text>
-        </View>
-      )}
+      {/* One column, so messages never cover each other. */}
+      <View pointerEvents="none" style={{ position: 'absolute', top, left: space.md, right: space.md, alignItems: 'center', gap: space.sm }}>
+        {live?.countingPaused && <PausedChip />}
+        {banner && (
+          <View accessibilityLiveRegion="assertive" style={{ alignSelf: 'stretch', backgroundColor: color.redFill, borderRadius: radius.md, padding: space.md }}>
+            <Text style={[type.body, { fontFamily: font.bodyBold, color: color.onFill }]}>{banner}</Text>
+          </View>
+        )}
+        {live?.legsHidden && (
+          <View accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel={live.legsHidden}
+            style={{ backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: radius.md, paddingVertical: space.xs, paddingHorizontal: space.md }}>
+            <Text style={[type.small, { color: color.camText, textAlign: 'center' }]}>{live.legsHidden}</Text>
+          </View>
+        )}
+        <SideHint text={live?.sideHint ?? null} />
+      </View>
       <View style={[panel(), { bottom: space.md }]}>
         {opponent}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
@@ -585,10 +593,10 @@ function RepLine({ rep }: { rep: referee.RepEvent }) {
 }
 
 /** Counting paused (facing the camera): one calm amber chip that stays until counting resumes. Not a red banner. */
-function PausedChip({ top }: { top: number }) {
+function PausedChip() {
   return (
     <View accessible accessibilityRole="text" accessibilityLiveRegion="polite" accessibilityLabel="Not counting: turn side-on"
-      pointerEvents="none" style={{ position: 'absolute', top, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: space.xs,
+      pointerEvents="none" style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs,
         // Dark pill like the side hint: white text stays readable over any video, in both themes.
         backgroundColor: 'rgba(0,0,0,0.72)', borderColor: color.battleFill, borderWidth: 1.5, borderRadius: radius.pill,
         paddingVertical: space.xs, paddingHorizontal: space.md }}>
@@ -641,7 +649,7 @@ function PlusOne({ count }: { count: number }) {
  * "Turn sideways so I can see your side": one small calm note that fades out when the referee stops sending it (a few
  * seconds), instead of a red banner for the whole match. Reps are not counted while facing the camera (core session).
  */
-function SideHint({ text, top = 72 }: { text: string | null; top?: number }) {
+function SideHint({ text }: { text: string | null }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const [shown, setShown] = useState<string | null>(null);
   useEffect(() => {
@@ -652,7 +660,7 @@ function SideHint({ text, top = 72 }: { text: string | null; top?: number }) {
   }, [text, opacity]);
   if (!shown) return null;
   return (
-    <Animated.View accessibilityLiveRegion="polite" pointerEvents="none" style={{ opacity, position: 'absolute', top, alignSelf: 'center',
+    <Animated.View accessibilityLiveRegion="polite" pointerEvents="none" style={{ opacity,
       maxWidth: '90%', backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: radius.pill, paddingVertical: space.xs, paddingHorizontal: space.md }}>
       <Text style={[type.small, { color: color.camText }]}>{shown}</Text>
     </Animated.View>

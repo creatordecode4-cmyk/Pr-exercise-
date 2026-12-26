@@ -141,8 +141,8 @@ test('stepper bounds, weight safety, practice streak', () => {
   assert.equal(practiceStreak(['2026-12-10'], '2026-12-17'), 0);
 });
 
-test('match camera exercises: the three ranked ones, real catalog / referee ids', () => {
-  assert.deepEqual([...MATCH_CAMERA_EXERCISES], ['squat', 'pullup', 'plank']);
+test('match camera exercises: the four ranked ones, real catalog / referee ids', () => {
+  assert.deepEqual([...MATCH_CAMERA_EXERCISES], ['pushup', 'squat', 'pullup', 'plank']);
   for (const id of MATCH_CAMERA_EXERCISES) {
     assert.ok(REFEREES[id], `${id}: referee`);
     assert.ok(CATALOG.some((e) => e.id === id && e.dbId === id), `${id}: catalog row with a dbId`);
