@@ -1,7 +1,7 @@
 // Explaining the count, and getting in position before the clock (pure: no clock, storage or network of its own).
 // Nothing here changes what the referee counts: it only explains its decisions and decides WHEN a match clock starts.
 import { KNEE_PUSHUP_REASON, LEGS_UNSEEN } from './exercises/pushup.ts';
-import { FRONT_LEGS, KNEES_ON_FLOOR } from './front.ts';
+import { FRONT_ARMS_OUT, KNEES_ON_FLOOR, LEGS_NOT_CHECKED } from './front.ts';
 import { INTEGRITY_REASONS } from './integrity.ts';
 import { TOO_FAST } from './engine.ts';
 import { FACING_LIMIT, MIN_VISIBILITY, facingRatio, poseView } from './geometry.ts';
@@ -112,7 +112,7 @@ export function stepPauseClock(c: PauseClock, t: number, paused: boolean): Pause
 // 3) "Why only N counted"
 
 export const WHY_TIP = 'Phone on the floor, about 2 m away, you side-on';
-export const WHY_TIP_FRONT = 'Phone raised on a chair or box, about 2 m in front of your head, knees and feet in the picture';
+export const WHY_TIP_FRONT = 'Phone about 1.5 m in front of your head, shoulders, elbows and hands in the picture';
 /** Paused (facing the camera) longer than this is worth explaining even when every rep counted. */
 export const WHY_PAUSE_MS = 3_000;
 
@@ -121,13 +121,13 @@ export type WhyLine = { kind: WhyKind; n: number; text: string };
 export type Why = { title: string; lines: WhyLine[]; tip: string };
 
 const BODY_PREFIXES = ['Body not straight', 'Hips sagging', 'Hips too high', 'Back not straight', 'Hips dropping'];
-const CAMERA = new Set(Object.values(INTEGRITY_REASONS));
+const CAMERA = new Set([...Object.values(INTEGRITY_REASONS), FRONT_ARMS_OUT]);
 
 /** Which group a rep's reason belongs to (the referee's own words, nothing re-judged). */
 export function whyKind(reason: string | null | undefined): WhyKind {
   if (!reason) return 'other';
   if (reason === KNEE_PUSHUP_REASON || reason === KNEES_ON_FLOOR) return 'knees';
-  if (reason === LEGS_UNSEEN || reason === FRONT_LEGS) return 'legs_unseen';
+  if (reason === LEGS_UNSEEN || reason === LEGS_NOT_CHECKED) return 'legs_unseen';
   if (reason === TOO_FAST) return 'too_fast';
   if (reason.startsWith('Not deep enough')) return 'shallow';
   if (BODY_PREFIXES.some((p) => reason.startsWith(p))) return 'body';
@@ -143,13 +143,14 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  */
 export function whyBreakdown(reps: readonly Pick<RepEvent, 'valid' | 'reason'>[], pausedMs = 0, front = false): Why | null {
   const missed = reps.filter((r) => !r.valid);
-  if (!missed.length && pausedMs <= WHY_PAUSE_MS) return null;
+  const unchecked = front && reps.some((r) => r.valid && r.reason === LEGS_NOT_CHECKED);
+  if (!missed.length && pausedMs <= WHY_PAUSE_MS && !unchecked) return null;
   const counts = new Map<WhyKind, number>();
   for (const r of missed) { const k = whyKind(r.reason); counts.set(k, (counts.get(k) ?? 0) + 1); }
   const approx = reps.filter((r) => r.valid && whyKind(r.reason) === 'legs_unseen').length;
   const lines: WhyLine[] = [];
   const secs = Math.round(pausedMs / 1000);
-  if (secs > 0) lines.push({ kind: 'facing', n: secs, text: front ? `${secs} s with your legs hidden or not facing the phone: reps are not counted then` : `${secs} s facing the camera: reps are not counted then` });
+  if (secs > 0) lines.push({ kind: 'facing', n: secs, text: front ? `${secs} s when I couldn't see your arms or you were not facing the phone: reps are not counted then` : `${secs} s facing the camera: reps are not counted then` });
   const add = (k: WhyKind, text: (n: number) => string) => { const n = counts.get(k); if (n) lines.push({ kind: k, n, text: text(n) }); };
   add('knees', (n) => `${plural(n, 'knee push-up', 'knee push-ups')}: keep your legs straight`);
   add('shallow', (n) => `${plural(n, 'rep', 'reps')} too shallow: go lower`);
@@ -158,7 +159,7 @@ export function whyBreakdown(reps: readonly Pick<RepEvent, 'valid' | 'reason'>[]
   add('camera', (n) => `${plural(n, 'rep', 'reps')} lost by the camera`);
   add('legs_unseen', (n) => `${plural(n, 'rep', 'reps')} with the legs out of view`);
   add('other', (n) => `${plural(n, 'other rep', 'other reps')} not counted`);
-  if (approx) lines.push({ kind: 'legs_unseen', n: approx, text: `${plural(approx, 'rep', 'reps')} counted as approximate: legs not in view` });
+  if (approx) lines.push({ kind: 'legs_unseen', n: approx, text: front ? `${plural(approx, 'rep', 'reps')} counted. ${LEGS_NOT_CHECKED}` : `${plural(approx, 'rep', 'reps')} counted as approximate: legs not in view` });
   const valid = reps.length - missed.length;
-  return { title: `Why only ${valid} counted`, lines, tip: front ? WHY_TIP_FRONT : WHY_TIP };
+  return { title: missed.length || !front ? `Why only ${valid} counted` : `${valid} counted`, lines, tip: front ? WHY_TIP_FRONT : WHY_TIP };
 }

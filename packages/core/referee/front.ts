@@ -13,11 +13,14 @@ export const KNEES_ON_FLOOR = "Knees on the floor: lift them and keep your legs 
 export const LEGS_NOT_VISIBLE = "I can't see your legs: move back until your knees and feet are in the picture";
 
 /** Messages of the front-view counter (front-count.ts: BOT practice only). */
-export const FRONT_LEGS = 'Raise your phone so I can see your legs';
+/** The label of a counted rep whose legs were not clearly seen: knees and hips could not be checked. */
+export const LEGS_NOT_CHECKED = 'Legs not checked';
+export const FRONT_BACK = 'Move the phone back';
+export const FRONT_ARMS_OUT = 'Keep your shoulders, elbows and hands in the picture';
+export const FRONT_STILL = 'Hold still at the top, arms straight';
 export const FRONT_FACE = 'Face the phone: put it in front of your head';
 export const FRONT_SHALLOW = 'Not deep enough: lower your chest until your elbows are about 90°';
 export const FRONT_BODY = 'Body not straight: keep one line from shoulders to feet';
-export const FRONT_KNEES_UNSURE = "I can't tell if your knees are off the floor: keep your legs straight";
 export const FRONT_TOP = 'Push all the way up between reps';
 export const FRONT_HANDS = 'Keep both hands on the floor';
 

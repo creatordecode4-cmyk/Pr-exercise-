@@ -33,8 +33,8 @@ export const PUSHUP_GUIDE_POINTS = [
 ] as const;
 
 export const FRONT_GUIDE_POINTS = [
-  'Phone in front of your head, raised on a chair or a box',
-  'Knees and feet in the picture, or reps don\'t count',
+  'Phone about 1.5 m in front of your head',
+  'Shoulders, elbows and hands in the picture',
   'Straight legs, knees off the floor, chest down',
 ] as const;
 

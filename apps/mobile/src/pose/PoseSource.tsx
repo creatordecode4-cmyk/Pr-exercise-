@@ -10,7 +10,7 @@ import { color, space, type } from '../theme';
 import type { PoseSourceHandle, PoseSourceProps, SourceInfo } from './types';
 
 export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function PoseSource(
-  { style, detecting, onFrame, onInfo, onFatal, targetFps, nativeOverlay, children },
+  { style, detecting, onFrame, onInfo, onFatal, targetFps, light = false, nativeOverlay, children },
   ref,
 ) {
   const perm = useCameraPermission();
@@ -32,6 +32,10 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
     },
     fpsStats: () => referee.fpsStats(meter.current),
     resetFps: () => { meter.current = referee.NEW_FPS_METER; },
+    engine: async () => {
+      const p = await cam.current?.getProfile();
+      return p ? `${p.resolved.delegate}, ${p.p50InferenceMs > 0 ? `${Math.round(p.p50InferenceMs)} ms a picture` : 'not measured yet'}` : null;
+    },
     flip: () => void cam.current?.switchCamera(),
   }));
 
@@ -91,7 +95,9 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
         style={StyleSheet.absoluteFill}
         facing="front"
         delegate={settings.delegate}
-        analysisResolution={settings.analysisResolution}
+        // `light`: 'auto' would open the preview at 1080p on a phone with 6 GB or more and copy an 854x480 picture for every run.
+        resolution={light ? '720p' : 'auto'}
+        analysisResolution={light ? '360p' : settings.analysisResolution}
         // Native only paces the model with this; the camera and the detector are not restarted.
         targetFps={targetFps ?? 'auto'}
         // The detector's own steps (which delegate failed, and why) arrive only as log lines.

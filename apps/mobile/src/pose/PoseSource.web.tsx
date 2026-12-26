@@ -30,6 +30,7 @@ export const PoseSource = forwardRef<PoseSourceHandle, PoseSourceProps>(function
     },
     fpsStats: () => referee.fpsStats(meter.current),
     resetFps: () => { meter.current = referee.NEW_FPS_METER; },
+    engine: async () => null, // a replay runs no model
     flip: () => {},
   }));
   const r = replay();

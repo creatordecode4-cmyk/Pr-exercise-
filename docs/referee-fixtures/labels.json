@@ -231,9 +231,9 @@
     "note": "front view, hips 20 cm below the line"
   },
   "syn_bot_legs_hidden": {
-    "count": 0,
-    "type": "facing",
-    "note": "front view, straight legs but knees and feet not seen"
+    "count": 3,
+    "type": "full",
+    "note": "front view, knees and feet not seen: counted, \"Legs not checked\""
   },
   "syn_bot_side_on": {
     "count": 0,
@@ -254,5 +254,85 @@
     "count": 0,
     "type": "idle",
     "note": "front view, plank to crouch and back"
+  },
+  "syn_bot_full_close_no_legs": {
+    "count": 4,
+    "type": "full",
+    "note": "front view, upright phone 1 m away, hips and legs not seen"
+  },
+  "syn_bot_full_guessed_legs": {
+    "count": 4,
+    "type": "full",
+    "note": "front view, legs guessed in a wrong place, unsure (0.6)"
+  },
+  "syn_bot_full_10fps": {
+    "count": 4,
+    "type": "full",
+    "note": "front view, legs not seen, 10 frames a second"
+  },
+  "syn_bot_no_legs_half": {
+    "count": 0,
+    "type": "half",
+    "note": "front view, legs not seen, elbows only to 115 degrees"
+  },
+  "syn_bot_no_legs_half_10fps": {
+    "count": 0,
+    "type": "half",
+    "note": "front view, legs not seen, elbows only to 120 degrees, 10 frames a second"
+  },
+  "syn_bot_no_legs_bounce": {
+    "count": 0,
+    "type": "bounce",
+    "note": "front view, legs not seen, 0.6 s bounces, no rest"
+  },
+  "syn_bot_no_legs_bounce_10fps": {
+    "count": 0,
+    "type": "bounce",
+    "note": "front view, legs not seen, 0.7 s bounces, 10 frames a second"
+  },
+  "syn_bot_knee_no_feet": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, shins on the floor, knees seen, feet hidden behind them"
+  },
+  "syn_bot_knee_close": {
+    "count": 0,
+    "type": "knee",
+    "note": "front view, shins on the floor, upright phone 1 m away"
+  },
+  "syn_bot_no_legs_stand": {
+    "count": 0,
+    "type": "idle",
+    "note": "front view, standing, arms hanging, bouncing, legs not seen"
+  },
+  "syn_bot_no_legs_sit": {
+    "count": 0,
+    "type": "idle",
+    "note": "front view, sitting, leaning forward and back, legs not seen"
+  },
+  "syn_bot_sit_dips": {
+    "count": 0,
+    "type": "idle",
+    "note": "front view, sitting, dips with the hands on the floor, hips seen"
+  },
+  "syn_bot_no_legs_bent_over": {
+    "count": 0,
+    "type": "idle",
+    "note": "front view, standing bent over, hands on the knees, bending, legs not seen"
+  },
+  "syn_bot_no_legs_child_pose": {
+    "count": 0,
+    "type": "idle",
+    "note": "front view, sitting back on the heels and forward again, legs not seen"
+  },
+  "syn_bot_no_legs_get_up": {
+    "count": 0,
+    "type": "idle",
+    "note": "front view, standing up and getting down again, unsure leg guesses"
+  },
+  "syn_bot_too_close": {
+    "count": 0,
+    "type": "facing",
+    "note": "front view, 0.55 m away: the arms leave the picture"
   }
 }
