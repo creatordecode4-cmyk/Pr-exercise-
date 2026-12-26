@@ -34,7 +34,7 @@ How to run what can be run today: `npm test` and `npm run referee:eval` (add `--
 
 ## Where we are today (honest)
 
-- All clips in `docs/referee-fixtures` are **synthetic** (34 push-up clips, 25 negative). The gate is **not met**:
+- All clips in `docs/referee-fixtures` are **synthetic** (51 push-up clips, 38 negative). The gate is **not met**:
   far fewer than 60 negatives, no real clips, no real-phone smoke test yet. Everything else in the gate passes.
 - The two gaps the harness found are fixed in `2026.12-counting-35` (both only make the referee stricter):
   1. **Bounce:** a rep whose own down-and-up is shorter than `MIN_OWN_REP_MS` (500 ms, measured from leaving the top)
@@ -45,6 +45,13 @@ How to run what can be run today: `npm test` and `npm run referee:eval` (add `--
 - `2026.12-counting-36` (front view, `front.ts`): still nothing counts while facing the camera. New: an attempt with the
   knees clearly on the floor is recorded as "not counted" at once with the reason, and hidden legs are said on screen.
   It only adds rejections. The hip-knee-ankle test is checked on synthetic bodies only: try it on a real phone.
+- `2026.12-counting-37` (**loosens a rule, in one place only**): push-ups in a practice match vs a BOT are counted from the
+  front (`front-count.ts`, clips `syn_bot_*`). No rank, no XP, nothing uploaded. Ranked and live matches still use
+  `createSession`, which did not change. A rep counts only with both knees and both feet seen, knees off the floor, full
+  depth and `MIN_REP_MS`. It has never seen a real person: before the front view may be used in ranked, record real
+  front clips (full, knee, half, bounce) and run this gate on them. Known price: some reps faster than about 1 s are
+  not counted; feet hidden behind the body (a low phone) count nothing; and with 20% of the landmarks missing
+  (poor light) about 1 full rep in 10 is missed, because two bounces could hide in the gaps.
 - New risk from fix 2, to check on real phones: if the pose model never returns the far shoulder or far hip (visibility
   under 0.5) for someone side-on, the referee now shows "Not counting: turn side-on" and counts nothing.
 - Landmark logs freeze the pose model's output. A new MediaPipe version or GPU/CPU delegate will not show up in them:

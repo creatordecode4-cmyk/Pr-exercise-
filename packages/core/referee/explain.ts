@@ -1,7 +1,7 @@
 // Explaining the count, and getting in position before the clock (pure: no clock, storage or network of its own).
 // Nothing here changes what the referee counts: it only explains its decisions and decides WHEN a match clock starts.
 import { KNEE_PUSHUP_REASON, LEGS_UNSEEN } from './exercises/pushup.ts';
-import { KNEES_ON_FLOOR } from './front.ts';
+import { FRONT_LEGS, KNEES_ON_FLOOR } from './front.ts';
 import { INTEGRITY_REASONS } from './integrity.ts';
 import { TOO_FAST } from './engine.ts';
 import { FACING_LIMIT, MIN_VISIBILITY, facingRatio, poseView } from './geometry.ts';
@@ -112,6 +112,7 @@ export function stepPauseClock(c: PauseClock, t: number, paused: boolean): Pause
 // 3) "Why only N counted"
 
 export const WHY_TIP = 'Phone on the floor, about 2 m away, you side-on';
+export const WHY_TIP_FRONT = 'Phone raised on a chair or box, about 2 m in front of your head, knees and feet in the picture';
 /** Paused (facing the camera) longer than this is worth explaining even when every rep counted. */
 export const WHY_PAUSE_MS = 3_000;
 
@@ -126,7 +127,7 @@ const CAMERA = new Set(Object.values(INTEGRITY_REASONS));
 export function whyKind(reason: string | null | undefined): WhyKind {
   if (!reason) return 'other';
   if (reason === KNEE_PUSHUP_REASON || reason === KNEES_ON_FLOOR) return 'knees';
-  if (reason === LEGS_UNSEEN) return 'legs_unseen';
+  if (reason === LEGS_UNSEEN || reason === FRONT_LEGS) return 'legs_unseen';
   if (reason === TOO_FAST) return 'too_fast';
   if (reason.startsWith('Not deep enough')) return 'shallow';
   if (BODY_PREFIXES.some((p) => reason.startsWith(p))) return 'body';
@@ -138,9 +139,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /**
  * The result screen's breakdown, or null when there is nothing to explain (every rep counted and paused for 3 s or
- * less). `valid` = the number counted. Counted reps with the legs unseen are listed as approximate.
+ * less). `front`: the set was filmed from the front (BOT push-ups). `valid` = the number counted. Counted reps with the legs unseen are listed as approximate.
  */
-export function whyBreakdown(reps: readonly Pick<RepEvent, 'valid' | 'reason'>[], pausedMs = 0): Why | null {
+export function whyBreakdown(reps: readonly Pick<RepEvent, 'valid' | 'reason'>[], pausedMs = 0, front = false): Why | null {
   const missed = reps.filter((r) => !r.valid);
   if (!missed.length && pausedMs <= WHY_PAUSE_MS) return null;
   const counts = new Map<WhyKind, number>();
@@ -148,7 +149,7 @@ export function whyBreakdown(reps: readonly Pick<RepEvent, 'valid' | 'reason'>[]
   const approx = reps.filter((r) => r.valid && whyKind(r.reason) === 'legs_unseen').length;
   const lines: WhyLine[] = [];
   const secs = Math.round(pausedMs / 1000);
-  if (secs > 0) lines.push({ kind: 'facing', n: secs, text: `${secs} s facing the camera: reps are not counted then` });
+  if (secs > 0) lines.push({ kind: 'facing', n: secs, text: front ? `${secs} s with your legs hidden or not facing the phone: reps are not counted then` : `${secs} s facing the camera: reps are not counted then` });
   const add = (k: WhyKind, text: (n: number) => string) => { const n = counts.get(k); if (n) lines.push({ kind: k, n, text: text(n) }); };
   add('knees', (n) => `${plural(n, 'knee push-up', 'knee push-ups')}: keep your legs straight`);
   add('shallow', (n) => `${plural(n, 'rep', 'reps')} too shallow: go lower`);
@@ -159,5 +160,5 @@ export function whyBreakdown(reps: readonly Pick<RepEvent, 'valid' | 'reason'>[]
   add('other', (n) => `${plural(n, 'other rep', 'other reps')} not counted`);
   if (approx) lines.push({ kind: 'legs_unseen', n: approx, text: `${plural(approx, 'rep', 'reps')} counted as approximate: legs not in view` });
   const valid = reps.length - missed.length;
-  return { title: `Why only ${valid} counted`, lines, tip: WHY_TIP };
+  return { title: `Why only ${valid} counted`, lines, tip: front ? WHY_TIP_FRONT : WHY_TIP };
 }

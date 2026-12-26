@@ -7,7 +7,7 @@ import { createSession } from './session.ts';
 import { REFEREES } from './exercises/index.ts';
 
 /** Bumped when the counting rules change, so a saved file says which referee produced its live counts. */
-export const REFEREE_VERSION = '2026.12-counting-36';
+export const REFEREE_VERSION = '2026.12-counting-37';
 
 /** The options the app judges camera sets with (web CameraReferee's JUDGE). Used for files saved before format 2. */
 export const APP_JUDGE: JudgeOptions = { anyAngle: true, support: true };

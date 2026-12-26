@@ -37,3 +37,26 @@ export function SideOnDrawing({ standing }: { standing: boolean }) {
     </View>
   );
 }
+
+/** Push-ups vs a BOT, seen from above: the phone in front of your head, raised, about 2 m away. */
+export function FrontDrawing() {
+  const ink = color.text;
+  return (
+    <View accessible accessibilityRole="image" style={{ alignItems: 'center' }}
+      accessibilityLabel="Drawing seen from above: the phone is in front of your head, about 2 metres away, raised on a chair or a box">
+      <Svg width={280} height={96} viewBox="0 0 280 96">
+        <Path d="M44 48 L272 6 V90 Z" fill={color.accent} opacity={0.12} />
+        <Rect x={14} y={24} width={30} height={48} rx={4} stroke={color.muted} strokeWidth={2} fill="none" />
+        <Rect x={32} y={34} width={10} height={28} rx={3} fill={color.accent} />
+        <Line x1={50} y1={48} x2={116} y2={48} stroke={color.muted} strokeWidth={2} strokeDasharray="5 5" />
+        <SvgText x={66} y={40} fill={ink} fontSize={14} fontFamily={font.bodyBold}>2 m</SvgText>
+        {/* head towards the phone, feet to the right */}
+        <Circle cx={132} cy={48} r={10} fill={ink} />
+        <Rect x={145} y={36} width={50} height={24} rx={10} fill={ink} />
+        <Path d="M152 38 L144 22 M152 58 L144 74" stroke={ink} strokeWidth={6} strokeLinecap="round" />
+        <Path d="M192 43 H258 M192 53 H258" stroke={ink} strokeWidth={6} strokeLinecap="round" />
+        <SvgText x={4} y={90} fill={ink} fontSize={13} fontFamily={font.bodyBold}>Phone, raised</SvgText>
+      </Svg>
+    </View>
+  );
+}

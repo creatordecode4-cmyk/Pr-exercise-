@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CATALOG } from './catalog.ts';
 import { EXERCISES } from './referee/exercises/index.ts';
-import { isBetaMatchExercise, isMatchExercise, MATCH_CAMERA_EXERCISES, matchExercises, matchFlags, matchSpot, refereePath } from './match.ts';
+import { isBetaMatchExercise, isFrontViewSet, isMatchExercise, MATCH_CAMERA_EXERCISES, matchExercises, matchFlags, matchSpot, refereePath } from './match.ts';
 import { REFEREE_VERSION } from './referee/replay.ts';
 
 const ALLOWED = ['pushup', 'squat', 'pullup', 'plank'];
@@ -62,4 +62,10 @@ test('match camera check: a phone spot for every match exercise; pull-up uses th
     assert.equal(s.beta, id === 'pullup', id);
   }
   assert.equal(matchSpot('pullup').title, 'Best phone spot for pull-ups');
+});
+
+test('counted from the front: only push-ups vs a BOT, never a ranked or live match', () => {
+  assert.equal(isFrontViewSet({ bot: true, exerciseId: 'pushup' }), true);
+  assert.equal(isFrontViewSet({ bot: false, exerciseId: 'pushup' }), false);
+  for (const id of ['squat', 'pullup', 'plank']) assert.equal(isFrontViewSet({ bot: true, exerciseId: id }), false);
 });
