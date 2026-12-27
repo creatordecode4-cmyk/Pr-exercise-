@@ -91,7 +91,7 @@ function Questions({ profile, form: initial, first }: { profile: Profile; form: 
         input={{ label: 'Target weight (kg)', decimal: true, value: form.target, onChange: (target) => set({ target }) }} />
     );
     case 'level': return (
-      <QuestionScreen {...common} title="What is your level?" highlight="level" note="Train opens at this level. Your place in the other levels is kept."
+      <QuestionScreen {...common} title="What is your level?" highlight="level" note="Workout Plan opens at this level. Your place in the other levels is kept."
         choices={LEVELS.map((l) => ({ label: LEVEL_LABELS[l], on: form.level === l, pick: () => set({ level: l }) }))} />
     );
     case 'days': return (

@@ -1,12 +1,13 @@
-// Train: today's practice from the level plan (Beginner / Intermediate / Advanced), Day 1 -> 2 -> 3 -> repeat.
+// Workout Plan: today's practice from the level plan (Beginner / Intermediate / Advanced), Day 1 -> 2 -> 3 -> repeat.
 // Same plan as the web "Start workout". NO camera: you tick each set and enter what you really did (self-reported).
-// No XP, no rank, no network: everything is saved on this phone only. Ranked camera matches live in Battle.
-import { useEffect, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+// No XP, no rank, no network: everything is saved on this phone only. Camera practice vs a BOT lives in Battle.
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
-  clampAmount, exerciseMet, finishAtLevel, formatSeconds, goalMet, isPlanLevel, LEVEL_UP_STREAK, nextLevel, phoneBests, PLAN_LEVEL_NAME, PLAN_LEVELS, planDay,
+  clampAmount, exerciseMet, finishAtLevel, formatSeconds, goalMet, isPlanLevel, LEVEL_UP_STREAK, nextLevel, nextUp, phoneBests, PLAN_LEVEL_NAME, PLAN_LEVELS, planDay,
   PRACTICE_LABEL, progressText, SAFETY_NOTE, sessionStreak, setTarget, switchLevel, targetText, tickedResults, TRAIN_NOTE, WARM_UP, WEIGHT_SAFETY,
   type LevelProgress, type LevelState, type PhoneBest, type PlanExercise, type PlanLevel, type PlanResults, type PracticeSession,
 } from '@pr/core';
@@ -16,11 +17,10 @@ import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { ProgressBar } from '../components/ProgressBar';
-import { TodayList } from '../components/TodayList';
 import { clearDraft, loadDraft, loadPractice, recordPractice, saveDraft, saveProgress } from '../lib/practice';
 import { allRecentSets } from '../lib/sets';
 import { useAuth } from '../lib/auth';
-import { color, font, glass, radius, space, touch, type } from '../theme';
+import { activeTheme, color, font, glass, radius, space, touch, type } from '../theme';
 
 type Sets = Record<string, number[]>;
 type Checks = Record<string, boolean[]>;
@@ -97,30 +97,63 @@ function SetRow({ ex, i, value, checked, onValue, onCheck }: {
   );
 }
 
-function ExerciseCard({ ex, level, values, checks, setValue, setCheck, counted = true }: {
+/** One stop on the timeline. The row opens and closes its sets; closed sets stay mounted so a running hold timer is not lost. */
+function ExerciseCard({ ex, level, values, checks, setValue, setCheck, open, onToggle, onTop, last, counted = true }: {
   ex: PlanExercise; level: PlanLevel; values: number[]; checks: boolean[]; counted?: boolean;
   setValue: (i: number, v: number) => void; setCheck: (i: number, c: boolean) => void;
+  open: boolean; onToggle: () => void; onTop: (y: number) => void; last?: boolean;
 }) {
-  const done = exerciseMet(ex, values.map((v, i) => (checks[i] ? v : null)));
+  const ticked = Array.from({ length: ex.sets }, (_, i) => !!checks[i]).filter(Boolean).length;
+  const all = ticked === ex.sets;
+  const met = counted && exerciseMet(ex, values.map((v, i) => (checks[i] ? v : null)));
   const tags = [ex.needsBar && 'Needs a bar', ex.weighted && 'Backpack', !counted && 'Warm-up'].filter(Boolean) as string[];
   return (
-    <GlassCard style={{ gap: space.sm }}>
-      <View style={{ gap: 2 }}>
-        <Text style={type.h3} accessibilityRole="header">{ex.name}</Text>
-        <Text style={type.body}>
-          <Text style={{ fontFamily: font.bodyBold }}>{targetText(ex)}</Text>
-          {counted && done ? <Text style={{ color: color.mint }}> · target reached</Text> : null}
-        </Text>
-        {tags.length > 0 && <Text style={[type.label, { color: color.accent }]}>{tags.join(' · ')}</Text>}
+    <View onLayout={(e) => onTop(e.nativeEvent.layout.y)} style={{ flexDirection: 'row', gap: space.sm }}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 20, alignItems: 'center' }}>
+        <View style={{ height: 26, width: 2, backgroundColor: counted ? color.accent : 'transparent' }} />
+        <Ionicons name={all ? 'checkmark-circle' : 'ellipse-outline'} size={20} color={color.accent} />
+        <View style={{ flex: 1, width: 2, backgroundColor: last ? 'transparent' : color.accent }} />
       </View>
-      <Text style={type.small}>{ex.tip}</Text>
-      {ex.alt ? <Text style={type.small}>{ex.alt}</Text> : null}
-      {counted && ex.weighted && level !== 'advanced' && <Text style={[type.small, { color: color.text }]} accessibilityRole="text">{WEIGHT_SAFETY}</Text>}
-      {Array.from({ length: ex.sets }, (_, i) => (
-        <SetRow key={i} ex={ex} i={i} value={values[i] ?? setTarget(ex, i)} checked={!!checks[i]}
-          onValue={(v) => setValue(i, v)} onCheck={(c) => setCheck(i, c)} />
-      ))}
-    </GlassCard>
+      <GlassCard style={{ flex: 1, padding: 0, marginBottom: space.sm }}>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open} onPress={onToggle}
+          accessibilityLabel={`${ex.name}, target ${targetText(ex)}, ${ticked} of ${ex.sets} sets done`}
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 72, padding: space.md, opacity: pressed ? 0.8 : 1 })}>
+          <View style={{ width: 44, height: 44, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: color.accentSoft }}>
+            <Ionicons name={ex.unit === 'seconds' ? 'timer-outline' : counted ? 'barbell-outline' : 'body-outline'} size={22} color={color.accent} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[type.body, { fontFamily: font.bodyBold }]}>{ex.name}</Text>
+            <Text style={type.small}>{targetText(ex)}{ticked > 0 ? ` · ${ticked} of ${ex.sets} done` : ''}</Text>
+            {met && <Text style={[type.small, { color: color.mint }]}>Target reached</Text>}
+            {tags.length > 0 && <Text style={[type.small, { color: color.accent }]}>{tags.join(' · ')}</Text>}
+          </View>
+          <Ionicons name={open ? 'chevron-up-circle-outline' : 'chevron-forward-circle-outline'} size={26} color={color.text} />
+        </Pressable>
+        <View style={{ display: open ? 'flex' : 'none', gap: space.sm, paddingHorizontal: space.md, paddingBottom: space.md }}>
+          <Text style={type.small}>{ex.tip}</Text>
+          {ex.alt ? <Text style={type.small}>{ex.alt}</Text> : null}
+          {counted && ex.weighted && level !== 'advanced' && <Text style={[type.small, { color: color.text }]} accessibilityRole="text">{WEIGHT_SAFETY}</Text>}
+          {Array.from({ length: ex.sets }, (_, i) => (
+            <SetRow key={i} ex={ex} i={i} value={values[i] ?? setTarget(ex, i)} checked={!!checks[i]}
+              onValue={(v) => setValue(i, v)} onCheck={(c) => setCheck(i, c)} />
+          ))}
+        </View>
+      </GlassCard>
+    </View>
+  );
+}
+
+/** Back arrow, centred title. Opened from the tab bar there is nothing to go back to: it goes Home. */
+function Header() {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+        style={{ width: touch, height: touch, justifyContent: 'center' }}>
+        <Ionicons name="chevron-back" size={26} color={color.text} />
+      </Pressable>
+      <Text accessibilityRole="header" style={[type.body, { flex: 1, textAlign: 'center', fontFamily: font.bodyBold, fontSize: 19, lineHeight: 26 }]}>Workout Plan</Text>
+      <View style={{ width: touch }} />
+    </View>
   );
 }
 
@@ -161,7 +194,7 @@ function FinishView({ f, onAgain }: { f: Finished; onAgain: () => void }) {
         {f.met && !f.leveledUp && f.after.level !== 'advanced' && <Text style={type.small}>Hit every target 3 sessions in a row to move up.</Text>}
         <Text style={type.small}>Next: Day {f.after.nextDay} of 3 · Practice streak: {f.streak} {f.streak === 1 ? 'day' : 'days'}</Text>
         <Text style={type.small} accessibilityLiveRegion="polite">Saved on this phone.</Text>
-        <Text style={type.small}>Practice is self-reported, so it doesn’t change your rank. Ranked matches use the camera in Battle.</Text>
+        <Text style={type.small}>Practice is self-reported, so it doesn’t change your rank.</Text>
       </GlassCard>
       <Button label="See next session" onPress={onAgain} />
     </Screen>
@@ -179,6 +212,10 @@ export default function Train() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [finished, setFinished] = useState<Finished | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const listTop = useRef(0);
+  const tops = useRef<Record<string, number>>({});
 
   useEffect(() => {
     let live = true;
@@ -205,7 +242,7 @@ export default function Train() {
   if (!progress || !state) {
     return (
       <Screen>
-        <Heading tab="train" text="Train" highlight="Train" />
+        <Header />
         <Text style={type.small} accessibilityLiveRegion="polite">Loading your plan…</Text>
       </Screen>
     );
@@ -230,6 +267,7 @@ export default function Train() {
     setSets((d?.results ?? {}) as Sets);
     setChecks(d?.checked ?? {});
     setProgress(next);
+    setOpenKey(null);
     setBusy(false);
     if (!saved) setError('Could not save this level on the phone (storage full or blocked).');
   };
@@ -252,7 +290,7 @@ export default function Train() {
     setSessions(r.sessions);
     setBests(phoneBests(await allRecentSets(), r.sessions));
     setProgress(next);
-    setSets({}); setChecks({});
+    setSets({}); setChecks({}); setOpenKey(null);
     setFinished({
       met, after, leveledUp,
       missed: day.exercises.filter((ex) => !exerciseMet(ex, results[ex.key])).map((ex) => ex.name),
@@ -260,54 +298,77 @@ export default function Train() {
     });
   };
 
+  const list = [WARM_UP, ...day.exercises];
+  const next = nextUp(list, checks, openKey);
+  const started = Object.values(checks).some((c) => c.some(Boolean));
+  const openNext = () => {
+    if (!next) return;
+    setOpenKey(next);
+    // After the layout settles: the card that just closed above changes where this one starts.
+    setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, listTop.current + (tops.current[next] ?? 0) - space.md), animated: true }), 80);
+  };
+  const setCount = day.exercises.reduce((sum, ex) => sum + ex.sets, 0);
+  const finishButton = (variant: 'primary' | 'secondary') => <Button variant={variant} label={busy ? 'Saving…' : 'Finish session'} onPress={busy ? undefined : finish} />;
+  const dark = activeTheme() === 'dark';
+
   return (
-    <Screen>
-      <View style={{ gap: space.xs }}>
-        <Text style={type.label}>{PRACTICE_LABEL}</Text>
-        <Heading tab="train" text="Train" highlight="Train" />
-        <Text style={type.small}>{TRAIN_NOTE}</Text>
-      </View>
+    // key: its own ScrollView, not the one the loading screen mounted without a ref.
+    <Screen key="plan" scrollRef={scroll} footer={next === null ? finishButton('primary') : (
+      <Button label={started || openKey ? `Next: ${list.find((ex) => ex.key === next)?.name}` : 'Start Workout'} onPress={openNext}
+        icon={<Ionicons name="play" size={18} color={color.onAccent} />} />
+    )}>
+      <Header />
 
       <View accessibilityLabel="Level" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
         {PLAN_LEVELS.map((l) => <Chip key={l} label={PLAN_LEVEL_NAME[l]} selected={l === state.level} onPress={() => void pickLevel(l)} />)}
       </View>
 
-      <GlassCard style={{ gap: space.md }}>
-        <View style={{ gap: 2 }}>
-          <Text style={type.label}>Today · Day {state.nextDay} of 3</Text>
-          <Text style={type.h2} accessibilityRole="header">{day.title}</Text>
-        </View>
-        <TodayList day={day} results={tickedResults(day, sets, checks)} />
-        <View style={{ gap: space.sm }}>
-          <Text style={[type.body, { fontFamily: font.bodyBold }]}>{progressText(state)}</Text>
+      <GlassCard style={{ padding: 0, overflow: 'hidden' }}>
+        <LinearGradient colors={[color.accentSoft, dark ? 'rgba(0,0,0,0)' : 'rgba(255,255,255,0)']} start={{ x: 1, y: 0 }} end={{ x: 0, y: 1 }} style={{ padding: space.lg, gap: space.sm }}>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', right: -14, top: -10, opacity: 0.16 }}>
+            <Ionicons name="barbell" size={150} color={color.accent} />
+          </View>
+          <Text style={[type.small, { color: color.text }]}>Day {state.nextDay} of 3 · {PLAN_LEVEL_NAME[state.level]}</Text>
+          <Text style={type.title}>{day.title}</Text>
+          <Text style={[type.small, { color: color.text }]}>{progressText(state)}</Text>
           {nextLevel(state.level) && (
             <>
               <ProgressBar value={state.hitStreak} max={LEVEL_UP_STREAK} label={progressText(state)} />
               <Text style={type.small}>Hit every target {LEVEL_UP_STREAK} sessions in a row to move up.</Text>
             </>
           )}
-        </View>
-        <Text style={type.small}>Practice streak: {streak} {streak === 1 ? 'day' : 'days'}</Text>
-        <Text style={type.small}>Tick each set when you finish it and set the number you really did. Goal met = every exercise reaches the low end of its target. {SAFETY_NOTE}</Text>
+          <Text style={type.small}>Practice streak: {streak} {streak === 1 ? 'day' : 'days'}</Text>
+        </LinearGradient>
       </GlassCard>
-      {state.level === 'advanced' && <Text style={[type.small, { color: color.text }]}><Text style={{ fontFamily: font.bodyBold }}>Weights:</Text> {WEIGHT_SAFETY}</Text>}
 
-      <ExerciseCard ex={WARM_UP} level={state.level} counted={false} values={valuesOf(WARM_UP)} checks={checks[WARM_UP.key] ?? []}
-        setValue={setValue(WARM_UP.key)} setCheck={setCheck(WARM_UP.key)} />
-      {day.exercises.map((ex) => (
-        <ExerciseCard key={`${state.level}-${state.nextDay}-${ex.key}`} ex={ex} level={state.level} values={valuesOf(ex)}
-          checks={checks[ex.key] ?? []} setValue={setValue(ex.key)} setCheck={setCheck(ex.key)} />
-      ))}
+      <View style={{ gap: 2 }}>
+        <Text style={[type.body, { fontFamily: font.bodyBold, fontSize: 18 }]} accessibilityRole="header">Today’s Routine</Text>
+        <Text style={type.small}>{day.exercises.length} exercises · {setCount} sets · {PRACTICE_LABEL}</Text>
+      </View>
+
+      <View onLayout={(e) => { listTop.current = e.nativeEvent.layout.y; }}>
+        {list.map((ex, i) => (
+          <ExerciseCard key={`${state.level}-${state.nextDay}-${ex.key}`} ex={ex} level={state.level} counted={ex !== WARM_UP} values={valuesOf(ex)}
+            checks={checks[ex.key] ?? []} setValue={setValue(ex.key)} setCheck={setCheck(ex.key)} last={i === list.length - 1}
+            open={openKey === ex.key} onToggle={() => setOpenKey(openKey === ex.key ? null : ex.key)} onTop={(y) => { tops.current[ex.key] = y; }} />
+        ))}
+      </View>
 
       {error && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="assertive">{error}</Text>}
-      <Button label={busy ? 'Saving…' : 'Finish session'} onPress={busy ? undefined : finish} />
+      {next !== null && finishButton('secondary')}
+
+      <GlassCard style={{ gap: space.sm }}>
+        <Text style={type.small}>Tick each set when you finish it and set the number you really did. Goal met = every exercise reaches the low end of its target. {SAFETY_NOTE}</Text>
+        <Text style={type.small}>{TRAIN_NOTE}</Text>
+        {state.level === 'advanced' && <Text style={[type.small, { color: color.text }]}><Text style={{ fontFamily: font.bodyBold }}>Weights:</Text> {WEIGHT_SAFETY}</Text>}
+      </GlassCard>
 
       <PhoneBests list={bests} />
 
-      <Pressable accessibilityRole="link" accessibilityLabel="Ranked camera matches are in Battle" onPress={() => router.replace('/battle')}
+      <Pressable accessibilityRole="link" accessibilityLabel="Camera matches are in Battle" onPress={() => router.replace('/battle')}
         style={{ minHeight: touch, flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
         <Ionicons name="flash-outline" size={16} color={color.accent} />
-        <Text style={[type.small, { color: color.accent }]}>Want a ranked match with the camera referee? Go to Battle</Text>
+        <Text style={[type.small, { color: color.accent }]}>Want the camera to count your reps? Go to Battle</Text>
       </Pressable>
     </Screen>
   );

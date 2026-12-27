@@ -150,6 +150,8 @@ export default function Settings() {
         <Text style={type.label}>Account</Text>
         <Button variant="secondary" label="Edit my details" onPress={() => router.push('/edit-details')} />
         <Button variant="secondary" label="Goal and training days" onPress={() => router.push('/checkin')} />
+        {/* No Food tab any more: this keeps meals already logged within reach. */}
+        <Button variant="secondary" label="Food log" onPress={() => router.push('/food')} />
         <Button variant="secondary" label="Sign out" onPress={signOut} />
         {del === 'closed' ? (
           <Button variant="secondary" label="Delete account and data" onPress={() => setDel('open')} />

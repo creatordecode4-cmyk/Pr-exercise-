@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { color, font, glass, radius, touch } from '../theme';
+import { PressScale } from './PressScale';
+import { color, font, glass, radius, shadow, touch } from '../theme';
 
 type Props = {
   label: string;
@@ -25,14 +26,16 @@ export function Button({ label, onPress, variant = 'primary', big, icon, style, 
       </Text>
     </View>
   );
-  const box: ViewStyle = { minHeight: big ? touch * 1.5 : touch + 8, borderRadius: radius.md, justifyContent: 'center', paddingHorizontal: 20 };
+  const box: ViewStyle = { minHeight: big ? touch * 1.5 : touch + 8, borderRadius: radius.pill, justifyContent: 'center', paddingHorizontal: 20 };
 
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="button"
       accessibilityLabel={a11yLabel ?? label}
       onPress={onPress}
-      style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }, style]}
+      style={style}
+      // Glow only on a main button that does something right now (not while it says "Saving…").
+      inner={[{ borderRadius: radius.pill }, primary && onPress ? { boxShadow: shadow.glow } : null]}
     >
       {primary ? (
         <LinearGradient colors={color.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={box}>
@@ -43,6 +46,6 @@ export function Button({ label, onPress, variant = 'primary', big, icon, style, 
           {inner}
         </View>
       )}
-    </Pressable>
+    </PressScale>
   );
 }

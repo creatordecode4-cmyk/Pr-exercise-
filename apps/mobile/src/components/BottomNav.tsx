@@ -1,19 +1,18 @@
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, font, radius, TAB_HEADER, touch } from '../theme';
+import { PressScale } from './PressScale';
+import { color, font, radius, shadow, TAB_HEADER, touch } from '../theme';
 
 type Icon = keyof typeof Ionicons.glyphMap;
 
-// href null = screen not built yet (later phase). Shown disabled, not hidden, so the nav keeps its shape.
-const ITEMS: { label: string; icon: Icon; href: '/home' | '/train' | '/battle' | '/food' | null }[] = [
-  // Same icon as each screen's header (TAB_HEADER), outline style in the bar.
-  { label: 'Home', icon: `${TAB_HEADER.home.icon}-outline`, href: '/home' },
-  { label: 'Train', icon: `${TAB_HEADER.train.icon}-outline`, href: '/train' },
-  { label: 'Battle', icon: `${TAB_HEADER.battle.icon}-outline`, href: '/battle' },
-  { label: 'Food', icon: `${TAB_HEADER.food.icon}-outline`, href: '/food' },
-  { label: 'Ranks', icon: 'trophy-outline', href: null },
+// Only screens that exist. Battle is the round lime button.
+const ITEMS: { label: string; icon: Icon; href: '/home' | '/train' | '/battle' | '/settings' }[] = [
+  { label: 'Home', icon: TAB_HEADER.home.icon, href: '/home' },
+  { label: 'Workout', icon: TAB_HEADER.train.icon, href: '/train' },
+  { label: 'Battle', icon: TAB_HEADER.battle.icon, href: '/battle' },
+  { label: 'Profile', icon: 'person', href: '/settings' },
 ];
 
 export function BottomNav() {
@@ -28,31 +27,35 @@ export function BottomNav() {
         paddingBottom: Math.max(bottom, 8),
         paddingHorizontal: 8,
         backgroundColor: color.surfaceRaised,
+        borderTopWidth: 1,
+        borderTopColor: color.cardBorder,
       }}
     >
       {ITEMS.map(({ label, icon, href }) => {
         const active = href === path;
-        const tint = active ? color.accent : href ? color.muted : color.disabled;
+        const round = href === '/battle';
         return (
-          <Pressable
-            key={label}
+          <PressScale
+            key={href}
             accessibilityRole="tab"
-            accessibilityLabel={href ? label : `${label}, coming soon`}
-            accessibilityState={{ selected: active, disabled: !href }}
-            disabled={!href || active}
-            onPress={() => href && router.replace(href)}
-            style={{
-              flex: 1,
-              minHeight: touch + 8,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: radius.md,
-              backgroundColor: active ? color.accentSoft : 'transparent',
-            }}
+            accessibilityLabel={label}
+            accessibilityState={{ selected: active }}
+            disabled={active}
+            onPress={() => router.replace(href)}
+            style={{ flex: 1 }}
+            inner={{ minHeight: touch + 8, alignItems: 'center', justifyContent: 'center', gap: 2 }}
           >
-            <Ionicons name={icon} size={22} color={tint} />
-            <Text style={{ fontFamily: font.bodyBold, fontSize: 11, marginTop: 2, color: tint }}>{label}</Text>
-          </Pressable>
+            {round ? (
+              <View style={{ width: 36, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: color.accentFill, boxShadow: shadow.glow }}>
+                <Ionicons name={icon} size={20} color={color.onAccent} />
+              </View>
+            ) : (
+              <View style={{ height: 36, justifyContent: 'center' }}>
+                <Ionicons name={active ? icon : (`${icon}-outline` as Icon)} size={24} color={active ? color.accent : color.muted} />
+              </View>
+            )}
+            <Text style={{ fontFamily: font.bodyBold, fontSize: 11, color: active ? color.accent : color.muted }}>{label}</Text>
+          </PressScale>
         );
       })}
     </View>

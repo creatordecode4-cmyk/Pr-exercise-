@@ -3,7 +3,7 @@ import { Stack, router, useRootNavigationState, useSegments } from 'expo-router'
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { BarlowCondensed_700Bold, BarlowCondensed_800ExtraBold } from '@expo-google-fonts/barlow-condensed';
-import { PlusJakartaSans_400Regular, PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans';
+import { PlusJakartaSans_400Regular, PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold_Italic } from '@expo-google-fonts/plus-jakarta-sans';
 import { InstrumentSerif_400Regular_Italic } from '@expo-google-fonts/instrument-serif';
 import { themes } from '@pr/core';
 import { color } from '../theme';
@@ -21,6 +21,7 @@ export default function RootLayout() {
     BarlowCondensed_800ExtraBold,
     PlusJakartaSans_400Regular,
     PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold_Italic,
     InstrumentSerif_400Regular_Italic,
   });
   useEffect(listenForTaps, []);

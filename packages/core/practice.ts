@@ -2,7 +2,7 @@
 // Self-reported reps / seconds: never XP, never rank, never matchmaking, nothing is sent anywhere.
 // Pure: the phone screen reads and writes storage; these helpers only shape the data.
 // Same storage shapes as the web page's device copy (apps/web/lib/plan/store.ts), so the two stay readable alike.
-import { LEVEL_PLANS, WARM_UP, isPlanDay, isPlanLevel, practiceStreak, type PlanDayNo, type PlanLevel, type PlanResults } from './plan/levels.ts';
+import { LEVEL_PLANS, WARM_UP, exerciseMet, isPlanDay, isPlanLevel, practiceStreak, type LevelDay, type PlanDayNo, type PlanLevel, type PlanResults } from './plan/levels.ts';
 import { CATALOG } from './catalog.ts';
 import { localToday } from './dates.ts';
 import type { RecentSet } from './bot.ts';
@@ -18,7 +18,7 @@ export const practiceDraftKey = (level: PlanLevel) => `${PRACTICE_DRAFT_KEY}.${l
 export const MAX_PRACTICE_SESSIONS = 120;
 
 /** One line under the Train title: what this tab is, and where ranked camera matches live. */
-export const TRAIN_NOTE = 'No camera: you count your own reps. No XP, no rank, saved on this phone only. Ranked camera matches are in Battle.';
+export const TRAIN_NOTE = 'No camera: you count your own reps. No XP, no rank, saved on this phone only. Camera practice vs a BOT is in Battle.';
 
 export type PracticeSession = { at: string; level: PlanLevel; day: PlanDayNo; goalMet: boolean; results: PlanResults; synced: boolean };
 
@@ -117,3 +117,17 @@ export function phoneBests(recent: Readonly<Record<string, readonly RecentSet[]>
   }
   return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/**
+ * Which exercise the pinned Workout Plan button opens: the first unfinished one after the open one, else the first
+ * unfinished one. null = every set of every exercise is ticked, so the button becomes "Finish session".
+ */
+export function nextUp(list: readonly { key: string; sets: number }[], checks: Readonly<Record<string, readonly boolean[]>>, openKey: string | null): string | null {
+  const left = (e: { key: string; sets: number }) => Array.from({ length: e.sets }, (_, i) => checks[e.key]?.[i]).some((c) => !c);
+  const at = list.findIndex((e) => e.key === openKey);
+  return (list.slice(at + 1).find(left) ?? list.find(left))?.key ?? null;
+}
+
+/** Real numbers for today: exercises whose target is reached, out of all of today's. */
+export const dayDone = (day: LevelDay, results: PlanResults) =>
+  ({ done: day.exercises.filter((ex) => exerciseMet(ex, results[ex.key])).length, total: day.exercises.length });

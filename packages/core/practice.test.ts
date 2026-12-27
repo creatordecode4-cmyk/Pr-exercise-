@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  addSession, draftFor, parseSessions, phoneBests, sessionStreak, MAX_PRACTICE_SESSIONS, TRAIN_NOTE,
+  addSession, dayDone, draftFor, nextUp, parseSessions, phoneBests, sessionStreak, MAX_PRACTICE_SESSIONS, TRAIN_NOTE,
   PRACTICE_STATE_KEY, PRACTICE_SESSIONS_KEY, PRACTICE_DRAFT_KEY, type PracticeSession,
 } from './practice.ts';
+import { planDay, setTarget } from './plan/levels.ts';
 
 const s = (at: string, results: PracticeSession['results'], o: Partial<PracticeSession> = {}): PracticeSession =>
   ({ at, level: 'beginner', day: 1, goalMet: true, results, synced: false, ...o });
@@ -84,4 +85,24 @@ test('sessionStreak: finished sessions by local day; two in a day = 1, rest days
   assert.equal(sessionStreak([day(10), day(12), day(15), day(17, 8)], now), 4);
   assert.equal(sessionStreak([day(16, 23), day(17, 0)], now), 2, 'local days, not 24 hours');
   assert.equal(sessionStreak([day(13)], now), 0, 'four days ago: over');
+});
+
+test('nextUp: walks forward from the open exercise, comes back to skipped ones, null only when all sets are ticked', () => {
+  const list = [{ key: 'warm', sets: 1 }, { key: 'push', sets: 2 }, { key: 'squat', sets: 1 }];
+  assert.equal(nextUp(list, {}, null), 'warm');
+  assert.equal(nextUp(list, {}, 'warm'), 'push', 'a skipped warm-up does not block');
+  assert.equal(nextUp(list, { push: [true] }, 'warm'), 'push', 'one of two sets is not finished');
+  assert.equal(nextUp(list, { squat: [true] }, 'push'), 'warm', 'wraps to what was skipped');
+  assert.equal(nextUp(list, { warm: [true], push: [true, true] }, 'squat'), 'squat', 'only the open one is left');
+  assert.equal(nextUp(list, { warm: [true], push: [true, true], squat: [true] }, 'squat'), null);
+  assert.equal(nextUp(list, { warm: [true], push: [true, false], squat: [true] }, null), 'push', 'an unticked set counts as left');
+});
+
+test('dayDone: only exercises whose target is reached count', () => {
+  const day = planDay('beginner', 1);
+  assert.deepEqual(dayDone(day, {}), { done: 0, total: day.exercises.length });
+  const first = day.exercises[0];
+  const full = Array.from({ length: first.sets }, (_, i) => setTarget(first, i));
+  assert.equal(dayDone(day, { [first.key]: full }).done, 1);
+  assert.equal(dayDone(day, { [first.key]: full.map((v) => v - 1) }).done, 0);
 });

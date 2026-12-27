@@ -58,10 +58,10 @@
         {
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
-          "backgroundColor": "#E8ECFF",
+          "backgroundColor": "#030405",
           "dark": {
             "image": "./assets/splash-icon.png",
-            "backgroundColor": "#0B0C0E"
+            "backgroundColor": "#030405"
           }
         }
       ],
@@ -74,7 +74,7 @@
       ]
     ],
     "scheme": "prexercise",
-    "backgroundColor": "#E8ECFF",
+    "backgroundColor": "#030405",
     "extra": {
       "eas": {
         "projectId": "2489dce3-d127-4ee7-8a89-fed4622d58b8"
