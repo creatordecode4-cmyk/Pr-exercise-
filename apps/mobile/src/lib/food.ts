@@ -6,8 +6,10 @@ import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { newItem, sumMeals, type Macros, type MealItem, type MealLabel } from '@pr/core';
-import { loadMeals, logMeal as logMealIn, midnight, type MealRow } from '@pr/data';
+import { localToday, mealsByDay, newItem, SCAN_FALLBACK, scanMessage, ZERO, type FoodHistoryDay, type Macros, type MealItem, type MealLabel } from '@pr/core';
+import {
+  deleteMeal as deleteMealIn, loadMeal as loadMealIn, loadMeals, logMeal as logMealIn, midnight, updateMeal as updateMealIn, type MealRow, type SavedMeal,
+} from '@pr/data';
 import { supabase } from './supabase';
 
 const need = () => {
@@ -42,7 +44,6 @@ export const hasFoodConsent = async () => (await AsyncStorage.getItem(CONSENT_KE
 export const giveFoodConsent = () => AsyncStorage.setItem(CONSENT_KEY, 'yes');
 
 export type ScanResult = { ok: true; scanId: string; items: MealItem[] } | { ok: false; message: string };
-const SCAN_FALLBACK = 'We could not read this meal right now. Add the items by hand below.';
 
 /** Never throws: any failure becomes a friendly message, and the screen switches to manual add. */
 export async function scanPhoto(photo: Photo, keep: boolean): Promise<ScanResult> {
@@ -52,12 +53,13 @@ export async function scanPhoto(photo: Photo, keep: boolean): Promise<ScanResult
     });
     // Non-2xx (rate limit, too large...): the server still sends a friendly message in the body.
     let body = data;
-    if (error) body = await (error as { context?: Response }).context?.json?.().catch(() => null);
+    const res = error ? (error as { context?: Partial<Response> }).context : undefined;
+    if (error) body = await res?.json?.().catch(() => null);
     track('food.scanned', { ok: body?.ok === true, kept: keep, reason: typeof body?.reason === 'string' ? body.reason : 'none' });
     if (body?.ok === true && Array.isArray(body.items) && typeof body.scan_id === 'string') {
       return { ok: true, scanId: body.scan_id, items: body.items.map(newItem) };
     }
-    return { ok: false, message: typeof body?.message === 'string' ? body.message : SCAN_FALLBACK };
+    return { ok: false, message: scanMessage(res?.status ?? null, body) };
   } catch {
     return { ok: false, message: SCAN_FALLBACK };
   }
@@ -67,23 +69,25 @@ export async function scanPhoto(photo: Photo, keep: boolean): Promise<ScanResult
 
 export const logMeal = (label: MealLabel, items: MealItem[], scanId: string | null) => logMealIn(need(), label, items, scanId);
 
-export async function deleteMeal(id: string) {
-  const { error } = await need().from('meals').delete().eq('id', id);
-  if (error) throw new Error(error.message);
-}
+export const loadMeal = (id: string) => loadMealIn(need(), id);
+export const updateMeal = (before: SavedMeal, label: MealLabel, items: MealItem[]) => updateMealIn(need(), before, label, items);
+export const deleteMeal = (id: string) => deleteMealIn(need(), id);
 
-export type { MealRow } from '@pr/data';
-export type FoodDay = { meals: MealRow[]; totals: Macros };
+export type { MealRow, SavedMeal } from '@pr/data';
+/** Days shown in the meal history, today included. */
+export const HISTORY_DAYS = 7;
+export type FoodLog = { meals: MealRow[]; totals: Macros; /** The days before today that have meals, newest first. */ earlier: FoodHistoryDay[] };
 
-/** Today's meals (local midnight onwards) and their totals. Reloads on focus. */
-export function useFoodToday(me: string | undefined) {
-  const [data, setData] = useState<FoodDay | null>(null);
+/** Today's meals (the phone's local day) with their totals, and the last days. Reloads on focus. */
+export function useFoodLog(me: string | undefined) {
+  const [data, setData] = useState<FoodLog | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
     if (!me || !supabase) return;
     try {
-      const meals = await loadMeals(supabase, midnight());
-      setData({ meals, totals: sumMeals(meals) });
+      const days = mealsByDay(await loadMeals(supabase, midnight(HISTORY_DAYS - 1)));
+      const today = days.find((d) => d.date === localToday());
+      setData({ meals: today?.meals ?? [], totals: today?.totals ?? ZERO, earlier: days.filter((d) => d !== today) });
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

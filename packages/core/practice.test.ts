@@ -57,12 +57,14 @@ test('addSession keeps the newest sessions only', () => {
 });
 
 test('draft is only restored for the same level and day', () => {
-  const d = { level: 'beginner', day: 2, results: { pushup: [4, null] }, checked: { pushup: [true, false] } };
-  assert.deepEqual(draftFor(d, 'beginner', 2), d);
-  assert.equal(draftFor(d, 'beginner', 1), null);
-  assert.equal(draftFor(d, 'advanced', 2), null);
-  assert.equal(draftFor(null, 'beginner', 2), null);
-  assert.equal(draftFor({ ...d, checked: 'x' }, 'beginner', 2), null);
+  const on = '2026-12-22', d = { date: on, level: 'beginner', day: 2, results: { pushup: [4, null] }, checked: { pushup: [true, false] } };
+  assert.deepEqual(draftFor(d, 'beginner', 2, on), d);
+  assert.equal(draftFor(d, 'beginner', 1, on), null);
+  assert.equal(draftFor(d, 'advanced', 2, on), null);
+  assert.equal(draftFor(null, 'beginner', 2, on), null);
+  assert.equal(draftFor({ ...d, checked: 'x' }, 'beginner', 2, on), null);
+  assert.equal(draftFor(d, 'beginner', 2, '2026-12-29'), null, 'last Tuesday\'s ticks are not this Tuesday\'s');
+  assert.equal(draftFor({ ...d, date: undefined }, 'beginner', 2, on), null, 'a draft without a date');
 });
 
 test('same storage keys as the web device copy', () => {

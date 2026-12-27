@@ -7,6 +7,7 @@ export * as referee from './referee';
 export * from './dates';
 export * from './plan';
 export * from './plan/levels';
+export * from './plan/week';
 export * from './journey';
 export * from './nutrition';
 export * from './battle';

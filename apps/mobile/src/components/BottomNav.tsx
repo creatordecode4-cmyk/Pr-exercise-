@@ -7,11 +7,12 @@ import { color, font, radius, shadow, TAB_HEADER, touch } from '../theme';
 
 type Icon = keyof typeof Ionicons.glyphMap;
 
-// Only screens that exist. Battle is the round lime button.
-const ITEMS: { label: string; icon: Icon; href: '/home' | '/train' | '/battle' | '/settings' }[] = [
+// Only screens that exist. Battle is the round lime button in the middle.
+const ITEMS: { label: string; icon: Icon; href: '/home' | '/train' | '/battle' | '/food' | '/settings' }[] = [
   { label: 'Home', icon: TAB_HEADER.home.icon, href: '/home' },
   { label: 'Workout', icon: TAB_HEADER.train.icon, href: '/train' },
   { label: 'Battle', icon: TAB_HEADER.battle.icon, href: '/battle' },
+  { label: 'Food', icon: TAB_HEADER.food.icon, href: '/food' },
   { label: 'Profile', icon: 'person', href: '/settings' },
 ];
 

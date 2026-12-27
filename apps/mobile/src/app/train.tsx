@@ -1,5 +1,5 @@
-// Workout Plan: today's practice from the level plan (Beginner / Intermediate / Advanced), Day 1 -> 2 -> 3 -> repeat.
-// Same plan as the web "Start workout". NO camera: you tick each set and enter what you really did (self-reported).
+// Workout Plan: today's practice from the level plan (Beginner / Intermediate / Advanced), by the phone's local date:
+// Monday, Tuesday and Wednesday train, Thursday to Sunday rest. NO camera: you tick each set and enter what you really did (self-reported).
 // No XP, no rank, no network: everything is saved on this phone only. Camera practice vs a BOT lives in Battle.
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
@@ -7,9 +7,10 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
-  clampAmount, exerciseMet, finishAtLevel, formatSeconds, goalMet, isPlanLevel, LEVEL_UP_STREAK, nextLevel, nextUp, phoneBests, PLAN_LEVEL_NAME, PLAN_LEVELS, planDay,
-  PRACTICE_LABEL, progressText, SAFETY_NOTE, sessionStreak, setTarget, switchLevel, targetText, tickedResults, TRAIN_NOTE, WARM_UP, WEIGHT_SAFETY,
-  type LevelProgress, type LevelState, type PhoneBest, type PlanExercise, type PlanLevel, type PlanResults, type PracticeSession,
+  clampAmount, doneOn, exerciseMet, finishAtLevel, formatSeconds, goalMet, LEVEL_UP_STREAK, lockInfo, nextLevel, nextUp, nextWorkout, nextWorkoutLine, phoneBests,
+  PLAN_LEVEL_NAME, PLAN_LEVELS, planDay, PRACTICE_LABEL, progressText, SAFETY_NOTE, scheduledDay, sessionStreak, setTarget, switchLevel, targetText, tickedResults,
+  TRAIN_NOTE, WARM_UP, WEEKDAY_NAMES, weekday, WEIGHT_SAFETY,
+  type LevelProgress, type LevelState, type NextWorkout, type PhoneBest, type PlanExercise, type PlanLevel, type PlanResults, type PracticeSession,
 } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
@@ -17,9 +18,8 @@ import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { ProgressBar } from '../components/ProgressBar';
-import { clearDraft, loadDraft, loadPractice, recordPractice, saveDraft, saveProgress } from '../lib/practice';
+import { clearDraft, loadDraft, loadPractice, recordPractice, saveDraft, saveProgress, useWorkoutDate } from '../lib/practice';
 import { allRecentSets } from '../lib/sets';
-import { useAuth } from '../lib/auth';
 import { activeTheme, color, font, glass, radius, space, touch, type } from '../theme';
 
 type Sets = Record<string, number[]>;
@@ -177,7 +177,26 @@ function PhoneBests({ list }: { list: PhoneBest[] | null }) {
   );
 }
 
-type Finished = { met: boolean; missed: string[]; after: LevelState; leveledUp: boolean; streak: number };
+/** Shown when a locked level is tapped: how to open it, and how far you are. Real numbers from this phone's sessions. */
+function LockCard({ progress, level }: { progress: LevelProgress; level: PlanLevel }) {
+  const lock = lockInfo(progress, level);
+  if (!lock) return null;
+  const count = `${lock.done}/${LEVEL_UP_STREAK} sessions`;
+  return (
+    <GlassCard style={{ gap: space.sm }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+        <Ionicons name="lock-closed" size={18} color={color.accent} />
+        <Text style={[type.body, { fontFamily: font.bodyBold }]} accessibilityLiveRegion="polite">{PLAN_LEVEL_NAME[level]} is locked · {count}</Text>
+      </View>
+      <ProgressBar value={lock.done} max={LEVEL_UP_STREAK} label={`${count} to unlock ${PLAN_LEVEL_NAME[level]}`} />
+      <Text style={type.small}>
+        {lock.first ? `Unlock ${PLAN_LEVEL_NAME[lock.from]} first. Then hit` : 'Hit'} every target in {LEVEL_UP_STREAK} {PLAN_LEVEL_NAME[lock.from]} sessions in a row. A missed target starts the count again.
+      </Text>
+    </GlassCard>
+  );
+}
+
+type Finished = { met: boolean; missed: string[]; after: LevelState; leveledUp: boolean; streak: number; next: NextWorkout };
 
 function FinishView({ f, onAgain }: { f: Finished; onAgain: () => void }) {
   return (
@@ -188,21 +207,20 @@ function FinishView({ f, onAgain }: { f: Finished; onAgain: () => void }) {
       </View>
       <GlassCard style={{ gap: space.sm }}>
         {f.leveledUp
-          ? <Text style={type.body}><Text style={{ fontFamily: font.bodyBold }}>Level up!</Text> You’re now {PLAN_LEVEL_NAME[f.after.level]}. Next time starts at Day {f.after.nextDay}.</Text>
+          ? <Text style={type.body}><Text style={{ fontFamily: font.bodyBold }}>Level up!</Text> {PLAN_LEVEL_NAME[f.after.level]} is unlocked, and it stays unlocked.</Text>
           : <Text style={type.body}><Text style={{ fontFamily: font.bodyBold }}>{PLAN_LEVEL_NAME[f.after.level]}</Text> · {progressText(f.after)}</Text>}
         {!f.met && f.missed.length > 0 && <Text style={type.small}>Below target: {f.missed.join(', ')}. The count goes back to 0, your level stays.</Text>}
         {f.met && !f.leveledUp && f.after.level !== 'advanced' && <Text style={type.small}>Hit every target 3 sessions in a row to move up.</Text>}
-        <Text style={type.small}>Next: Day {f.after.nextDay} of 3 · Practice streak: {f.streak} {f.streak === 1 ? 'day' : 'days'}</Text>
+        <Text style={type.small}>{nextWorkoutLine(f.next, f.after.level)} · Practice streak: {f.streak} {f.streak === 1 ? 'day' : 'days'}</Text>
         <Text style={type.small} accessibilityLiveRegion="polite">Saved on this phone.</Text>
         <Text style={type.small}>Practice is self-reported, so it doesn’t change your rank.</Text>
       </GlassCard>
-      <Button label="See next session" onPress={onAgain} />
+      <Button label="Back to Workout Plan" onPress={onAgain} />
     </Screen>
   );
 }
 
 export default function Train() {
-  const { profile } = useAuth();
   const [progress, setProgress] = useState<LevelProgress | null>(null);
   const state = progress?.current;
   const [sessions, setSessions] = useState<PracticeSession[]>([]);
@@ -213,6 +231,12 @@ export default function Train() {
   const [error, setError] = useState<string | null>(null);
   const [finished, setFinished] = useState<Finished | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [lockedTap, setLockedTap] = useState<PlanLevel | null>(null);
+  const started = Object.values(checks).some((c) => c.some(Boolean));
+  const date = useWorkoutDate(started);
+  const no = scheduledDay(date);
+  /** The date the sets on screen belong to. */
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const listTop = useRef(0);
   const tops = useRef<Record<string, number>>({});
@@ -220,26 +244,28 @@ export default function Train() {
   useEffect(() => {
     let live = true;
     (async () => {
-      const [p, recent] = await Promise.all([loadPractice(isPlanLevel(profile?.level) ? profile.level : undefined), allRecentSets()]);
-      const d = await loadDraft(p.progress.current.level, p.progress.current.nextDay);
+      const [p, recent] = await Promise.all([loadPractice(), allRecentSets()]);
+      const d = no && await loadDraft(p.progress.current.level, no, date);
       if (!live) return;
-      setSets((d?.results ?? {}) as Sets);
-      setChecks(d?.checked ?? {});
+      setSets((d ? d.results : {}) as Sets);
+      setChecks(d ? d.checked : {});
+      setOpenKey(null);
       setSessions(p.sessions);
       setBests(phoneBests(recent, p.sessions));
       setProgress(p.progress);
+      setLoadedFor(date);
     })();
     return () => { live = false; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [date, no]);
 
   // Keep the in-progress sets if the app is closed mid-session.
   useEffect(() => {
-    if (!state || (!Object.keys(sets).length && !Object.keys(checks).length)) return;
-    void saveDraft({ level: state.level, day: state.nextDay, results: sets as PlanResults, checked: checks });
+    if (!state || !no || loadedFor !== date || (!Object.keys(sets).length && !Object.keys(checks).length)) return;
+    void saveDraft({ date, level: state.level, day: no, results: sets as PlanResults, checked: checks });
   }, [sets, checks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (finished) return <FinishView f={finished} onAgain={() => setFinished(null)} />;
-  if (!progress || !state) {
+  if (!progress || !state || loadedFor !== date) {
     return (
       <Screen>
         <Header />
@@ -248,7 +274,9 @@ export default function Train() {
     );
   }
 
-  const day = planDay(state.level, state.nextDay);
+  const doneToday = doneOn(date, sessions);
+  // null = nothing to train now: a rest day, or today's workout is finished.
+  const day = no && !doneToday ? planDay(state.level, no) : null;
   const valuesOf = (ex: PlanExercise) => Array.from({ length: ex.sets }, (_, i) => sets[ex.key]?.[i] ?? setTarget(ex, i));
   const setValue = (key: string) => (i: number, v: number) =>
     setSets((s) => { const a = [...(s[key] ?? [])]; a[i] = v; return { ...s, [key]: a }; });
@@ -258,14 +286,17 @@ export default function Train() {
 
   // Another level: its own day and ticks come back as you left them.
   const pickLevel = async (level: PlanLevel) => {
-    if (busy || level === state.level) return;
+    if (busy) return;
+    if (lockInfo(progress, level)) return setLockedTap(level); // locked: say how to open it, never open it
+    setLockedTap(null);
+    if (level === state.level) return;
     setBusy(true);
     setError(null);
     const next = switchLevel(progress, level);
-    const d = await loadDraft(level, next.current.nextDay);
+    const d = no && await loadDraft(level, no, date);
     const saved = await saveProgress(next);
-    setSets((d?.results ?? {}) as Sets);
-    setChecks(d?.checked ?? {});
+    setSets((d ? d.results : {}) as Sets);
+    setChecks(d ? d.checked : {});
     setProgress(next);
     setOpenKey(null);
     setBusy(false);
@@ -273,13 +304,14 @@ export default function Train() {
   };
 
   const finish = async () => {
+    if (!day || busy) return;
     setBusy(true);
     setError(null);
     const results = tickedResults(day, sets, checks);
     const met = goalMet(day, results);
     const { progress: next, leveledUp } = finishAtLevel(progress, met);
     const after = next.current;
-    const r = await recordPractice(sessions, { level: state.level, day: state.nextDay, goalMet: met, results }, next);
+    const r = await recordPractice(sessions, { level: state.level, day: day.day, goalMet: met, results }, next);
     setBusy(false);
     if (!r.saved) {
       // Honest: nothing moves on unless the phone really stored it. The sets stay so you can try again.
@@ -290,46 +322,52 @@ export default function Train() {
     setSessions(r.sessions);
     setBests(phoneBests(await allRecentSets(), r.sessions));
     setProgress(next);
-    setSets({}); setChecks({}); setOpenKey(null);
+    setSets({}); setChecks({}); setOpenKey(null); setLockedTap(null);
     setFinished({
       met, after, leveledUp,
       missed: day.exercises.filter((ex) => !exerciseMet(ex, results[ex.key])).map((ex) => ex.name),
-      streak: sessionStreak(r.sessions),
+      streak: sessionStreak(r.sessions), next: nextWorkout(date),
     });
   };
 
-  const list = [WARM_UP, ...day.exercises];
+  const list = day ? [WARM_UP, ...day.exercises] : [];
   const next = nextUp(list, checks, openKey);
-  const started = Object.values(checks).some((c) => c.some(Boolean));
   const openNext = () => {
     if (!next) return;
     setOpenKey(next);
     // After the layout settles: the card that just closed above changes where this one starts.
     setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, listTop.current + (tops.current[next] ?? 0) - space.md), animated: true }), 80);
   };
-  const setCount = day.exercises.reduce((sum, ex) => sum + ex.sets, 0);
   const finishButton = (variant: 'primary' | 'secondary') => <Button variant={variant} label={busy ? 'Saving…' : 'Finish session'} onPress={busy ? undefined : finish} />;
   const dark = activeTheme() === 'dark';
 
   return (
     // key: its own ScrollView, not the one the loading screen mounted without a ref.
-    <Screen key="plan" scrollRef={scroll} footer={next === null ? finishButton('primary') : (
+    <Screen key="plan" scrollRef={scroll} footer={!day ? undefined : next === null ? finishButton('primary') : (
       <Button label={started || openKey ? `Next: ${list.find((ex) => ex.key === next)?.name}` : 'Start Workout'} onPress={openNext}
         icon={<Ionicons name="play" size={18} color={color.onAccent} />} />
     )}>
       <Header />
 
       <View accessibilityLabel="Level" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-        {PLAN_LEVELS.map((l) => <Chip key={l} label={PLAN_LEVEL_NAME[l]} selected={l === state.level} onPress={() => void pickLevel(l)} />)}
+        {PLAN_LEVELS.map((l) => {
+          const locked = lockInfo(progress, l) !== null;
+          return <Chip key={l} label={PLAN_LEVEL_NAME[l]} selected={l === state.level} onPress={() => void pickLevel(l)}
+            icon={locked ? <Ionicons name="lock-closed" size={13} color={color.muted} /> : undefined}
+            a11yLabel={locked ? `${PLAN_LEVEL_NAME[l]}, locked. Shows how to unlock` : undefined} />;
+        })}
       </View>
+      {lockedTap && <LockCard progress={progress} level={lockedTap} />}
 
       <GlassCard style={{ padding: 0, overflow: 'hidden' }}>
         <LinearGradient colors={[color.accentSoft, dark ? 'rgba(0,0,0,0)' : 'rgba(255,255,255,0)']} start={{ x: 1, y: 0 }} end={{ x: 0, y: 1 }} style={{ padding: space.lg, gap: space.sm }}>
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', right: -14, top: -10, opacity: 0.16 }}>
-            <Ionicons name="barbell" size={150} color={color.accent} />
+            <Ionicons name={day ? 'barbell' : no ? 'checkmark-circle' : 'moon'} size={150} color={color.accent} />
           </View>
-          <Text style={[type.small, { color: color.text }]}>Day {state.nextDay} of 3 · {PLAN_LEVEL_NAME[state.level]}</Text>
-          <Text style={type.title}>{day.title}</Text>
+          <Text style={[type.small, { color: color.text }]}>{WEEKDAY_NAMES[weekday(date)]} · {PLAN_LEVEL_NAME[state.level]}</Text>
+          <Text style={type.title} accessibilityRole="header">{day ? day.title : no ? 'Done for today' : 'Rest day'}</Text>
+          {!day && <Text style={[type.body, { fontFamily: font.bodyBold }]}>{nextWorkoutLine(nextWorkout(date), state.level)}</Text>}
+          {!day && !no && <Text style={type.small}>Muscles grow while you rest. Rest days don’t break your streak.</Text>}
           <Text style={[type.small, { color: color.text }]}>{progressText(state)}</Text>
           {nextLevel(state.level) && (
             <>
@@ -341,24 +379,28 @@ export default function Train() {
         </LinearGradient>
       </GlassCard>
 
-      <View style={{ gap: 2 }}>
-        <Text style={[type.body, { fontFamily: font.bodyBold, fontSize: 18 }]} accessibilityRole="header">Today’s Routine</Text>
-        <Text style={type.small}>{day.exercises.length} exercises · {setCount} sets · {PRACTICE_LABEL}</Text>
-      </View>
+      {day && (
+        <View style={{ gap: 2 }}>
+          <Text style={[type.body, { fontFamily: font.bodyBold, fontSize: 18 }]} accessibilityRole="header">Today’s Routine</Text>
+          <Text style={type.small}>{day.exercises.length} exercises · {day.exercises.reduce((sum, ex) => sum + ex.sets, 0)} sets · {PRACTICE_LABEL}</Text>
+        </View>
+      )}
 
-      <View onLayout={(e) => { listTop.current = e.nativeEvent.layout.y; }}>
-        {list.map((ex, i) => (
-          <ExerciseCard key={`${state.level}-${state.nextDay}-${ex.key}`} ex={ex} level={state.level} counted={ex !== WARM_UP} values={valuesOf(ex)}
-            checks={checks[ex.key] ?? []} setValue={setValue(ex.key)} setCheck={setCheck(ex.key)} last={i === list.length - 1}
-            open={openKey === ex.key} onToggle={() => setOpenKey(openKey === ex.key ? null : ex.key)} onTop={(y) => { tops.current[ex.key] = y; }} />
-        ))}
-      </View>
+      {day && (
+        <View onLayout={(e) => { listTop.current = e.nativeEvent.layout.y; }}>
+          {list.map((ex, i) => (
+            <ExerciseCard key={`${state.level}-${date}-${ex.key}`} ex={ex} level={state.level} counted={ex !== WARM_UP} values={valuesOf(ex)}
+              checks={checks[ex.key] ?? []} setValue={setValue(ex.key)} setCheck={setCheck(ex.key)} last={i === list.length - 1}
+              open={openKey === ex.key} onToggle={() => setOpenKey(openKey === ex.key ? null : ex.key)} onTop={(y) => { tops.current[ex.key] = y; }} />
+          ))}
+        </View>
+      )}
 
       {error && <Text style={[type.small, { color: color.red }]} accessibilityLiveRegion="assertive">{error}</Text>}
-      {next !== null && finishButton('secondary')}
+      {day && next !== null && finishButton('secondary')}
 
       <GlassCard style={{ gap: space.sm }}>
-        <Text style={type.small}>Tick each set when you finish it and set the number you really did. Goal met = every exercise reaches the low end of its target. {SAFETY_NOTE}</Text>
+        {day && <Text style={type.small}>Tick each set when you finish it and set the number you really did. Goal met = every exercise reaches the low end of its target. {SAFETY_NOTE}</Text>}
         <Text style={type.small}>{TRAIN_NOTE}</Text>
         {state.level === 'advanced' && <Text style={[type.small, { color: color.text }]}><Text style={{ fontFamily: font.bodyBold }}>Weights:</Text> {WEIGHT_SAFETY}</Text>}
       </GlassCard>

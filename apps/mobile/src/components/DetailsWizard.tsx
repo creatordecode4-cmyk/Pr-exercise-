@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Text } from 'react-native';
 import {
-  DAYS_PER_WEEK, GOALS, GOAL_LABELS, LEVELS, LEVEL_LABELS, NOT_MEDICAL_ADVICE, ONBOARDING_STEPS, PACES, SEXES, stepError,
+  DAYS_PER_WEEK, GOALS, GOAL_LABELS, LEVELS, LEVEL_LABELS, LEVEL_NOTE, NOT_MEDICAL_ADVICE, ONBOARDING_STEPS, PACES, SEXES, stepError,
   type OnboardingInput, type OnboardingStep,
 } from '@pr/core';
 import type { OnboardingErrors } from '@pr/data';
@@ -18,7 +18,7 @@ type Question = { title: string; highlight: string; note?: string } & (
 
 const QUESTIONS: Record<OnboardingStep, Question> = {
   goal: { title: 'What is your goal?', highlight: 'goal', options: GOALS.map((g) => ({ label: GOAL_LABELS[g], on: { goal: g } })) },
-  level: { title: 'What is your level?', highlight: 'level', options: LEVELS.map((l) => ({ label: LEVEL_LABELS[l], on: { level: l } })) },
+  level: { title: 'What is your level?', highlight: 'level', note: LEVEL_NOTE, options: LEVELS.map((l) => ({ label: LEVEL_LABELS[l], on: { level: l } })) },
   pace: { title: 'Pick your pace', highlight: 'pace', note: 'No countdown, no deadline. You can change it any time.',
     options: PACES.map((p) => ({ label: `${nice(p)} · ${DAYS_PER_WEEK[p]} days/week`, on: { pace: p } })) },
   pullupBar: { title: 'What equipment do you have?', highlight: 'equipment',
