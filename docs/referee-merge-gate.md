@@ -60,6 +60,15 @@ How to run what can be run today: `npm test` and `npm run referee:eval` (add `--
   hidden count** (labelled); so do dips sitting on the floor when even the hips are hidden; a confident but wrong leg guess
   can't be told from a real one; sitting back on the heels 3 m away in poor light can count now and then. Synthetic bodies
   only: no real person has been filmed with this version yet.
+- `2026.12-counting-39` (**loosens rules, BOT push-ups only**): on a real phone real push-ups counted 0, because at the
+  bottom low hips read as "sitting", or a hand was lost, and the attempt was dropped without a word. Now the top is still
+  strict, but during a rep only the shoulders are read, against the place where the hands were at the top. Looser:
+  hands and feet may be read 0.8 shoulder widths off (was 0.35) in up to half of the readings, hips about 30 cm off the
+  line (was 17) in up to half of the readings, body size 25% off for a moment (was 13%), a blink of up to 350 ms at the very bottom. **Sagging or slightly piked hips now
+  count in BOT practice.** The mean sway limit stays 12 cm: at
+  13 to 20 cm sitting back on the heels and leaning forward from sitting counted. Stricter: standing up, sitting or moving away needs a new still top. Unchanged: depth,
+  `MIN_REP_MS` 800, knees clearly seen on the floor, and `createSession` (ranked and live). An attempt that is lost or
+  never comes back up is now recorded with its reason. Synthetic bodies only: not tested on a real person.
 - New risk from fix 2, to check on real phones: if the pose model never returns the far shoulder or far hip (visibility
   under 0.5) for someone side-on, the referee now shows "Not counting: turn side-on" and counts nothing.
 - Landmark logs freeze the pose model's output. A new MediaPipe version or GPU/CPU delegate will not show up in them:

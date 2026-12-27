@@ -177,3 +177,25 @@ export function frontMove(name: string, cam: FrontCam = {}, secs = 14, fromTop =
 export const FRONT_CAMS: FrontCam[] = [1.2, 2, 3].flatMap((dist) => [0.1, 0.3, 0.6, 1].map((height) => ({ dist, height, aim: 0.5 - ((height - 0.3) / dist) * 0.8 })));
 /** An upright phone's selfie camera (about 60 degrees high) near the user: 1.5 m, 1 m and 0.85 m away, on the floor or on a box. */
 export const PHONE_CAMS: FrontCam[] = [1.5, 1, 0.85].flatMap((dist) => [0.1, 0.3, 0.5].map((height) => ({ dist, height, aspect: 9 / 16, zoom: 0.72, aim: 0.6 - ((height - 0.3) / dist) * 0.5 })));
+
+/** What a real phone's pose model does near the bottom of a push-up (the shoulders low in the picture). */
+export const BOTTOM_FAULTS = ['wrists noisy', 'wrists lost', 'wrists out of the picture', 'hands read elsewhere', 'hips read like sitting'] as const;
+export function atBottom(frames: readonly Frame[], ...faults: (typeof BOTTOM_FAULTS)[number][]): Frame[] {
+  const n = rng(9), ys = frames.map((f) => f.j.left_shoulder![1]), from = ys[0] + 0.4 * (Math.max(...ys) - ys[0]);
+  return frames.map((f) => {
+    if (f.j.left_shoulder![1] <= from) return f;
+    const j = structuredClone(f.j), sw = Math.abs(j.left_shoulder![0] - j.right_shoulder![0]), low = j.left_wrist![1];
+    for (const w of ['left_wrist', 'right_wrist'] as const) {
+      const [x, y, z, sure] = j[w]!;
+      if (faults.includes('wrists noisy')) j[w] = [x + 0.2 * sw * n(), y + 0.2 * sw * n(), z, sure];
+      if (faults.includes('wrists lost')) j[w] = [x, y, z, 0.1];
+      if (faults.includes('wrists out of the picture')) j[w] = [x, 1.2, z, sure];
+      if (faults.includes('hands read elsewhere')) j[w] = [x + 0.5 * sw, y, z, sure];
+    }
+    if (faults.includes('hips read like sitting')) {
+      for (const h of ['left_hip', 'right_hip'] as const) j[h] = [j[h]![0], low + 0.2 * sw, 0, 0.9];
+      for (const k of Object.keys(j) as Joint[]) if (/knee|ankle|heel|foot/.test(k)) j[k] = [j[k]![0], j[k]![1], 0, 0.1];
+    }
+    return { t: f.t, j };
+  });
+}

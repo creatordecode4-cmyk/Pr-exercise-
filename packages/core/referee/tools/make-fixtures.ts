@@ -4,7 +4,7 @@
 // start with "syn_", and keeps their labels.
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { LOG_FORMAT, serializeLog, type ClipLabel } from '../harness.ts';
-import { ASPECT, FPS, FRONT_CAMS, frontMove, frontSet, holdTop, PHONE_CAMS, set } from '../tests/pushup-synth.ts';
+import { ASPECT, atBottom, FPS, FRONT_CAMS, frontMove, frontSet, holdTop, PHONE_CAMS, set } from '../tests/pushup-synth.ts';
 import { scenario } from '../tests/rep-synth.ts';
 import { dropout } from '../stress.ts';
 import type { Frame } from '../types.ts';
@@ -76,7 +76,14 @@ const clips: Clip[] = [
     { name: 'bot_half_110', label: { count: 0, type: 'half', note: 'front view, elbows only to 110 degrees' }, frames: frontSet(4, undefined, { ...FRONT_CAMS[6], seed: 69 }, { bottom: 110 }) },
     { name: 'bot_bounce', label: { count: 0, type: 'bounce', note: 'front view, 0.6 s bounces, no rest' }, frames: frontSet(5, undefined, { seed: 70 }, { secs: 0.6, rest: 0 }) },
     { name: 'bot_bounce_07', label: { count: 0, type: 'bounce', note: 'front view, 0.7 s bounces with a rest' }, frames: frontSet(4, undefined, { seed: 71 }, { secs: 0.7, rest: 0.6 }) },
-    { name: 'bot_sag', label: { count: 0, type: 'sag', note: 'front view, hips 20 cm below the line' }, frames: frontSet(3, () => ({ sag: 0.2 }), { seed: 72 }) },
+    { name: 'bot_full_low_hips', label: { count: 3, type: 'full', note: 'front view, hips 20 cm below the line: counted in BOT practice only' }, frames: frontSet(3, () => ({ sag: 0.2 }), { seed: 72 }) },
+    { name: 'bot_folded', label: { count: 0, type: 'pike', note: 'front view, folded at the hips (45 cm above the line)' }, frames: frontSet(3, () => ({ pike: 0.45 }), { seed: 72 }) },
+    { name: 'bot_full_bad_bottom', label: { count: 4, type: 'full', note: 'front view, upright phone, 10 fps: at the bottom the hands jump about and the hips look like sitting' }, frames: atBottom(slow(3, frontSet(4, undefined, { ...PHONE_CAMS[1], seed: 101 })), 'wrists noisy', 'hips read like sitting'), aspect: PHONE_CAMS[0].aspect, fps: FPS / 3 },
+    { name: 'bot_full_hands_lost', label: { count: 4, type: 'full', note: 'front view, hands out of the picture at the bottom' }, frames: atBottom(frontSet(4, undefined, { ...PHONE_CAMS[4], hide: LOWER, seed: 102 }), 'wrists out of the picture'), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_half_bad_bottom', label: { count: 0, type: 'half', note: 'front view, elbows only to 115 degrees, hands jump about at the bottom' }, frames: atBottom(frontSet(4, undefined, { ...PHONE_CAMS[1], seed: 103 }, { bottom: 115 }), 'wrists noisy'), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_bounce_bad_bottom', label: { count: 0, type: 'bounce', note: 'front view, 0.6 s bounces, hands lost at the bottom' }, frames: atBottom(frontSet(5, undefined, { ...PHONE_CAMS[1], seed: 104 }, { secs: 0.6, rest: 0.3 }), 'wrists lost'), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_no_legs_nod', label: { count: 0, type: 'idle', note: 'front view, holding the top and nodding' }, frames: frontMove('nodding', { ...PHONE_CAMS[1], hide: LOWER, seed: 105 }, 8), aspect: PHONE_CAMS[0].aspect },
+    { name: 'bot_no_legs_squats', label: { count: 0, type: 'idle', note: 'front view, gets up from the push-up and squats, legs not seen' }, frames: frontMove('squats', { ...FRONT_CAMS[5], hide: LOWER, seed: 106 }, 9) },
     { name: 'bot_legs_hidden', label: { count: 3, type: 'full', note: 'front view, knees and feet not seen: counted, "Legs not checked"' }, frames: frontSet(3, undefined, { hide: /knee|ankle|heel|foot/, seed: 73 }) },
     { name: 'bot_side_on', label: { count: 0, type: 'facing', note: 'full reps, but side-on: a BOT match counts from the front only' }, frames: set(3, undefined, { seed: 74 }) },
     { name: 'bot_idle_wobble', label: { count: 0, type: 'idle', note: 'front view, holding the top, wobbling' }, frames: frontMove('wobble', { seed: 75 }, 10) },
