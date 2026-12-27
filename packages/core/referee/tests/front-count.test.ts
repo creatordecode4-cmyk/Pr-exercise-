@@ -13,7 +13,7 @@ import { whyBreakdown, WHY_TIP_FRONT } from '../explain.ts';
 import { dropout, stressVariants } from '../stress.ts';
 import { pushup } from '../exercises/index.ts';
 import type { Frame } from '../types.ts';
-import { ASPECT, FRONT_CAMS, frontMove, frontSet, NOT_PUSHUPS, PHONE_CAMS, set, type FrontCam, type Shape, type Tempo } from './pushup-synth.ts';
+import { ASPECT, FRONT_CAMS, frontMove, frontSet, NOT_PUSHUPS, PHONE_CAMS, set, type FrontCam, type Tempo } from './pushup-synth.ts';
 import { at, counted, every, half, LEGS, play, reasons, UNSEEN } from './front-help.ts';
 
 test('full push-ups from the front count exactly: any height and distance, 30 and 15 fps, 1.2 s to 3 s', () => {
@@ -66,9 +66,10 @@ test('idle and other movements: 0 counted', () => {
   for (const cam of FRONT_CAMS) for (const name of Object.keys(NOT_PUSHUPS)) assert.equal(counted(frontMove(name, cam)), 0, `${name}, ${at(cam)}`);
 });
 
-test('sagging or piked hips: 0 counted', () => {
-  for (const cam of FRONT_CAMS) for (const shape of [{ sag: 0.2 }, { pike: 0.2 }] as Shape[]) {
-    assert.deepEqual(reasons(frontSet(3, () => shape, cam)), Array(3).fill(FRONT_BODY), `${JSON.stringify(shape)}, ${at(cam)}`);
+test('low hips count in practice; a body folded at the hips does not', () => {
+  for (const cam of FRONT_CAMS) {
+    assert.deepEqual(reasons(frontSet(3, () => ({ sag: 0.2 }), cam)), [null, null, null], `low hips, ${at(cam)}`);
+    assert.deepEqual(reasons(frontSet(3, () => ({ pike: 0.45 }), cam)), Array(3).fill(FRONT_BODY), `folded, ${at(cam)}`);
   }
 });
 

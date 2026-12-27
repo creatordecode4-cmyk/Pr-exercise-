@@ -225,10 +225,45 @@
     "type": "bounce",
     "note": "front view, 0.7 s bounces with a rest"
   },
-  "syn_bot_sag": {
+  "syn_bot_full_low_hips": {
+    "count": 3,
+    "type": "full",
+    "note": "front view, hips 20 cm below the line: counted in BOT practice only"
+  },
+  "syn_bot_folded": {
     "count": 0,
-    "type": "sag",
-    "note": "front view, hips 20 cm below the line"
+    "type": "pike",
+    "note": "front view, folded at the hips (45 cm above the line)"
+  },
+  "syn_bot_full_bad_bottom": {
+    "count": 4,
+    "type": "full",
+    "note": "front view, upright phone, 10 fps: at the bottom the hands jump about and the hips look like sitting"
+  },
+  "syn_bot_full_hands_lost": {
+    "count": 4,
+    "type": "full",
+    "note": "front view, hands out of the picture at the bottom"
+  },
+  "syn_bot_half_bad_bottom": {
+    "count": 0,
+    "type": "half",
+    "note": "front view, elbows only to 115 degrees, hands jump about at the bottom"
+  },
+  "syn_bot_bounce_bad_bottom": {
+    "count": 0,
+    "type": "bounce",
+    "note": "front view, 0.6 s bounces, hands lost at the bottom"
+  },
+  "syn_bot_no_legs_nod": {
+    "count": 0,
+    "type": "idle",
+    "note": "front view, holding the top and nodding"
+  },
+  "syn_bot_no_legs_squats": {
+    "count": 0,
+    "type": "idle",
+    "note": "front view, gets up from the push-up and squats, legs not seen"
   },
   "syn_bot_legs_hidden": {
     "count": 3,

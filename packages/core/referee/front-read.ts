@@ -27,26 +27,26 @@ export const FRONT_COUNT = {
   /** At the bottom the shoulder-to-elbow height is at most this share of what it was at the top. */
   BEND: 0.85,
   /** Elbows seen in at least this share of a rep. */
-  ELBOWS_SHARE: 0.5,
+  ELBOWS_SHARE: 0.2,
   /** Knees clearly seen, feet not: knees that move down less than this share of the shoulders' way rest on the floor. */
   KNEE_STILL: 0.08,
   /** Lying, not standing or squatting: feet at most this far under the shoulders in the picture (shoulder widths). */
   FEET_DROP: 2,
   /** Hands on the floor: the wrists are not above the feet in the picture by more than this (shoulder widths). */
   HANDS_LOW: 0.2,
-  /** ...and each hand and foot stays within this of where it was at the top (shoulder widths). */
-  HANDS_MOVE: 0.35, FEET_MOVE: 0.35,
+  /** ...and each hand and foot stays within this of where it was at the top (shoulder widths), in more than MOVED_SHARE of the readings. */
+  HANDS_MOVE: 0.8, FEET_MOVE: 0.8, MOVED_SHARE: 0.5,
   /**
    * ...and the shoulders keep their size in the picture to this share: more = rocking or crouching back, not going down.
    * Close to the phone a small move changes the size more: SIZE_NEAR x shoulder width (image heights), when that is larger.
    */
-  SIZE: 0.13, SIZE_NEAR: 0.4,
+  SIZE: 0.25, SIZE_NEAR: 0.7,
   /** ...and move back from the phone, or towards it, by at most this (m): sitting back on the heels, or leaning forward from sitting. */
   SWAY_M: 0.12,
   /** Shoulder width is averaged over about this long. */
   WIDTH_MS: 300,
-  /** Hips off the shoulder-to-foot line by more than about 17 cm (shoulder widths, before perspective) = sagging or piked. */
-  HIP_LINE: 0.44,
+  /** Hips off the shoulder-to-foot line by more than about 30 cm (shoulder widths, before perspective): low hips are fine in practice, a folded body is not. */
+  HIP_LINE: 0.8,
   /** Still at the top this long before the first rep. */
   ARM_MS: 500,
   /** ...with the reach staying within this share. */
@@ -57,8 +57,16 @@ export const FRONT_COUNT = {
   DOWN_SHARE: 0.5, KNEE_READS: 2,
   /** The hip line is judged from this many readings on, knees that stay still from this share of the frames (landmarks drop out). */
   HIP_READS: 3, LEGS_SOME: 0.2,
-  /** The body in position not seen for longer than this drops the attempt. */
+  /** At the top: the body in position not seen for longer than this = start again from a still top. */
   BLIND_MS: 500,
+  /** During a rep only the shoulders are needed. Not seen for longer than this = the rep is over, and said why. */
+  LOST_MS: 1000,
+  /** Shoulders this much narrower than at the top = really turned away during a rep. */
+  TURN_SIZE: 0.6,
+  /** Arms straight again, hands somewhere else than before: the rep ends after this long. */
+  SETTLE_MS: 300,
+  /** The top is one place: shoulder height (shoulder widths) and size (share), distance to the phone (m) at most this far off. Else the person got up or moved: a new top first. */
+  BACK_Y: 0.4, BACK_SIZE: 0.15, BACK_M: 0.25,
   /** Nothing can be counted for this long: say exactly what is missing. Too close, or an arm cut off: sooner. */
   SAY_MS: 5000, SAY_CLOSE_MS: 1000,
   /**
@@ -67,6 +75,8 @@ export const FRONT_COUNT = {
    * (0.2 s of a 0.4 s bounce), so two bounces would look like one slow rep: not counted.
    */
   CROSS_MS: 100, LOW_GAP_MS: 200,
+  /** ...unless it is this short and the shoulders were at the very bottom (this share of the way up) before and after it: a blink at the bottom. */
+  BOTTOM_GAP_MS: 350, BOTTOM: 0.25,
   /** A knee, foot or hand missing for a blink of the pose model still counts as seen this long. */
   BLINK_MS: 200,
   /** The filter was made for degrees: readings in shoulder widths are scaled up for it, or it lags half a rep behind. */
@@ -91,6 +101,8 @@ export type FrontFrame = {
   legs: boolean;
   /** Shoulder width in the picture, the shoulders' height, and shoulder-to-hand distance in shoulder widths (NaN = no hand). */
   sw: number; y: number; reach: number;
+  /** The two shoulders. */
+  left: readonly [number, number, ...number[]]; right: readonly [number, number, ...number[]];
   /** Shoulder-to-elbow height, shoulder widths (NaN = an elbow not seen). */
   bend: number;
   wrists: [number, number, number, number] | null;
@@ -146,7 +158,7 @@ export function readFront(frame: Frame, aspect: number): FrontFrame | null {
     ? (ratio !== null && ratio < FRONT.PRONE_RATIO) || (feet - y) / sw > C.FEET_DROP || (hand !== null && hand < feet - C.HANDS_LOW * sw)
     : hips !== null && hand !== null && hand < hips + C.HANDS_HIPS * sw;
   const lying = hand !== null && hand > y && !turned && !upright && dist(lw!, rw!) >= C.APART * sw;
-  return { lying, atTop: lying && (hand! - y) / sw >= C.TOP_UP && reach >= C.STRAIGHT * arm, turned, upright, legs, sw, y, reach,
+  return { lying, atTop: lying && (hand! - y) / sw >= C.TOP_UP && reach >= C.STRAIGHT * arm, turned, upright, legs, sw, y, reach, left: ls, right: rs,
     bend: le && re ? ((le[1] + re[1]) / 2 - y) / sw : NaN,
     wrists: lw && rw ? [lw[0], lw[1], rw[0], rw[1]] : null,
     feet: legs ? [(la[0] + ra[0]) / 2, (la[1] + ra[1]) / 2] : null, knees: lk && rk ? (lk[1] + rk[1]) / 2 : null,

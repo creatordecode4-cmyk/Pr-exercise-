@@ -52,8 +52,10 @@ test('an unsure leg guess changes nothing: same reps as with the legs missing', 
 });
 
 test('KNOWN LIMIT: dips sitting on the floor count when the hips are not seen either', () => {
-  assert.equal(counted(frontMove('sitting, dips with the hands on the floor', {})), 0);
-  assert.ok(counted(frontMove('sitting, dips with the hands on the floor', { hide: LOWER })) > 0);
+  const dips = (cam: FrontCam, fromTop: boolean) => counted(frontMove('sitting, dips with the hands on the floor', cam, 9, fromTop));
+  assert.equal(dips(FRONT_CAMS[1], false), 0);
+  assert.ok(dips({ ...FRONT_CAMS[1], hide: LOWER }, false) > 0);
+  assert.equal(dips({ ...FRONT_CAMS[1], hide: LOWER }, true), 0, 'sitting down after a push-up position: told apart');
 });
 
 test('knee push-ups with only the knees clearly seen (feet behind them): 0 counted', () => {
