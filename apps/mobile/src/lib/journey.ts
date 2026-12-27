@@ -20,8 +20,8 @@ export function useJourney(profile: Profile | null) {
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(() => {
     if (!profile) return;
-    // Goal and training days answered on this phone change the calorie targets shown (never the server's plan).
-    loadCheckIn(profile).then((c) => loadJourney(need(), profile, c?.answers)).then((j) => { setData(j); setError(null); }, (e: Error) => setError(e.message));
+    // The user's goal and training days change the calorie targets shown (never the server's plan).
+    loadCheckIn(profile).then((c) => loadJourney(need(), profile, c.answers)).then((j) => { setData(j); setError(null); }, (e: Error) => setError(e.message));
   }, [profile]);
   useFocusEffect(reload); // also when coming back from a set: refresh streak and progress
   return { data, error, reload };

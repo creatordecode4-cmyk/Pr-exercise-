@@ -30,4 +30,7 @@ export type Profile = {
   onboarded_at: string | null;
   /** Unique handle friends add you by (set at sign-up). */
   username?: string | null;
+  /** Training days a week, and when the questions were answered. Absent until the saved_answers migration is applied. */
+  training_days?: number | null;
+  answers_at?: string | null;
 };
