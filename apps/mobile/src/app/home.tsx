@@ -17,7 +17,7 @@ import { RankEmblem } from '../components/RankEmblem';
 import { useAuth } from '../lib/auth';
 import { exerciseName, useJourney } from '../lib/journey';
 import { useTodayPlan } from '../lib/practice';
-import { useFoodLog } from '../lib/food';
+import { useFoodToday } from '../lib/food';
 import { askNow, useCheckIn } from '../lib/checkin';
 import { name as cardName, useSocial } from '../lib/battles';
 import { supabase } from '../lib/supabase';
@@ -35,7 +35,7 @@ export default function Home() {
   const plan = useTodayPlan();
   // Loading it also rolls the server's weekly plan over (Food and Edit my details use it).
   const { data: journey } = useJourney(profile);
-  const food = useFoodLog(session?.user.id);
+  const food = useFoodToday(session?.user.id);
   const { data: social } = useSocial(session?.user.id);
   // Existing users answer four short questions once (saved on this phone). Asked here, never over a battle or a set.
   const checkIn = useCheckIn(profile);
@@ -179,7 +179,7 @@ function Quick({ icon, tint, title, note, onPress }: { icon: Icon; tint: string;
   );
 }
 
-/** Food eaten today, from the meals really logged. Opens Food; the button goes straight to adding. */
+/** Food eaten today, from the food really logged. Opens Food. */
 function FoodCard({ kcal, protein, target, error }: { kcal: number | null; protein: number | null; target: number | null; error: string | null }) {
   const eaten = kcal === null ? null : `~${n(roundKcal(kcal))}${target ? ` of ${n(target)}` : ''} kcal`;
   return (
@@ -195,7 +195,7 @@ function FoodCard({ kcal, protein, target, error }: { kcal: number | null; prote
           <Ionicons name="chevron-forward" size={22} color={color.muted} />
         </View>
       </PressScale>
-      <Button variant="secondary" label="Add food" onPress={() => router.push('/food-scan?source=manual')} icon={<Ionicons name="add" size={18} color={color.text} />} />
+      <Button variant="secondary" label="Add food" onPress={() => router.replace('/food')} icon={<Ionicons name="add" size={18} color={color.text} />} />
     </GlassCard>
   );
 }

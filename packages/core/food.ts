@@ -4,7 +4,7 @@ import { localToday } from './dates.ts';
 
 /** Shown wherever scan numbers appear. Photo estimates are usually off by this much or more. */
 export const ESTIMATE = 'Estimate, about ±12 to 20%';
-/** Shown before the first scan, and as a line under the scan button. */
+/** Shown before a photo is chosen. */
 export const FOOD_CONSENT =
   'Food photos are sent to our server and to Anthropic (our AI provider) to estimate nutrition. ' +
   "We don't keep the photo unless you turn on \"Keep photo\".";
@@ -93,7 +93,8 @@ export function mealLabelAt(hour: number): MealLabel {
 // STUB: small hand-made table for manual add, typical home/restaurant portions. Values are rounded
 // estimates from common Indian (IFCT-style) and USDA-style references, not lab data. Replace with a
 // real food database (and per-100 g values) before relying on manual entries. Revisit in the nutrition phase.
-export const FOODS: (Macros & { name: string; grams: number; serving: string })[] = [
+export type Food = Macros & { name: string; grams: number; serving: string };
+export const FOODS: Food[] = [
   { name: 'Roti / chapati', serving: '1 medium', grams: 40, kcal: 110, protein_g: 3.5, carbs_g: 22, fat_g: 1 },
   { name: 'Phulka', serving: '1 small', grams: 25, kcal: 70, protein_g: 2.5, carbs_g: 14, fat_g: 0.5 },
   { name: 'Paratha (plain)', serving: '1', grams: 90, kcal: 280, protein_g: 6, carbs_g: 36, fat_g: 12 },
@@ -243,7 +244,7 @@ export function scanMessage(status: number | null, body: unknown): string {
 
 // ---------- logged meals (rows from the meals table) ----------
 
-export type MealRow = { id: string; label: MealLabel; eaten_at: string; meal_items: (Macros & { name: string })[] };
+export type MealRow = { id: string; label: MealLabel; eaten_at: string; meal_items: (Macros & { name: string; id?: string; grams?: number | null })[] };
 
 /** numeric columns can arrive as strings; Number() keeps the sums honest. */
 export function mealMacros(m: MealRow): Macros {
@@ -261,32 +262,4 @@ export function kcalByDay(ms: MealRow[], days: string[]): number[] {
     by[d] = (by[d] ?? 0) + mealMacros(m).kcal;
   }
   return days.map((d) => by[d] ?? 0);
-}
-
-export type FoodHistoryDay = { date: string; meals: MealRow[]; totals: Macros };
-/** Meals grouped by the phone's local day, newest day first; inside a day, oldest meal first. */
-export function mealsByDay(ms: readonly MealRow[]): FoodHistoryDay[] {
-  const by = new Map<string, MealRow[]>();
-  for (const m of [...ms].sort((a, b) => Date.parse(a.eaten_at) - Date.parse(b.eaten_at))) {
-    const d = localToday(new Date(m.eaten_at));
-    by.set(d, [...(by.get(d) ?? []), m]);
-  }
-  return [...by].sort(([a], [b]) => (a < b ? 1 : -1)).map(([date, meals]) => ({ date, meals, totals: sumMeals(meals) }));
-}
-
-/** A logged line opened for editing: its saved numbers are portion 1. `key` is the row's id, so the save knows which row it is. */
-export const itemFromRow = (r: Macros & { id: string; name: string; grams: number | null }): MealItem => ({
-  key: r.id, name: r.name, grams: Number(r.grams ?? 0), confidence: null, portion: 1,
-  kcal: Number(r.kcal), protein_g: Number(r.protein_g ?? 0), carbs_g: Number(r.carbs_g ?? 0), fat_g: Number(r.fat_g ?? 0),
-});
-
-/** What an edit must write: changed rows (with their id), new rows, and the ids that were removed. */
-export function mealEdits(items: MealItem[], savedIds: readonly string[]) {
-  const rows = toLogRows(items);
-  const all = items.map((it, i) => ({ key: it.key, row: rows[i] }));
-  return {
-    update: all.filter((x) => savedIds.includes(x.key)).map((x) => ({ id: x.key, ...x.row })),
-    insert: all.filter((x) => !savedIds.includes(x.key)).map((x) => x.row),
-    remove: savedIds.filter((id) => !items.some((it) => it.key === id)),
-  };
 }
