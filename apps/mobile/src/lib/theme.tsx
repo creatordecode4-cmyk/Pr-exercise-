@@ -1,8 +1,8 @@
-// Which theme the phone shows: Purple / Dark / Match phone. Saved on this phone only (AsyncStorage), never sent anywhere.
+// Which theme the phone shows: Dark (black and lime, the default) / Purple / Match phone. Saved on this phone only (AsyncStorage), never sent anywhere.
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { parseThemeMode, resolveTheme, THEME_STORAGE_KEY, type ThemeMode, type ThemeName } from '@pr/core';
+import { parseThemeMode, PHONE_DEFAULT_THEME_MODE, resolveTheme, THEME_STORAGE_KEY, type ThemeMode, type ThemeName } from '@pr/core';
 import { activeTheme, applyTheme } from '../theme';
 
 type Ctx = {
@@ -29,8 +29,8 @@ export function ThemeProvider({ children }: { children: (name: ThemeName) => Rea
 
   useEffect(() => {
     AsyncStorage.getItem(THEME_STORAGE_KEY)
-      .then((v) => setModeState(parseThemeMode(v)))
-      .catch(() => setModeState(parseThemeMode(null))); // unreadable -> the default (Purple)
+      .then((v) => setModeState(parseThemeMode(v, PHONE_DEFAULT_THEME_MODE)))
+      .catch(() => setModeState(PHONE_DEFAULT_THEME_MODE)); // unreadable -> the default (Dark)
   }, []);
 
   const setMode = useCallback(async (m: ThemeMode) => {

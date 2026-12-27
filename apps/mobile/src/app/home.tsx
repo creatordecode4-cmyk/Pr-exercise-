@@ -2,24 +2,22 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useIsFocused } from 'expo-router';
-import { battleState, isPlanLevel, GOAL_LABELS, macroTargets, opponentOf, overallRank, PLAN_LEVEL_NAME, progressText, rankFromXp, targetLine, timeLeft, type Rank } from '@pr/core';
+import { battleState, dayDone, isPlanLevel, GOAL_LABELS, opponentOf, overallRank, PLAN_LEVEL_NAME, progressText, rankFromXp, targetLine, timeLeft, type Rank } from '@pr/core';
 import { Screen } from '../components/Screen';
-import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
 import { ProgressBar } from '../components/ProgressBar';
-import { FuelCard } from '../components/FuelCard';
+import { PressScale } from '../components/PressScale';
+import { Ring } from '../components/Ring';
 import { Button } from '../components/Button';
 import { Avatar } from '../components/Avatar';
-import { Chip } from '../components/Chip';
 import { RankEmblem } from '../components/RankEmblem';
 import { useAuth } from '../lib/auth';
 import { exerciseName, useJourney } from '../lib/journey';
 import { useTodayPlan } from '../lib/practice';
 import { askNow, useCheckIn } from '../lib/checkin';
 import { name as cardName, useSocial } from '../lib/battles';
-import { useFoodToday } from '../lib/food';
 import { supabase } from '../lib/supabase';
-import { color, radius, space, type } from '../theme';
+import { color, font, radius, space, type } from '../theme';
 import { ErrorNote } from '../components/ErrorNote';
 import { TodayList } from '../components/TodayList';
 
@@ -30,10 +28,9 @@ export default function Home() {
   const name = profile?.display_name || 'there';
   const [rank, setRank] = useState<Rank | null>(null);
   const [rankError, setRankError] = useState<string | null>(null);
-  const { data: food } = useFoodToday(session?.user.id);
   const plan = useTodayPlan(isPlanLevel(profile?.level) ? profile.level : undefined);
-  // Journey (its screen is no longer linked) still gives the calorie targets.
-  const { data: j, error: jError, reload: jReload } = useJourney(profile);
+  // Not shown here, but loading it is what rolls the server's weekly plan over (Food and Edit my details use it).
+  useJourney(profile);
   const { data: social } = useSocial(session?.user.id);
   // Existing users answer four short questions once (saved on this phone). Asked here, never over a battle or a set.
   const checkIn = useCheckIn(profile);
@@ -63,41 +60,49 @@ export default function Home() {
     return () => { live = false; };
   }, [session]);
 
+  const today = plan ? dayDone(plan.day, plan.results) : null;
+
   return (
     <Screen>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
-        <View style={{ flex: 1, gap: space.xs }}>
-          <View style={{ flexDirection: 'row', minHeight: 32 }}>
-            {/* Train's practice streak, saved on this phone. No placeholder while it loads. */}
-            {plan && <Chip label={`${plan.streak}-day streak`} icon={<Ionicons name="flame-outline" size={14} color={color.red} />} />}
-          </View>
-          <Heading tab="home" oneLine text={`Hey ${name}`} highlight={name} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <View style={{ flex: 1 }}>
+          <Text style={type.title} numberOfLines={1} accessibilityRole="header">Hey {name}</Text>
+          <Text style={[type.body, { color: color.muted }]}>Ready to train today?</Text>
         </View>
-        <Pressable onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="Settings"
-          style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
-          <Avatar name={name} />
-        </Pressable>
+        <PressScale onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="Profile and settings">
+          <Avatar name={name} size={56} />
+        </PressScale>
       </View>
 
-      {/* The one main action: today's plan in Train (no camera). */}
-      <Button big label="Start workout" onPress={() => router.push('/train')}
-        icon={<Ionicons name="barbell" size={24} color={color.onAccent} />} />
-
-      <RankCard rank={rank} error={rankError} />
-
-      {/* The same session as Train, from the level plan. */}
+      {/* Today's session, exactly as the Workout Plan has it: targets reached out of today's exercises. */}
       <GlassCard style={{ gap: space.md }}>
-        <View style={{ gap: 2 }}>
-          <Text style={type.label}>{plan ? `Next up today · Day ${plan.state.nextDay} of 3` : 'Loading your plan…'}</Text>
-          {plan && <Text style={type.h2} accessibilityRole="header">{plan.day.title}</Text>}
-        </View>
-        {plan && <TodayList day={plan.day} results={plan.results} />}
-        {plan && <Text style={type.small}>{PLAN_LEVEL_NAME[plan.state.level]} · {progressText(plan.state)}</Text>}
-        {plan && mine && <Text style={type.small}>This week: {plan.trained} of {mine.days} training days</Text>}
+        {plan && today ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
+            <Ring value={today.done} max={today.total} label={`Today's goal: ${today.done} of ${today.total} exercises done`}>
+              <Text style={[type.body, { fontFamily: font.bodyBold, fontSize: 24, lineHeight: 30 }]}>{Math.round((today.done / today.total) * 100)}%</Text>
+            </Ring>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={type.small}>Today’s goal</Text>
+              <Text style={[type.body, { fontFamily: font.bodyBold, fontSize: 18, lineHeight: 24 }]}>{today.done} / {today.total} exercises</Text>
+              <Text style={type.small}>{plan.day.title} · Day {plan.state.nextDay} of 3</Text>
+            </View>
+          </View>
+        ) : <Text style={type.small}>Loading your plan…</Text>}
         {mine && <Text style={type.small}>Goal: {GOAL_LABELS[mine.goal]}{target ? ` · ${target}` : ''}</Text>}
       </GlassCard>
 
-      {invite && social ? (
+      {/* No made-up numbers while something loads or fails: a dash, and the rank card below says why. */}
+      <View style={{ flexDirection: 'row', gap: space.sm }}>
+        <Stat icon="flame" tint={color.battle} value={plan ? `${plan.streak}` : '–'} label="Day streak" />
+        <Stat icon="flash" tint={color.accent} value={rank ? rank.label : '–'} label={rank ? `${n(rank.xp)} XP` : 'Rank'} />
+        <Stat icon="calendar" tint={color.blue} value={plan ? (mine ? `${plan.trained} / ${mine.days}` : `${plan.trained}`) : '–'} label="This week" unit="training days" />
+      </View>
+
+      {/* The one main action: today's plan (no camera). */}
+      <Button big label="Start Workout" onPress={() => router.push('/train')}
+        icon={<Ionicons name="play" size={22} color={color.onAccent} />} />
+
+      {invite && social && (
         <GlassCard tone="blue" style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <Avatar name={cardName(social.cards[opponentOf(invite, social.me)])} ring="blue" />
           <View style={{ flex: 1 }}>
@@ -107,18 +112,52 @@ export default function Home() {
             </Text>
             <Text style={type.small}>{exerciseName(invite.exercise_id)} · {invite.duration_s}s · {timeLeft(invite, now)}</Text>
           </View>
-          <Button label="Open" style={{ borderRadius: radius.md }} onPress={() => router.push('/battle')} />
+          <Button label="Open" onPress={() => router.push('/battle')} />
         </GlassCard>
-      ) : (
-        <Button variant="secondary" label="1v1 Battle in the Arena" onPress={() => router.push('/battle')}
-          icon={<Ionicons name="flash-outline" size={18} color={color.text} />} />
       )}
 
-      {!j && jError && <ErrorNote what="load your calorie targets" error={jError} onRetry={jReload} />}
-      <Pressable onPress={() => router.push('/food')} accessibilityRole="link" accessibilityLabel="Open Food">
-        <FuelCard eaten={food?.totals ?? null} target={j?.targets ? macroTargets(j.targets.kcal, j.targets.proteinG) : null} />
-      </Pressable>
+      <View style={{ gap: space.md }}>
+        <Text style={[type.body, { fontFamily: font.bodyBold, fontSize: 18 }]} accessibilityRole="header">Quick Access</Text>
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <Quick icon="barbell" tint={color.accent} title="Workout Plan" note={plan ? PLAN_LEVEL_NAME[plan.state.level] : 'Your level plan'} onPress={() => router.push('/train')} />
+          <Quick icon="flash" tint={color.battle} title="Battle Mode" note="vs BOT · no XP" onPress={() => router.push('/battle')} />
+        </View>
+      </View>
+
+      <RankCard rank={rank} error={rankError} />
+
+      {plan && (
+        <GlassCard style={{ gap: space.sm }}>
+          <Text style={[type.body, { fontFamily: font.bodyBold, fontSize: 18 }]} accessibilityRole="header">Today’s exercises</Text>
+          <TodayList day={plan.day} results={plan.results} />
+          <Text style={type.small}>{PLAN_LEVEL_NAME[plan.state.level]} · {progressText(plan.state)}</Text>
+        </GlassCard>
+      )}
     </Screen>
+  );
+}
+
+type Icon = keyof typeof Ionicons.glyphMap;
+
+function Stat({ icon, tint, value, label, unit }: { icon: Icon; tint: string; value: string; label: string; /** Extra words for the screen reader. */ unit?: string }) {
+  return (
+    <GlassCard accessible accessibilityLabel={`${label}: ${value}${unit ? ` ${unit}` : ''}`} style={{ flex: 1, alignItems: 'center', gap: 2, paddingHorizontal: space.xs, paddingVertical: space.md }}>
+      <Ionicons name={icon} size={24} color={tint} />
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[type.body, { fontFamily: font.bodyBold, fontSize: 17, lineHeight: 24 }]}>{value}</Text>
+      <Text numberOfLines={1} style={[type.small, { fontSize: 12 }]}>{label}</Text>
+    </GlassCard>
+  );
+}
+
+function Quick({ icon, tint, title, note, onPress }: { icon: Icon; tint: string; title: string; note: string; onPress: () => void }) {
+  return (
+    <PressScale accessibilityRole="button" accessibilityLabel={`${title}, ${note}`} onPress={onPress} style={{ flex: 1 }}>
+      <GlassCard style={{ alignItems: 'center', gap: space.xs, borderRadius: radius.lg }}>
+        <Ionicons name={icon} size={28} color={tint} />
+        <Text style={[type.body, { fontFamily: font.bodyBold }]}>{title}</Text>
+        <Text style={[type.small, { textAlign: 'center' }]}>{note}</Text>
+      </GlassCard>
+    </PressScale>
   );
 }
 

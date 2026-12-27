@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  contrast, DEFAULT_THEME_MODE, parseThemeMode, resolveTheme, TAB_HEADER, THEME_MODES, THEME_NAMES, THEME_STORAGE_KEY, themes, touch,
+  contrast, DEFAULT_THEME_MODE, parseThemeMode, PHONE_DEFAULT_THEME_MODE, phoneThemes, resolveTheme, TAB_HEADER, THEME_MODES, THEME_NAMES, THEME_STORAGE_KEY, themes, touch,
 } from './theme.ts';
 
 const hex = (s: string) => /^#[0-9A-F]{6}$/i.test(s);
@@ -29,8 +29,7 @@ test('both themes have exactly the same token keys, none empty', () => {
   for (const n of THEME_NAMES) assert.equal(themes[n].name, n);
 });
 
-for (const n of THEME_NAMES) {
-  const c = themes[n].color;
+for (const [n, c] of [...THEME_NAMES.map((k) => [k, themes[k].color] as const), ['phone dark', phoneThemes.dark.color] as const]) {
   test(`${n}: every text colour is AA (4.5:1) on the page and on cards`, () => {
     for (const bg of [c.bg, c.surface, c.surfaceRaised]) {
       assert.ok(hex(bg), `${bg} must be solid for the maths`);
@@ -90,6 +89,16 @@ test('theme mode: default is Purple, bad or old saved values fall back to Purple
   assert.equal(resolveTheme('system', true), 'dark');
   assert.equal(resolveTheme('system', false), 'purple');
   assert.equal(resolveTheme('system', null), 'purple');
+});
+
+test('phone: black and lime by default, a saved choice still wins; the web default and dark colours do not change', () => {
+  assert.equal(PHONE_DEFAULT_THEME_MODE, 'dark');
+  assert.equal(parseThemeMode(null, PHONE_DEFAULT_THEME_MODE), 'dark');
+  assert.equal(parseThemeMode('junk', PHONE_DEFAULT_THEME_MODE), 'dark');
+  assert.equal(parseThemeMode('purple', PHONE_DEFAULT_THEME_MODE), 'purple');
+  assert.equal(phoneThemes.purple, themes.purple);
+  assert.equal(themes.dark.color.accent, '#C8F031');
+  assert.deepEqual(Object.keys(phoneThemes.dark.color).sort(), Object.keys(themes.dark.color).sort());
 });
 
 test('phone touch target is at least 48 px', () => assert.ok(touch >= 48));

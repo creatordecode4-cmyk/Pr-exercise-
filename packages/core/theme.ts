@@ -75,8 +75,11 @@ export const DEFAULT_THEME_MODE: ThemeMode = 'purple';
 /** Saved on the device only (AsyncStorage on the phone, localStorage on the web). Never sent anywhere. */
 export const THEME_STORAGE_KEY = 'pr.theme.v1';
 
-export const parseThemeMode = (v: unknown): ThemeMode =>
-  typeof v === 'string' && (THEME_MODES as readonly string[]).includes(v) ? (v as ThemeMode) : DEFAULT_THEME_MODE;
+/** The phone app opens in its black and lime look unless the user picked something else. The web keeps Purple. */
+export const PHONE_DEFAULT_THEME_MODE: ThemeMode = 'dark';
+
+export const parseThemeMode = (v: unknown, fallback: ThemeMode = DEFAULT_THEME_MODE): ThemeMode =>
+  typeof v === 'string' && (THEME_MODES as readonly string[]).includes(v) ? (v as ThemeMode) : fallback;
 
 /** The theme to draw. Match phone: dark phone -> Dark, light phone or unknown -> Purple. */
 export const resolveTheme = (mode: ThemeMode, systemDark: boolean | null): ThemeName =>
@@ -185,6 +188,29 @@ const PURPLE: ThemeTokens = {
 };
 
 export const themes: Record<ThemeName, ThemeTokens> = { purple: PURPLE, dark: DARK };
+
+/** Phone app only: Dark is black with lime GREEN and faintly outlined cards. The web keeps `themes.dark`. */
+const PHONE_DARK: ThemeTokens = {
+  ...DARK,
+  color: {
+    ...DARK.color,
+    bg: '#030405',
+    text: '#F6F8F6',
+    muted: '#A6ABA8',
+    accent: '#5CF04C',
+    accentFill: '#5CF04C',
+    accentGradient: ['#7CF65A', '#5CF04C', '#46E03F'],
+    onAccent: '#041004',
+    accentSoft: 'rgba(92,240,76,0.14)',
+    card: '#0E1013',
+    cardBorder: 'rgba(255,255,255,0.09)',
+    surface: '#0E1013',
+    surfaceRaised: '#0A0C0E',
+    scrim: 'rgba(3,4,5,0.88)',
+  },
+  shadow: { ...DARK.shadow, glow: '0 6px 22px rgba(92,240,76,0.38)' },
+};
+export const phoneThemes: Record<ThemeName, ThemeTokens> = { purple: PURPLE, dark: PHONE_DARK };
 
 /** One scale for corners, spacing and depth. The web turns these into CSS variables (apps/web/app/layout.tsx). */
 export const radius = { sm: 12, md: 16, lg: 20, xl: 28, pill: 999 } as const;

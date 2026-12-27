@@ -25,7 +25,7 @@ export function Chip({ label, selected, icon, onPress, style }: Props) {
         {
           height: HEIGHT,
           paddingHorizontal: 14,
-          borderRadius: radius.md,
+          borderRadius: radius.pill,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,
