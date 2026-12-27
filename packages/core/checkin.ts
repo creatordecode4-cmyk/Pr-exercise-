@@ -7,6 +7,9 @@ import type { PracticeSession } from './practice.ts';
 export const checkInKey = (userId: string) => `pr.checkin.v1.${userId}`;
 export const TRAINING_DAYS = [3, 4, 5, 6, 7] as const;
 export const ADULT_AGE = 18;
+/** The plan does not follow these two answers: say so where they are asked. */
+export const LEVEL_NOTE = 'Everyone starts the Workout Plan at Beginner and unlocks the next level there.';
+export const DAYS_NOTE = 'The Workout Plan trains Monday to Wednesday. This answer is for your calorie estimate.';
 export const REST_DAY_TIP = 'Keep at least 1 rest day a week. Muscles grow while you rest.';
 export const NO_REST_DAY = '7 days leaves no rest day. We advise 6 at most: rest one day, or make one day very light.';
 

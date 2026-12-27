@@ -1,12 +1,14 @@
 // Solo workouts: a level-based plan (Beginner / Intermediate / Advanced), from the owner's notebook (Beginner and
-// Intermediate) and designed by us (Advanced). A 3-day cycle: Day 1 -> Day 2 -> Day 3 -> Day 1, done whenever the user
-// wants (no fixed weekdays). Reps and seconds are SELF-REPORTED: solo sessions never earn XP, never call
+// Intermediate) and designed by us (Advanced). Three days: Day 1, 2, 3. The phone trains them on Monday, Tuesday and
+// Wednesday (plan/week.ts); the web page still goes Day 1 -> 2 -> 3 -> 1 whenever the user wants. Reps and seconds are SELF-REPORTED: solo sessions never earn XP, never call
 // finish_session and never touch rank or matchmaking. They only move the plan (and the practice streak).
 //
 // Level-up: a session is "goal met" when every exercise reaches the LOW end of its target in every set ("15-17" ->
 // 15). 3 goal-met sessions in a row at the same level -> the next level. A session that misses resets the count to 0;
-// nobody is ever moved down. New users start at Beginner. Pure; unit-tested in levels.test.ts.
+// nobody is ever moved down. Everyone starts at Beginner; the levels above are locked until earned. Pure; unit-tested in levels.test.ts.
 // Exercise keys are plain strings (no link to the exercises table or the camera catalog).
+import { daysBetween } from '../dates.ts';
+import { missedWorkout } from './week.ts';
 
 export const PLAN_LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
 export type PlanLevel = (typeof PLAN_LEVELS)[number];
@@ -16,7 +18,7 @@ export const PLAN_DAYS: readonly PlanDayNo[] = [1, 2, 3];
 
 /** Goal-met sessions in a row needed to move up a level. */
 export const LEVEL_UP_STREAK = 3;
-/** Practice streak: a session within this many days of the last one keeps the streak (2 rest days allowed). */
+/** Practice streak: a session within this many days of the last one always keeps the streak. Scheduled rest days never break it. */
 export const STREAK_GAP_DAYS = 3;
 /** Biggest number the reps / seconds steppers accept (a typo guard, not a training limit). */
 export const MAX_REPS = 300;
@@ -88,20 +90,25 @@ const T = {
   legRaise: 'Lower back pressed down; lift your legs slowly, lower without touching the floor.',
   twist: 'Lean back slightly, feet up or down; turn your shoulders, not just your arms.',
   bulgarian: 'Back foot on a chair; lower straight down, front knee over the foot.',
+  superman: 'Lie on your belly, lift your chest, arms and legs a little and hold. Look at the floor; keep it small, no jerking.',
   hangingLegRaise: 'Hang still, lift your knees or straight legs without swinging.',
 };
+
+// Without a bar the day must still be possible, or the level could never be passed. Self-reported like every set.
+const NO_BAR_BACK = { needsBar: true, alt: 'No bar: do superman raises instead (lie on your belly, lift chest and arms, lower slowly) for the same number.' };
 
 const BEGINNER: LevelPlan = {
   level: 'beginner',
   days: [
-    { day: 1, title: 'Chest', exercises: [
+    { day: 1, title: 'Chest & biceps', exercises: [
       reps('knee_pushup', 'Knee push-up', 2, 15, 15, T.kneePushup),
       reps('pushup', 'Push-up', 2, 7, 8, T.pushup),
       reps('incline_pushup', 'Incline push-up', 2, 10, 10, T.incline),
       reps('bag_biceps_curl', 'Biceps curl with a bag', 2, 15, 17, T.curl, { weighted: true }),
     ] },
     { day: 2, title: 'Back & shoulders', exercises: [
-      secs('dead_hang', 'Dead hang', 2, 30, 45, T.deadHang, { needsBar: true }),
+      secs('dead_hang', 'Dead hang', 2, 30, 45, T.deadHang, { needsBar: true, alt: 'No bar: hold a light backpack in front of your thighs with straight arms for the same seconds. Stand tall, shoulders down.' }),
+      secs('superman_hold', 'Superman hold', 2, 15, 20, T.superman),
       reps('front_raise', 'Front raise', 2, 15, 20, T.frontRaise),
       reps('lateral_raise', 'Lateral raise', 2, 15, 20, T.lateralRaise),
       // [CONFIRM: the notebook shows "2 x ?" for the pike hold; 20 s is our placeholder.]
@@ -128,9 +135,9 @@ const INTERMEDIATE: LevelPlan = {
       reps('reverse_curl', 'Reverse curl', 2, 10, 15, T.reverseCurl),
     ] },
     { day: 2, title: 'Back & shoulders', exercises: [
-      reps('wide_pullup', 'Wide pull-up', 2, 7, 8, T.pullup, { needsBar: true }),
-      reps('chinup', 'Chin-up', 2, 10, 10, T.chinup, { needsBar: true }),
-      reps('austrian_pullup', 'Australian pull-up', 2, 7, 8, T.austrian, { needsBar: true }),
+      reps('wide_pullup', 'Wide pull-up', 2, 7, 8, T.pullup, NO_BAR_BACK),
+      reps('chinup', 'Chin-up', 2, 10, 10, T.chinup, NO_BAR_BACK),
+      reps('austrian_pullup', 'Australian pull-up', 2, 7, 8, T.austrian, NO_BAR_BACK),
       reps('lateral_raise', 'Lateral raise', 2, 20, 20, T.lateralRaise),
       reps('front_raise', 'Front raise', 2, 20, 20, T.frontRaise),
       reps('pike_pushup', 'Pike push-up', 2, 15, 15, T.pikePushup),
@@ -160,9 +167,9 @@ const ADVANCED: LevelPlan = {
       reps('reverse_curl', 'Reverse curl', 2, 12, 12, T.reverseCurl),
     ] },
     { day: 2, title: 'Back & shoulders', exercises: [
-      reps('weighted_pullup', 'Weighted pull-up', 3, 6, 6, T.pullup, { weighted: true, needsBar: true }),
-      reps('weighted_chinup', 'Weighted chin-up', 3, 8, 8, T.chinup, { weighted: true, needsBar: true }),
-      reps('weighted_austrian_pullup', 'Weighted Australian pull-up', 3, 10, 10, T.austrian, { weighted: true, needsBar: true }),
+      reps('weighted_pullup', 'Weighted pull-up', 3, 6, 6, T.pullup, { weighted: true, ...NO_BAR_BACK }),
+      reps('weighted_chinup', 'Weighted chin-up', 3, 8, 8, T.chinup, { weighted: true, ...NO_BAR_BACK }),
+      reps('weighted_austrian_pullup', 'Weighted Australian pull-up', 3, 10, 10, T.austrian, { weighted: true, ...NO_BAR_BACK }),
       reps('weighted_lateral_raise', 'Weighted lateral raise', 3, 15, 15, T.lateralRaise, { weighted: true }),
       reps('weighted_front_raise', 'Weighted front raise', 3, 15, 15, T.frontRaise, { weighted: true }),
       reps('elevated_pike_pushup', 'Elevated pike push-up (feet on a chair)', 3, 10, 10, T.pikePushup),
@@ -245,30 +252,61 @@ export function applySession(s: LevelState, met: boolean): { state: LevelState; 
   return { state: { level: s.level, nextDay, hitStreak: up ? hit : Math.min(hit, LEVEL_UP_STREAK) }, leveledUp: false };
 }
 
-/** The level being trained, plus where you stopped at the other levels. */
-export type LevelProgress = { current: LevelState; parked: Partial<Record<PlanLevel, LevelState>> };
+/** The level being trained, where you stopped at the other levels, and the highest level you have earned. */
+export type LevelProgress = { current: LevelState; parked: Partial<Record<PlanLevel, LevelState>>; unlocked: PlanLevel };
 const fresh = (level: PlanLevel): LevelState => ({ level, nextDay: 1, hitStreak: 0 });
+const higher = (a: PlanLevel, b: PlanLevel) => (PLAN_LEVELS.indexOf(a) >= PLAN_LEVELS.indexOf(b) ? a : b);
 
-/** Trains another level. The one you leave is kept, and a level you trained before continues where it stopped. */
-export function switchLevel(p: LevelProgress, level: PlanLevel): LevelProgress {
-  if (level === p.current.level) return p;
-  return { current: p.parked[level] ?? fresh(level), parked: { ...p.parked, [p.current.level]: p.current } };
+/** One level at a time, and an unlocked level stays unlocked. */
+export const isUnlocked = (p: LevelProgress, level: PlanLevel) => PLAN_LEVELS.indexOf(level) <= PLAN_LEVELS.indexOf(p.unlocked);
+
+/** What a locked level needs: `done` of LEVEL_UP_STREAK sessions at the level before it. `first`: that one is locked too. null = open. */
+export function lockInfo(p: LevelProgress, level: PlanLevel): { from: PlanLevel; first: boolean; done: number } | null {
+  if (isUnlocked(p, level)) return null;
+  const from = PLAN_LEVELS[PLAN_LEVELS.indexOf(level) - 1];
+  const at = p.current.level === from ? p.current : p.parked[from];
+  const first = !isUnlocked(p, from);
+  return { from, first, done: first ? 0 : Math.min(at?.hitStreak ?? 0, LEVEL_UP_STREAK) };
 }
 
-/** applySession, keeping the other levels: levelling up continues saved progress at the new level if there is some. */
+/** The highest level the finished sessions (oldest first) really earned: the level-up rule, replayed per level. */
+export function earnedLevel(sessions: readonly { level: PlanLevel; goalMet: boolean }[]): PlanLevel {
+  const run: Record<PlanLevel, number> = { beginner: 0, intermediate: 0, advanced: 0 };
+  let top: PlanLevel = 'beginner';
+  for (const s of sessions) {
+    run[s.level] = s.goalMet ? run[s.level] + 1 : 0;
+    const up = nextLevel(s.level);
+    if (up && run[s.level] >= LEVEL_UP_STREAK) top = higher(top, up);
+  }
+  return top;
+}
+
+/** Trains another level. The one you leave is kept, and a level you trained before continues where it stopped. A locked level never opens. */
+export function switchLevel(p: LevelProgress, level: PlanLevel): LevelProgress {
+  if (level === p.current.level || !isUnlocked(p, level)) return p;
+  return { ...p, current: p.parked[level] ?? fresh(level), parked: { ...p.parked, [p.current.level]: p.current } };
+}
+
+/** applySession, keeping the other levels: levelling up unlocks the next level and continues saved progress there if there is some. */
 export function finishAtLevel(p: LevelProgress, met: boolean): { progress: LevelProgress; leveledUp: boolean } {
   const { state, leveledUp } = applySession(p.current, met);
   if (!leveledUp) return { progress: { ...p, current: state }, leveledUp };
   const done = p.current.level;
-  return { progress: { current: p.parked[state.level] ?? state, parked: { ...p.parked, [done]: fresh(done) } }, leveledUp };
+  return { progress: { current: p.parked[state.level] ?? state, parked: { ...p.parked, [done]: fresh(done) }, unlocked: higher(p.unlocked, state.level) }, leveledUp };
 }
 
-/** Reads the stored progress. Nothing saved yet = Day 1 of `start` (your profile level). Broken data never throws. */
-export function parseLevelProgress(current: unknown, parked: unknown, start: PlanLevel): LevelProgress {
+/**
+ * Reads the stored progress. Nothing saved yet = Beginner. `unlocked` = the stored highest level; `earned` = what the
+ * saved sessions prove (phones from before the lock have no stored level). Someone on a level they never earned goes
+ * back to the highest one they did; their place in the locked level is kept for later. Broken data never throws.
+ */
+export function parseLevelProgress(current: unknown, parked: unknown, unlocked: unknown = null, earned: PlanLevel = 'beginner'): LevelProgress {
   const o = (parked && typeof parked === 'object' ? parked : {}) as Record<string, unknown>;
   const kept: LevelProgress['parked'] = {};
   for (const l of PLAN_LEVELS) if (o[l] && typeof o[l] === 'object') kept[l] = { ...parsePlanState(o[l]), level: l };
-  return { current: current ? parsePlanState(current) : kept[start] ?? fresh(start), parked: kept };
+  const top = higher(isPlanLevel(unlocked) ? unlocked : 'beginner', earned);
+  const p: LevelProgress = { current: current ? parsePlanState(current) : kept[top] ?? fresh(top), parked: kept, unlocked: top };
+  return isUnlocked(p, p.current.level) ? p : { current: kept[top] ?? fresh(top), parked: { ...kept, [p.current.level]: p.current }, unlocked: top };
 }
 
 /** "2/3 to next level (Intermediate)", or "Top level" for Advanced. */
@@ -291,14 +329,14 @@ export const clampAmount = (unit: PlanExercise['unit'], v: number) =>
   Math.max(0, Math.min(unit === 'seconds' ? MAX_SECONDS : MAX_REPS, Math.round(Number.isFinite(v) ? v : 0)));
 
 /**
- * Practice streak from the local dates ('YYYY-MM-DD') of finished solo sessions: a session within STREAK_GAP_DAYS of
- * the one before keeps the run going (rest days are part of the plan). 0 when the last session is older than that.
+ * Practice streak from the local dates ('YYYY-MM-DD') of finished solo sessions. The run goes on when no scheduled
+ * workout was missed in between (Wednesday -> Monday), or when the gap is at most STREAK_GAP_DAYS. 0 once it is over.
  */
 export function practiceStreak(dates: readonly string[], today: string): number {
   const days = [...new Set(dates)].filter((d) => d <= today).sort();
-  if (!days.length || gap(days.at(-1)!, today) > STREAK_GAP_DAYS) return 0;
+  if (!days.length || !keepsStreak(days.at(-1)!, today)) return 0;
   let n = 1;
-  for (let i = days.length - 1; i > 0 && gap(days[i - 1], days[i]) <= STREAK_GAP_DAYS; i--) n++;
+  for (let i = days.length - 1; i > 0 && keepsStreak(days[i - 1], days[i]); i--) n++;
   return n;
 }
-const gap = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+const keepsStreak = (a: string, b: string) => daysBetween(a, b) <= STREAK_GAP_DAYS || !missedWorkout(a, b);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FOODS, kcalRange, mealLabelAt, mealTotals, newItem, roundGrams, roundKcal, searchFoods, stepPortion, toLogRows, withGrams,
+  FOODS, itemFromRow, kcalRange, mealEdits, mealsByDay, SCAN_FALLBACK, SCAN_NOT_SET_UP, scanMessage, mealLabelAt, mealTotals, newItem, roundGrams, roundKcal, searchFoods, stepPortion, toLogRows, withGrams,
 } from './food.ts';
 import { macroTargets } from './nutrition.ts';
 
@@ -93,4 +93,32 @@ test('logged meals: string numerics, null macros, per-day kcal', async () => {
   ];
   assert.deepEqual(sumMeals(meals.slice(0, 2)), { kcal: 350.5, protein_g: 2, carbs_g: 0, fat_g: 7.5 });
   assert.deepEqual(kcalByDay(meals, [localToday(yest), localToday(today), '1999-01-01']), [700, 350.5, 0]);
+});
+
+test('the offline food list: over 60 Indian foods, complete, no doubles; search takes words in any order', () => {
+  const western = /oats|whey|pasta|pizza|burger|apple|almonds|grilled chicken/i;
+  assert.ok(FOODS.filter((f) => !western.test(f.name)).length >= 60);
+  assert.equal(new Set(FOODS.map((f) => f.name)).size, FOODS.length);
+  for (const f of FOODS) assert.ok(f.serving && f.grams > 0 && f.kcal > 0 && f.protein_g >= 0, f.name);
+  for (const q of ['chole', 'poha', 'dosa', 'biryani', 'lassi', 'khichdi', 'chilla', 'bhindi', 'pav bhaji']) assert.ok(searchFoods(q).length, q);
+  assert.equal(searchFoods('masala paneer')[0].name, 'Paneer butter masala');
+  assert.equal(searchFoods('', FOODS.length).length, FOODS.length);
+});
+
+test('photo scan: a server that is not set up is said plainly', () => {
+  assert.equal(scanMessage(404, { code: 'NOT_FOUND', message: 'Requested function was not found' }), SCAN_NOT_SET_UP);
+  assert.equal(scanMessage(503, { code: 'BOOT_ERROR', message: 'Function failed to start' }), SCAN_NOT_SET_UP, 'no AI key on the server');
+  assert.equal(scanMessage(429, { ok: false, reason: 'rate_limited', message: 'You have scanned a lot today.' }), 'You have scanned a lot today.');
+  assert.equal(scanMessage(null, null), SCAN_FALLBACK);
+  assert.equal(scanMessage(500, { message: 'stack trace' }), SCAN_FALLBACK, 'never raw server text');
+});
+
+test('history by local day, and an edit writes only what it must', () => {
+  const m = (id: string, at: Date, kcal: number) => ({ id, label: 'lunch' as const, eaten_at: at.toISOString(), meal_items: [{ name: 'x', kcal, protein_g: 1, carbs_g: 0, fat_g: 0 }] });
+  const days = mealsByDay([m('b', new Date(2026, 11, 26, 23, 50), 200), m('c', new Date(2026, 11, 27, 0, 10), 50), m('a', new Date(2026, 11, 26, 8), 100)]);
+  assert.deepEqual(days.map((d) => [d.date, d.meals.map((x) => x.id).join(''), d.totals.kcal]), [['2026-12-27', 'c', 50], ['2026-12-26', 'ab', 300]]);
+  const row = (id: string) => itemFromRow({ id, name: 'Dal', grams: 150, kcal: 170, protein_g: 9, carbs_g: 22, fat_g: 5 });
+  const e = mealEdits([{ ...row('r1'), portion: 2 }, newItem(FOODS[0])], ['r1', 'r2']);
+  assert.deepEqual([e.update.map((x) => [x.id, x.kcal]), e.insert.length, e.remove], [[['r1', 340]], 1, ['r2']]);
+  assert.ok(!('id' in e.insert[0]));
 });

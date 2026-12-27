@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { MATCH_CAMERA_EXERCISES, EXERCISES as REFEREES } from '../referee/index.ts';
 import { CATALOG } from '../catalog.ts';
 import {
-  applySession, clampAmount, exerciseMet, goalMet, INITIAL_PLAN, LEVEL_PLANS, LEVEL_UP_STREAK, nextDayAfter, parsePlanState,
+  applySession, clampAmount, earnedLevel, exerciseMet, finishAtLevel, goalMet, INITIAL_PLAN, isUnlocked, lockInfo, parseLevelProgress, switchLevel, LEVEL_PLANS, LEVEL_UP_STREAK, nextDayAfter, parsePlanState,
   PLAN_LEVELS, planDay, practiceStreak, progressText, setTarget, targetText, WARM_UP, needsWeightSafety, type LevelState, type PlanResults,
 } from './levels.ts';
 
@@ -149,27 +149,68 @@ test('match camera exercises: the four ranked ones, real catalog / referee ids',
   }
 });
 
-test('level switch: the level you leave is kept; saved progress beats the profile level', async () => {
-  const { finishAtLevel, parseLevelProgress, switchLevel } = await import('./levels.ts');
-  const saved = { level: 'beginner', nextDay: 3, hitStreak: 2 } as const;
-  const p = parseLevelProgress(saved, null, 'advanced');
-  assert.deepEqual(p.current, saved, 'saved progress wins');
-  assert.deepEqual(parseLevelProgress(null, null, 'advanced').current, { level: 'advanced', nextDay: 1, hitStreak: 0 });
-  const adv = switchLevel(p, 'advanced');
-  assert.deepEqual(adv.current, { level: 'advanced', nextDay: 1, hitStreak: 0 });
-  const stored = JSON.parse(JSON.stringify(adv));
-  const again = parseLevelProgress(stored.current, stored.parked, 'beginner');
-  assert.deepEqual(switchLevel(again, 'beginner').current, saved, 'comes back as it was');
-  assert.equal(switchLevel(p, 'beginner'), p);
-  assert.deepEqual(parseLevelProgress('junk', { advanced: 5, beginner: { nextDay: 9 } }, 'beginner').parked, { beginner: { level: 'beginner', nextDay: 1, hitStreak: 0 } });
-  // Levelling up into a level with saved progress continues it.
-  const mid = { level: 'intermediate', nextDay: 2, hitStreak: 1 } as const;
-  const up = finishAtLevel({ current: saved, parked: { intermediate: mid } }, true);
+const at = (level: LevelState['level'], hitStreak: number, nextDay: 1 | 2 | 3 = 1): LevelState => ({ level, nextDay, hitStreak });
+
+test('lock: everyone starts at Beginner, with the levels above locked', () => {
+  const p = parseLevelProgress(null, null);
+  assert.deepEqual(p, { current: INITIAL_PLAN, parked: {}, unlocked: 'beginner' });
+  assert.equal(isUnlocked(p, 'beginner'), true);
+  assert.equal(lockInfo(p, 'beginner'), null);
+  assert.deepEqual(lockInfo(p, 'intermediate'), { from: 'beginner', first: false, done: 0 });
+  assert.deepEqual(lockInfo(p, 'advanced'), { from: 'intermediate', first: true, done: 0 });
+  for (const l of ['intermediate', 'advanced'] as const) assert.equal(switchLevel(p, l), p, `${l} never opens while locked`);
+});
+
+test('unlock: 3 goal-met sessions in a row open ONE level, and it stays open', () => {
+  let p = parseLevelProgress(null, null);
+  p = finishAtLevel(p, true).progress;
+  assert.equal(lockInfo(p, 'intermediate')?.done, 1, '1/3 sessions');
+  p = finishAtLevel(finishAtLevel(p, true).progress, false).progress;
+  assert.deepEqual([lockInfo(p, 'intermediate')?.done, p.unlocked], [0, 'beginner'], 'a miss starts again');
+  for (let i = 0; i < 2; i++) p = finishAtLevel(p, true).progress;
+  const up = finishAtLevel(p, true);
   assert.ok(up.leveledUp);
-  assert.deepEqual(up.progress.current, mid);
-  assert.deepEqual(up.progress.parked.beginner, { level: 'beginner', nextDay: 1, hitStreak: 0 });
-  const miss = finishAtLevel({ current: saved, parked: { intermediate: mid } }, false);
-  assert.deepEqual(miss.progress, { current: { level: 'beginner', nextDay: 1, hitStreak: 0 }, parked: { intermediate: mid } });
+  p = up.progress;
+  assert.deepEqual([p.current.level, p.unlocked], ['intermediate', 'intermediate']);
+  assert.deepEqual(lockInfo(p, 'advanced'), { from: 'intermediate', first: false, done: 0 });
+  // Back to Beginner, misses, app restarts: Intermediate is still open, Advanced still shut.
+  p = finishAtLevel(switchLevel(finishAtLevel(p, true).progress, 'beginner'), false).progress;
+  const s = JSON.parse(JSON.stringify(p));
+  p = parseLevelProgress(s.current, s.parked, s.unlocked);
+  assert.equal(isUnlocked(p, 'intermediate'), true);
+  assert.equal(lockInfo(p, 'advanced')?.done, 1, 'counted at Intermediate while you train Beginner');
+  assert.deepEqual(switchLevel(p, 'intermediate').current, at('intermediate', 1, 2), 'continues where it stopped');
+  assert.equal(switchLevel(p, 'advanced'), p);
+});
+
+test('phones from before the lock: a level never earned closes, one earned stays, nothing is thrown away', () => {
+  const s = (level: LevelState['level'], ...hits: boolean[]) => hits.map((goalMet) => ({ level, goalMet }));
+  assert.equal(earnedLevel([]), 'beginner');
+  assert.equal(earnedLevel(s('beginner', true, true, false, true)), 'beginner');
+  assert.equal(earnedLevel(s('beginner', true, true, true, false)), 'intermediate');
+  assert.equal(earnedLevel([...s('beginner', true, true), ...s('intermediate', false), ...s('beginner', true)]), 'intermediate', 'counted per level');
+  assert.equal(earnedLevel(s('intermediate', true, true, true)), 'advanced');
+  // Picked Advanced freely: back to Beginner where they stopped; Advanced progress is kept for later.
+  const p = parseLevelProgress(at('advanced', 2, 3), { beginner: at('beginner', 1, 2) });
+  assert.deepEqual(p.current, at('beginner', 1, 2));
+  assert.deepEqual(p.parked.advanced, at('advanced', 2, 3));
+  assert.equal(p.unlocked, 'beginner');
+  // Earned Intermediate: stays there.
+  assert.deepEqual(parseLevelProgress(at('intermediate', 1), null, null, 'intermediate').current, at('intermediate', 1));
+  assert.deepEqual(parseLevelProgress('junk', { advanced: 5, beginner: { nextDay: 9 } }, 'expert').parked, { beginner: INITIAL_PLAN });
+});
+
+test('levelling up into a level with saved progress continues it', () => {
+  const up = finishAtLevel({ current: at('beginner', 2, 3), parked: { intermediate: at('intermediate', 1, 2) }, unlocked: 'intermediate' }, true);
+  assert.ok(up.leveledUp);
+  assert.deepEqual(up.progress.current, at('intermediate', 1, 2));
+  assert.deepEqual(up.progress.parked.beginner, INITIAL_PLAN);
+});
+
+test('every muscle of the week can be trained without a bar: each bar exercise says what to do instead', () => {
+  for (const l of PLAN_LEVELS) for (const d of LEVEL_PLANS[l].days) for (const e of d.exercises) if (e.needsBar) assert.match(e.alt ?? '', /^No bar: /, `${l} ${e.key}`);
+  assert.ok(planDay('beginner', 2).exercises.some((e) => e.key === 'superman_hold' && !e.needsBar && !e.weighted), 'back without equipment');
+  assert.deepEqual(LEVEL_PLANS.beginner.days.map((d) => d.title), ['Chest & biceps', 'Back & shoulders', 'Legs & core']);
 });
 
 test('tickedResults: only ticked sets count; a tick without a number = the target', async () => {
