@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useIsFocused } from 'expo-router';
-import { battleState, dayDone, isPlanLevel, GOAL_LABELS, opponentOf, overallRank, PLAN_LEVEL_NAME, progressText, rankFromXp, targetLine, timeLeft, type Rank } from '@pr/core';
+import {
+  battleState, dayDone, GOAL_LABELS, nextWorkoutLine, opponentOf, overallRank, PLAN_LEVEL_NAME, progressText, rankFromXp, roundKcal, targetLine, timeLeft,
+  TRAINING_DAYS_A_WEEK, WEEKDAY_NAMES, type Rank,
+} from '@pr/core';
 import { Screen } from '../components/Screen';
 import { GlassCard } from '../components/GlassCard';
 import { ProgressBar } from '../components/ProgressBar';
@@ -14,6 +17,7 @@ import { RankEmblem } from '../components/RankEmblem';
 import { useAuth } from '../lib/auth';
 import { exerciseName, useJourney } from '../lib/journey';
 import { useTodayPlan } from '../lib/practice';
+import { useFoodToday } from '../lib/food';
 import { askNow, useCheckIn } from '../lib/checkin';
 import { name as cardName, useSocial } from '../lib/battles';
 import { supabase } from '../lib/supabase';
@@ -28,9 +32,10 @@ export default function Home() {
   const name = profile?.display_name || 'there';
   const [rank, setRank] = useState<Rank | null>(null);
   const [rankError, setRankError] = useState<string | null>(null);
-  const plan = useTodayPlan(isPlanLevel(profile?.level) ? profile.level : undefined);
-  // Not shown here, but loading it is what rolls the server's weekly plan over (Food and Edit my details use it).
-  useJourney(profile);
+  const plan = useTodayPlan();
+  // Loading it also rolls the server's weekly plan over (Food and Edit my details use it).
+  const { data: journey } = useJourney(profile);
+  const food = useFoodToday(session?.user.id);
   const { data: social } = useSocial(session?.user.id);
   // Only an account without a goal or level is asked, once (saved to the account). Asked here, never over a battle or a set.
   const checkIn = useCheckIn(profile);
@@ -60,14 +65,14 @@ export default function Home() {
     return () => { live = false; };
   }, [session]);
 
-  const today = plan ? dayDone(plan.day, plan.results) : null;
+  const today = plan?.day && !plan.done ? dayDone(plan.day, plan.results) : null;
 
   return (
     <Screen>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
         <View style={{ flex: 1 }}>
           <Text style={type.title} numberOfLines={1} accessibilityRole="header">Hey {name}</Text>
-          <Text style={[type.body, { color: color.muted }]}>Ready to train today?</Text>
+          <Text style={[type.body, { color: color.muted }]}>{plan && !plan.day ? 'Rest well today.' : plan?.done ? 'Good work today.' : 'Ready to train today?'}</Text>
         </View>
         <PressScale onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="Profile and settings">
           <Avatar name={name} size={56} />
@@ -76,7 +81,7 @@ export default function Home() {
 
       {/* Today's session, exactly as the Workout Plan has it: targets reached out of today's exercises. */}
       <GlassCard style={{ gap: space.md }}>
-        {plan && today ? (
+        {plan?.day && today ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
             <Ring value={today.done} max={today.total} label={`Today's goal: ${today.done} of ${today.total} exercises done`}>
               <Text style={[type.body, { fontFamily: font.bodyBold, fontSize: 24, lineHeight: 30 }]}>{Math.round((today.done / today.total) * 100)}%</Text>
@@ -84,7 +89,16 @@ export default function Home() {
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={type.small}>Today’s goal</Text>
               <Text style={[type.body, { fontFamily: font.bodyBold, fontSize: 18, lineHeight: 24 }]}>{today.done} / {today.total} exercises</Text>
-              <Text style={type.small}>{plan.day.title} · Day {plan.state.nextDay} of 3</Text>
+              <Text style={type.small}>{plan.day.title} · {WEEKDAY_NAMES[plan.day.day - 1]}</Text>
+            </View>
+          </View>
+        ) : plan ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
+            <Ionicons name={plan.done ? 'checkmark-circle' : 'moon'} size={48} color={color.accent} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={type.title} accessibilityRole="header">{plan.done ? 'Done for today' : 'Rest day'}</Text>
+              <Text style={type.body}>{nextWorkoutLine(plan.next, plan.state.level)}</Text>
+              {!plan.done && <Text style={type.small}>Rest days don’t break your streak.</Text>}
             </View>
           </View>
         ) : <Text style={type.small}>Loading your plan…</Text>}
@@ -95,12 +109,16 @@ export default function Home() {
       <View style={{ flexDirection: 'row', gap: space.sm }}>
         <Stat icon="flame" tint={color.battle} value={plan ? `${plan.streak}` : '–'} label="Day streak" />
         <Stat icon="flash" tint={color.accent} value={rank ? rank.label : '–'} label={rank ? `${n(rank.xp)} XP` : 'Rank'} />
-        <Stat icon="calendar" tint={color.blue} value={plan ? (mine ? `${plan.trained} / ${mine.days}` : `${plan.trained}`) : '–'} label="This week" unit="training days" />
+        <Stat icon="calendar" tint={color.blue} value={plan ? `${plan.trained} / ${TRAINING_DAYS_A_WEEK}` : '–'} label="This week" unit="training days" />
       </View>
 
-      {/* The one main action: today's plan (no camera). */}
-      <Button big label="Start Workout" onPress={() => router.push('/train')}
-        icon={<Ionicons name="play" size={22} color={color.onAccent} />} />
+      {/* The one main action: today's plan (no camera). Nothing to start on a rest day or once it is done. */}
+      {today && (
+        <Button big label="Start Workout" onPress={() => router.push('/train')}
+          icon={<Ionicons name="play" size={22} color={color.onAccent} />} />
+      )}
+
+      <FoodCard kcal={food.data?.totals.kcal ?? null} protein={food.data?.totals.protein_g ?? null} target={journey?.targets?.kcal ?? null} error={food.error} />
 
       {invite && social && (
         <GlassCard tone="blue" style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
@@ -126,7 +144,7 @@ export default function Home() {
 
       <RankCard rank={rank} error={rankError} />
 
-      {plan && (
+      {plan?.day && !plan.done && (
         <GlassCard style={{ gap: space.sm }}>
           <Text style={[type.body, { fontFamily: font.bodyBold, fontSize: 18 }]} accessibilityRole="header">Today’s exercises</Text>
           <TodayList day={plan.day} results={plan.results} />
@@ -158,6 +176,27 @@ function Quick({ icon, tint, title, note, onPress }: { icon: Icon; tint: string;
         <Text style={[type.small, { textAlign: 'center' }]}>{note}</Text>
       </GlassCard>
     </PressScale>
+  );
+}
+
+/** Food eaten today, from the food really logged. Opens Food. */
+function FoodCard({ kcal, protein, target, error }: { kcal: number | null; protein: number | null; target: number | null; error: string | null }) {
+  const eaten = kcal === null ? null : `~${n(roundKcal(kcal))}${target ? ` of ${n(target)}` : ''} kcal`;
+  return (
+    <GlassCard style={{ gap: space.md }}>
+      <PressScale accessibilityRole="button" accessibilityLabel={`Food today: ${eaten ?? (error ? 'could not load' : 'loading')}. Open food`} onPress={() => router.replace('/food')}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 }}>
+          <Ionicons name="restaurant" size={26} color={color.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={type.small}>Food today (estimate)</Text>
+            <Text style={[type.body, { fontFamily: font.bodyBold, fontSize: 18, lineHeight: 24 }]}>{eaten ?? (error ? 'Could not load' : 'Loading…')}</Text>
+            {protein !== null && <Text style={type.small}>Protein ~{Math.round(protein)} g</Text>}
+          </View>
+          <Ionicons name="chevron-forward" size={22} color={color.muted} />
+        </View>
+      </PressScale>
+      <Button variant="secondary" label="Add food" onPress={() => router.replace('/food')} icon={<Ionicons name="add" size={18} color={color.text} />} />
+    </GlassCard>
   );
 }
 

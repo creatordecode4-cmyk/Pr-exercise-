@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import {
-  dailyTargets, DAYS_PER_WEEK, NEW_USER_FORM, NOT_MEDICAL_ADVICE, parseOnboarding, PLAN_LEVEL_NAME, planDay, type LevelState, type OnboardingInput, type Targets,
+  dailyTargets, DAYS_PER_WEEK, LEVEL_NOTE, localToday, NEW_USER_FORM, nextWorkout, NOT_MEDICAL_ADVICE, parseOnboarding, PLAN_LEVEL_NAME, planDay, scheduledDay, WEEKDAY_NAMES,
+  type LevelState, type OnboardingInput, type Targets,
 } from '@pr/core';
 import { saveOnboarding } from '@pr/data';
 import { Screen } from '../components/Screen';
@@ -11,7 +12,7 @@ import { Button } from '../components/Button';
 import { ErrorNote } from '../components/ErrorNote';
 import { DetailsWizard } from '../components/DetailsWizard';
 import { TodayList } from '../components/TodayList';
-import { openAtLevel } from '../lib/practice';
+import { loadPractice } from '../lib/practice';
 import { keepAnswers } from '../lib/checkin';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -42,7 +43,7 @@ export default function Onboarding() {
     // Goal and level are on the account now; the training days join them (or wait on this phone).
     await keepAnswers(profile.id, { goal, level, days: DAYS_PER_WEEK[r.plan.pace], targetKg: null });
     setSummary({
-      state: (await openAtLevel(level)).state,
+      state: (await loadPractice()).progress.current,
       targets: dailyTargets({ weightKg: weight_kg, heightCm: height_cm, age, sex, goal, pace: r.plan.pace }),
     });
   };
@@ -56,7 +57,9 @@ export default function Onboarding() {
 
 function PlanSummary({ state, targets, onDone }: Summary & { onDone: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
-  const day = planDay(state.level, state.nextDay);
+  // Today's workout, or on a rest day the first one coming up.
+  const today = localToday(), next = nextWorkout(today), no = scheduledDay(today);
+  const day = planDay(state.level, no ?? next.day);
   return (
     <Screen nav={false}>
       <View style={{ gap: space.xs }}>
@@ -64,12 +67,13 @@ function PlanSummary({ state, targets, onDone }: Summary & { onDone: () => Promi
         <Heading size="h1" text="Your plan is ready" highlight="plan" />
       </View>
       <GlassCard style={{ gap: space.xs }}>
-        <Text style={type.label}>Your level</Text>
+        <Text style={type.label}>Workout Plan level</Text>
         <Text style={type.h2}>{PLAN_LEVEL_NAME[state.level]}</Text>
+        <Text style={type.small}>{LEVEL_NOTE}</Text>
       </GlassCard>
       <GlassCard style={{ gap: space.md }}>
         <View style={{ gap: 2 }}>
-          <Text style={type.label}>Today · Day {state.nextDay} of 3</Text>
+          <Text style={type.label}>{no ? `Today · ${WEEKDAY_NAMES[no - 1]}` : `Today is a rest day · First workout ${next.name}`}</Text>
           <Text style={type.h2} accessibilityRole="header">{day.title}</Text>
         </View>
         <TodayList day={day} />

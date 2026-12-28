@@ -1,43 +1,39 @@
+// Scan a photo of food, check what was read, then add it to today's food. Adding by hand is on the Food screen.
 import { useEffect, useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import {
-  ESTIMATE, FOOD_CONSENT, MEAL_LABELS, kcalRange, macroTargets, mealLabelAt, mealTotals, newItem, roundKcal, searchFoods,
-  type MealItem, type MealLabel,
+  ESTIMATE, FOOD_CONSENT, friendlyError, kcalRange, macroTargets, mealTotals, roundKcal, type MealItem,
 } from '@pr/core';
 import { Screen } from '../components/Screen';
 import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
-import { Field } from '../components/Field';
 import { ProgressBar } from '../components/ProgressBar';
 import { MealItemRow } from '../components/MealItemRow';
 import { useAuth } from '../lib/auth';
 import { useJourney } from '../lib/journey';
-import { giveFoodConsent, hasFoodConsent, logMeal, pickPhoto, scanPhoto, type Photo } from '../lib/food';
+import { giveFoodConsent, hasFoodConsent, logFood, pickPhoto, scanPhoto, type Photo } from '../lib/food';
 import { color, radius, space, touch, type } from '../theme';
 
 type Phase = 'pick' | 'scanning' | 'review';
+/** Back to the Food screen this was opened from, never a second copy on top of it. */
+const toFood = () => router.dismissTo('/food');
 
 export default function FoodScan() {
-  const { source } = useLocalSearchParams<{ source?: string }>();
-  const manual = source === 'manual';
   const { profile } = useAuth();
   const { data: j } = useJourney(profile);
   const target = j?.targets ? macroTargets(j.targets.kcal, j.targets.proteinG) : null;
 
-  const [phase, setPhase] = useState<Phase>(manual ? 'review' : 'pick');
+  const [phase, setPhase] = useState<Phase>('pick');
   const [consent, setConsent] = useState<boolean | null>(null);
   const [keep, setKeep] = useState(false); // photo storage is opt-in, off by default
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [items, setItems] = useState<MealItem[]>([]);
   const [scanId, setScanId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [searching, setSearching] = useState(manual);
-  const [query, setQuery] = useState('');
-  const [label, setLabel] = useState<MealLabel>(() => mealLabelAt(new Date().getHours()));
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -56,11 +52,8 @@ export default function FoodScan() {
     if (r.ok) {
       setItems(r.items);
       setScanId(r.scanId);
-      if (r.items.length === 0) { setNotice('No food found in this photo. Add the items by hand below.'); setSearching(true); }
-    } else {
-      setNotice(r.message);
-      setSearching(true);
-    }
+      if (r.items.length === 0) setNotice('No food found in this photo. Add the items by hand below.');
+    } else setNotice(r.message);
     setPhase('review');
   };
 
@@ -68,25 +61,34 @@ export default function FoodScan() {
     setSaving(true);
     setSaveError(null);
     try {
-      await logMeal(label, items, scanId);
-      router.replace('/food');
+      await logFood(items, scanId);
+      toFood();
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : String(e));
+      setSaveError(friendlyError(e));
       setSaving(false);
     }
   };
 
   const totals = mealTotals(items);
   const update = (key: string, next: MealItem) => setItems((xs) => xs.map((x) => (x.key === key ? next : x)));
-
   return (
-    <Screen nav={false}>
+    <Screen nav={false} footer={phase !== 'review' ? undefined : (
+      <View style={{ gap: space.sm }}>
+        {saveError && <Text accessibilityLiveRegion="assertive" style={[type.body, { color: color.red }]}>Not added: {saveError}</Text>}
+        {items.length > 0 && (
+          <Button label={saving ? 'Saving…' : `Add ${items.length} ${items.length === 1 ? 'item' : 'items'} · ~${roundKcal(totals.kcal)} kcal`}
+            onPress={saving ? undefined : save} style={{ opacity: saving ? 0.5 : 1 }}
+            icon={<Ionicons name="checkmark" size={18} color={color.onAccent} />} />
+        )}
+        {items.length === 0 && <Button label="Add by hand" onPress={toFood} />}
+      </View>
+    )}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back"
+        <Pressable onPress={() => (router.canGoBack() ? router.back() : toFood())} accessibilityRole="button" accessibilityLabel="Back"
           style={{ minWidth: touch, minHeight: touch, justifyContent: 'center' }}>
           <Ionicons name="chevron-back" size={24} color={color.text} />
         </Pressable>
-        <Heading text={manual ? 'Add a meal' : 'Scan a meal'} highlight="meal" />
+        <Heading text="Scan food" highlight="food" />
       </View>
 
       {phase === 'pick' && (
@@ -99,18 +101,18 @@ export default function FoodScan() {
           <Text style={type.small}>Keep photo saves it privately to your account. Off: it is used for this scan only.</Text>
           <Button label={consent ? 'Choose a photo' : 'Agree and choose a photo'} onPress={() => pick()}
             icon={<Ionicons name="image-outline" size={18} color={color.onAccent} />} />
-          <Button variant="secondary" label="Add by hand instead" onPress={() => { setPhase('review'); setSearching(true); }} />
+          <Button variant="secondary" label="Add by hand instead" onPress={toFood} />
           {notice && <Text accessibilityLiveRegion="polite" style={[type.body, { color: color.red }]}>{notice}</Text>}
         </GlassCard>
       )}
 
       {photo && phase !== 'pick' && (
         <View style={{ borderRadius: radius.lg, overflow: 'hidden' }}>
-          <Image source={{ uri: photo.uri }} accessibilityLabel="Your meal photo" style={{ width: '100%', height: 240 }} resizeMode="cover" />
+          <Image source={{ uri: photo.uri }} accessibilityLabel="Your food photo" style={{ width: '100%', height: 240 }} resizeMode="cover" />
           {/* Labels list what was detected. The model gives no positions, so they sit along the bottom, not on the food. */}
           <View style={{ position: 'absolute', left: 8, right: 8, bottom: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {phase === 'scanning'
-              ? <Chip label="Reading your meal…" style={{ backgroundColor: color.scrim }} />
+              ? <Chip label="Reading your photo…" style={{ backgroundColor: color.scrim }} />
               : items.map((i) => <Chip key={i.key} label={`${i.name} · ~${roundKcal(i.kcal * i.portion)}`} style={{ backgroundColor: color.scrim }} />)}
           </View>
         </View>
@@ -124,8 +126,13 @@ export default function FoodScan() {
             </GlassCard>
           )}
 
-          <GlassCard style={{ gap: space.sm }}>
-            <Text style={type.label}>This meal</Text>
+          {items.map((it) => (
+            <MealItemRow key={it.key} item={it} onChange={(next) => update(it.key, next)}
+              onDelete={() => setItems((xs) => xs.filter((x) => x.key !== it.key))} />
+          ))}
+
+          {items.length > 0 && <GlassCard style={{ gap: space.sm }}>
+            <Text style={type.label}>In this photo</Text>
             <Text style={[type.number, { fontSize: 40, color: color.accent }]}>~{roundKcal(totals.kcal).toLocaleString('en-US')} kcal</Text>
             {totals.kcal > 0 && (
               <Text style={type.small}>About {kcalRange(totals.kcal).join('–')} kcal. {ESTIMATE}.</Text>
@@ -138,48 +145,10 @@ export default function FoodScan() {
                     ~{Math.round(totals[k])} g{target ? ` of ${target[k]} g today` : ''}
                   </Text>
                 </View>
-                {target && <ProgressBar value={totals[k]} max={target[k]} label={`${name} in this meal, share of today's target`} tone={tone} />}
+                {target && <ProgressBar value={totals[k]} max={target[k]} label={`${name} in this photo, share of today's target`} tone={tone} />}
               </View>
             ))}
-          </GlassCard>
-
-          {items.map((it) => (
-            <MealItemRow key={it.key} item={it} onChange={(next) => update(it.key, next)}
-              onDelete={() => setItems((xs) => xs.filter((x) => x.key !== it.key))} />
-          ))}
-
-          {searching ? (
-            <GlassCard style={{ gap: space.sm }}>
-              <Field label="Search foods" value={query} onChangeText={setQuery} placeholder="roti, dal, idli, eggs…" autoCorrect={false} />
-              {searchFoods(query).map((f) => (
-                <Pressable key={f.name} accessibilityRole="button" accessibilityLabel={`Add ${f.name}, ${f.serving}`}
-                  onPress={() => setItems((xs) => [...xs, newItem(f)])}
-                  style={{ minHeight: touch, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-                  <Ionicons name="add-circle-outline" size={20} color={color.accent} />
-                  <Text style={[type.body, { flex: 1 }]}>{f.name}</Text>
-                  <Text style={type.small}>{f.serving} · ~{roundKcal(f.kcal)} kcal</Text>
-                </Pressable>
-              ))}
-              {query.trim() !== '' && searchFoods(query).length === 0 && (
-                <Text style={type.small}>Not in our small list yet. Pick the closest match and edit its name and weight.</Text>
-              )}
-              <Text style={type.small}>Typical home portions. Adjust with + and − after adding.</Text>
-            </GlassCard>
-          ) : (
-            <Button variant="secondary" label="Add an item" onPress={() => setSearching(true)}
-              icon={<Ionicons name="add" size={18} color={color.text} />} />
-          )}
-
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-            {MEAL_LABELS.map((l) => <Chip key={l} label={l[0].toUpperCase() + l.slice(1)} selected={l === label} onPress={() => setLabel(l)} />)}
-          </View>
-          {saveError && <Text style={[type.body, { color: color.red }]}>Could not log: {saveError}</Text>}
-          <Button
-            label={saving ? 'Logging…' : items.length ? `Log as ${label}` : 'Add an item to log'}
-            onPress={saving || !items.length ? undefined : save}
-            style={{ opacity: saving || !items.length ? 0.5 : 1 }}
-            icon={<Ionicons name="checkmark" size={18} color={color.onAccent} />}
-          />
+          </GlassCard>}
         </>
       )}
     </Screen>

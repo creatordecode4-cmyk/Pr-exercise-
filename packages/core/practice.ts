@@ -2,16 +2,19 @@
 // Self-reported reps / seconds: never XP, never rank, never matchmaking, nothing is sent anywhere.
 // Pure: the phone screen reads and writes storage; these helpers only shape the data.
 // Same storage shapes as the web page's device copy (apps/web/lib/plan/store.ts), so the two stay readable alike.
-import { LEVEL_PLANS, WARM_UP, exerciseMet, isPlanDay, isPlanLevel, practiceStreak, type LevelDay, type PlanDayNo, type PlanLevel, type PlanResults } from './plan/levels.ts';
+import { LEVEL_PLANS, WARM_UP, exerciseMet, planDay, isPlanDay, isPlanLevel, practiceStreak, type LevelDay, type PlanDayNo, type PlanLevel, type PlanResults } from './plan/levels.ts';
 import { CATALOG } from './catalog.ts';
+import type { NextWorkout } from './plan/week.ts';
 import { localToday } from './dates.ts';
 import type { RecentSet } from './bot.ts';
 
 export const PRACTICE_STATE_KEY = 'pr.plan.state.v1';
 /** Where you stopped at the levels you are not training now. PRACTICE_STATE_KEY holds the current one, as before. */
 export const PRACTICE_PARKED_KEY = 'pr.plan.parked.v1';
+/** The highest level earned on this phone. It only goes up. */
+export const PRACTICE_UNLOCKED_KEY = 'pr.plan.unlocked.v1';
 export const PRACTICE_SESSIONS_KEY = 'pr.plan.sessions.v1';
-/** Before levels could be switched: one draft for all levels. Still read, so an unfinished session is not lost. */
+/** Before levels could be switched: one draft for all levels, without a date. No longer read, only cleaned up. */
 export const PRACTICE_DRAFT_KEY = 'pr.plan.draft.v1';
 export const practiceDraftKey = (level: PlanLevel) => `${PRACTICE_DRAFT_KEY}.${level}`;
 /** The phone keeps at most this many finished sessions (enough for the streak and the bests). */
@@ -54,16 +57,16 @@ export function addSession(list: readonly PracticeSession[], s: Omit<PracticeSes
 export const sessionStreak = (list: readonly PracticeSession[], now = new Date()): number =>
   practiceStreak(list.map((s) => localToday(new Date(s.at))), localToday(now));
 
-/** In-progress sets, so leaving the tab doesn't lose them. Only for the same level and day. */
-export type PracticeDraft = { level: PlanLevel; day: PlanDayNo; results: PlanResults; checked: Record<string, boolean[]> };
-export function draftFor(v: unknown, level: PlanLevel, day: PlanDayNo): PracticeDraft | null {
+/** In-progress sets, so leaving the tab doesn't lose them. Only for the same level, day and date: last Monday's ticks are not today's. */
+export type PracticeDraft = { date: string; level: PlanLevel; day: PlanDayNo; results: PlanResults; checked: Record<string, boolean[]> };
+export function draftFor(v: unknown, level: PlanLevel, day: PlanDayNo, date: string): PracticeDraft | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   const results = parseResults(o.results);
   const checked = o.checked && typeof o.checked === 'object' && !Array.isArray(o.checked)
     ? Object.fromEntries(Object.entries(o.checked as object).filter(([, a]) => Array.isArray(a)).map(([k, a]) => [k, (a as unknown[]).map((x) => x === true)]))
     : null;
-  return o.level === level && o.day === day && results && checked ? { level, day, results, checked } : null;
+  return o.level === level && o.day === day && o.date === date && results && checked ? { date, level, day, results, checked } : null;
 }
 
 export type PhoneBest = {
@@ -127,6 +130,9 @@ export function nextUp(list: readonly { key: string; sets: number }[], checks: R
   const at = list.findIndex((e) => e.key === openKey);
   return (list.slice(at + 1).find(left) ?? list.find(left))?.key ?? null;
 }
+
+/** "Next workout: Monday · Chest & biceps" */
+export const nextWorkoutLine = (next: NextWorkout, level: PlanLevel) => `Next workout: ${next.name} · ${planDay(level, next.day).title}`;
 
 /** Real numbers for today: exercises whose target is reached, out of all of today's. */
 export const dayDone = (day: LevelDay, results: PlanResults) =>

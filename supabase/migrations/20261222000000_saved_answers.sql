@@ -1,6 +1,6 @@
 -- Remember a user's answers (goal, level, training days) on their account, so a reinstall or a new phone never asks again.
--- NOT applied by the PR that adds it; the owner applies it. Until then the app saves goal and level (columns that
--- already exist) and keeps training days on the phone.
+-- Already applied to the live database by the owner (checked 2026-12-27): do not run it there again. On a database without
+-- it, the app saves goal and level (columns that already exist) and keeps training days on the phone.
 -- Target weight is deliberately NOT here: it stays on the phone.
 
 alter table public.profiles

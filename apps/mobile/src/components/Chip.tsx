@@ -8,17 +8,20 @@ type Props = {
   icon?: ReactNode;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
+  /** Read out instead of the label, e.g. "Advanced, locked". */
+  a11yLabel?: string;
 };
 
 const HEIGHT = 32;
 
 /** Pill label. Pressable chips get hitSlop so the touch target reaches 44px. */
-export function Chip({ label, selected, icon, onPress, style }: Props) {
+export function Chip({ label, selected, icon, onPress, style, a11yLabel }: Props) {
   return (
     <Pressable
       disabled={!onPress}
       onPress={onPress}
       accessibilityRole={onPress ? 'button' : 'text'}
+      accessibilityLabel={a11yLabel}
       accessibilityState={onPress ? { selected: !!selected } : undefined}
       hitSlop={onPress ? (44 - HEIGHT) / 2 : undefined}
       style={[

@@ -4,7 +4,7 @@ import { localToday } from './dates.ts';
 
 /** Shown wherever scan numbers appear. Photo estimates are usually off by this much or more. */
 export const ESTIMATE = 'Estimate, about ±12 to 20%';
-/** Shown before the first scan, and as a line under the scan button. */
+/** Shown before a photo is chosen. */
 export const FOOD_CONSENT =
   'Food photos are sent to our server and to Anthropic (our AI provider) to estimate nutrition. ' +
   "We don't keep the photo unless you turn on \"Keep photo\".";
@@ -93,7 +93,8 @@ export function mealLabelAt(hour: number): MealLabel {
 // STUB: small hand-made table for manual add, typical home/restaurant portions. Values are rounded
 // estimates from common Indian (IFCT-style) and USDA-style references, not lab data. Replace with a
 // real food database (and per-100 g values) before relying on manual entries. Revisit in the nutrition phase.
-export const FOODS: (Macros & { name: string; grams: number; serving: string })[] = [
+export type Food = Macros & { name: string; grams: number; serving: string };
+export const FOODS: Food[] = [
   { name: 'Roti / chapati', serving: '1 medium', grams: 40, kcal: 110, protein_g: 3.5, carbs_g: 22, fat_g: 1 },
   { name: 'Phulka', serving: '1 small', grams: 25, kcal: 70, protein_g: 2.5, carbs_g: 14, fat_g: 0.5 },
   { name: 'Paratha (plain)', serving: '1', grams: 90, kcal: 280, protein_g: 6, carbs_g: 36, fat_g: 12 },
@@ -122,6 +123,94 @@ export const FOODS: (Macros & { name: string; grams: number; serving: string })[
   { name: 'Samosa', serving: '1', grams: 70, kcal: 230, protein_g: 4, carbs_g: 24, fat_g: 13 },
   { name: 'Masala chai (milk, sugar)', serving: '1 cup', grams: 150, kcal: 90, protein_g: 3, carbs_g: 13, fat_g: 3 },
   { name: 'Curd / dahi', serving: '1 katori', grams: 150, kcal: 95, protein_g: 5, carbs_g: 7, fat_g: 5 },
+  { name: 'Missi roti', serving: '1 medium', grams: 60, kcal: 170, protein_g: 6, carbs_g: 26, fat_g: 5 },
+  { name: 'Bajra roti', serving: '1 medium', grams: 60, kcal: 150, protein_g: 4, carbs_g: 29, fat_g: 2 },
+  { name: 'Jowar roti', serving: '1 medium', grams: 60, kcal: 145, protein_g: 4, carbs_g: 30, fat_g: 1.5 },
+  { name: 'Makki roti', serving: '1 medium', grams: 70, kcal: 180, protein_g: 4, carbs_g: 35, fat_g: 3 },
+  { name: 'Naan (plain)', serving: '1', grams: 90, kcal: 260, protein_g: 8, carbs_g: 46, fat_g: 5 },
+  { name: 'Butter naan', serving: '1', grams: 100, kcal: 310, protein_g: 8, carbs_g: 46, fat_g: 10 },
+  { name: 'Tandoori roti', serving: '1', grams: 60, kcal: 160, protein_g: 5, carbs_g: 32, fat_g: 1.5 },
+  { name: 'Kulcha', serving: '1', grams: 90, kcal: 270, protein_g: 7, carbs_g: 46, fat_g: 6 },
+  { name: 'Puri', serving: '1', grams: 25, kcal: 100, protein_g: 1.5, carbs_g: 11, fat_g: 5.5 },
+  { name: 'Bhatura', serving: '1', grams: 80, kcal: 290, protein_g: 6, carbs_g: 38, fat_g: 13 },
+  { name: 'Paneer paratha', serving: '1', grams: 140, kcal: 370, protein_g: 13, carbs_g: 42, fat_g: 17 },
+  { name: 'Gobi paratha', serving: '1', grams: 130, kcal: 300, protein_g: 7, carbs_g: 42, fat_g: 12 },
+  { name: 'Methi thepla', serving: '1', grams: 45, kcal: 140, protein_g: 3.5, carbs_g: 19, fat_g: 5.5 },
+  { name: 'Brown rice (cooked)', serving: '1 cup', grams: 160, kcal: 190, protein_g: 4, carbs_g: 40, fat_g: 1.5 },
+  { name: 'Curd rice', serving: '1 bowl', grams: 200, kcal: 230, protein_g: 7, carbs_g: 36, fat_g: 6 },
+  { name: 'Lemon rice', serving: '1 cup', grams: 160, kcal: 270, protein_g: 5, carbs_g: 44, fat_g: 8 },
+  { name: 'Khichdi (dal and rice)', serving: '1 bowl', grams: 250, kcal: 290, protein_g: 10, carbs_g: 48, fat_g: 6 },
+  { name: 'Veg pulao', serving: '1 plate', grams: 220, kcal: 330, protein_g: 7, carbs_g: 54, fat_g: 9 },
+  { name: 'Egg biryani', serving: '1 plate', grams: 300, kcal: 470, protein_g: 17, carbs_g: 60, fat_g: 17 },
+  { name: 'Mutton biryani', serving: '1 plate', grams: 300, kcal: 560, protein_g: 25, carbs_g: 58, fat_g: 25 },
+  { name: 'Dal tadka', serving: '1 katori', grams: 150, kcal: 190, protein_g: 9, carbs_g: 23, fat_g: 7 },
+  { name: 'Chana dal', serving: '1 katori', grams: 150, kcal: 200, protein_g: 10, carbs_g: 27, fat_g: 6 },
+  { name: 'Masoor dal', serving: '1 katori', grams: 150, kcal: 170, protein_g: 10, carbs_g: 23, fat_g: 4 },
+  { name: 'Kadhi pakora', serving: '1 katori', grams: 180, kcal: 210, protein_g: 7, carbs_g: 18, fat_g: 12 },
+  { name: 'Lobia (black-eyed peas)', serving: '1 katori', grams: 150, kcal: 180, protein_g: 9, carbs_g: 26, fat_g: 4 },
+  { name: 'Sprouts salad (moong)', serving: '1 katori', grams: 100, kcal: 100, protein_g: 7, carbs_g: 17, fat_g: 0.5 },
+  { name: 'Soya chunks curry', serving: '1 katori', grams: 150, kcal: 190, protein_g: 18, carbs_g: 14, fat_g: 7 },
+  { name: 'Bhindi sabzi', serving: '1 katori', grams: 120, kcal: 130, protein_g: 3, carbs_g: 11, fat_g: 8 },
+  { name: 'Baingan bharta', serving: '1 katori', grams: 150, kcal: 140, protein_g: 3, carbs_g: 13, fat_g: 9 },
+  { name: 'Aloo matar', serving: '1 katori', grams: 150, kcal: 170, protein_g: 5, carbs_g: 22, fat_g: 7 },
+  { name: 'Aloo sabzi (dry)', serving: '1 katori', grams: 120, kcal: 170, protein_g: 3, carbs_g: 24, fat_g: 7 },
+  { name: 'Lauki sabzi', serving: '1 katori', grams: 150, kcal: 90, protein_g: 2, carbs_g: 9, fat_g: 5 },
+  { name: 'Matar paneer', serving: '1 katori', grams: 150, kcal: 270, protein_g: 12, carbs_g: 14, fat_g: 18 },
+  { name: 'Kadai paneer', serving: '1 katori', grams: 150, kcal: 300, protein_g: 14, carbs_g: 10, fat_g: 23 },
+  { name: 'Shahi paneer', serving: '1 katori', grams: 150, kcal: 330, protein_g: 12, carbs_g: 12, fat_g: 26 },
+  { name: 'Paneer bhurji', serving: '1 katori', grams: 120, kcal: 280, protein_g: 16, carbs_g: 6, fat_g: 21 },
+  { name: 'Paneer tikka', serving: '6 pieces', grams: 150, kcal: 310, protein_g: 20, carbs_g: 8, fat_g: 22 },
+  { name: 'Butter chicken', serving: '1 katori', grams: 150, kcal: 320, protein_g: 20, carbs_g: 9, fat_g: 23 },
+  { name: 'Tandoori chicken', serving: '1 leg piece', grams: 150, kcal: 260, protein_g: 32, carbs_g: 4, fat_g: 13 },
+  { name: 'Chicken tikka', serving: '6 pieces', grams: 150, kcal: 240, protein_g: 34, carbs_g: 5, fat_g: 9 },
+  { name: 'Mutton curry', serving: '1 katori', grams: 150, kcal: 300, protein_g: 22, carbs_g: 6, fat_g: 21 },
+  { name: 'Fish curry', serving: '1 katori', grams: 150, kcal: 220, protein_g: 21, carbs_g: 6, fat_g: 12 },
+  { name: 'Fried fish', serving: '1 piece', grams: 100, kcal: 230, protein_g: 19, carbs_g: 8, fat_g: 14 },
+  { name: 'Egg curry (2 eggs)', serving: '1 katori', grams: 180, kcal: 260, protein_g: 14, carbs_g: 8, fat_g: 19 },
+  { name: 'Egg bhurji (2 eggs)', serving: '1 plate', grams: 120, kcal: 220, protein_g: 13, carbs_g: 4, fat_g: 17 },
+  { name: 'Medu vada', serving: '1', grams: 50, kcal: 150, protein_g: 4, carbs_g: 15, fat_g: 8 },
+  { name: 'Uttapam', serving: '1', grams: 150, kcal: 250, protein_g: 6, carbs_g: 38, fat_g: 8 },
+  { name: 'Rava dosa', serving: '1', grams: 120, kcal: 250, protein_g: 5, carbs_g: 34, fat_g: 10 },
+  { name: 'Rasam', serving: '1 katori', grams: 150, kcal: 50, protein_g: 2, carbs_g: 8, fat_g: 1.5 },
+  { name: 'Besan chilla', serving: '1', grams: 80, kcal: 170, protein_g: 8, carbs_g: 19, fat_g: 7 },
+  { name: 'Moong dal chilla', serving: '1', grams: 80, kcal: 150, protein_g: 8, carbs_g: 20, fat_g: 4 },
+  { name: 'Dhokla', serving: '3 pieces', grams: 100, kcal: 160, protein_g: 6, carbs_g: 24, fat_g: 4.5 },
+  { name: 'Sabudana khichdi', serving: '1 plate', grams: 150, kcal: 340, protein_g: 4, carbs_g: 52, fat_g: 13 },
+  { name: 'Daliya (salted)', serving: '1 bowl', grams: 200, kcal: 190, protein_g: 6, carbs_g: 34, fat_g: 4 },
+  { name: 'Pav bhaji', serving: '1 plate (2 pav)', grams: 350, kcal: 520, protein_g: 13, carbs_g: 72, fat_g: 20 },
+  { name: 'Vada pav', serving: '1', grams: 130, kcal: 300, protein_g: 7, carbs_g: 42, fat_g: 12 },
+  { name: 'Chole bhature', serving: '1 plate (2 bhature)', grams: 350, kcal: 810, protein_g: 22, carbs_g: 106, fat_g: 34 },
+  { name: 'Pani puri', serving: '6 pieces', grams: 150, kcal: 230, protein_g: 4, carbs_g: 36, fat_g: 8 },
+  { name: 'Bhel puri', serving: '1 plate', grams: 150, kcal: 260, protein_g: 6, carbs_g: 42, fat_g: 8 },
+  { name: 'Aloo tikki', serving: '1', grams: 80, kcal: 160, protein_g: 3, carbs_g: 22, fat_g: 7 },
+  { name: 'Onion pakora', serving: '5 pieces', grams: 80, kcal: 250, protein_g: 6, carbs_g: 22, fat_g: 15 },
+  { name: 'Kachori', serving: '1', grams: 60, kcal: 230, protein_g: 4, carbs_g: 24, fat_g: 13 },
+  { name: 'Momos (veg, steamed)', serving: '6 pieces', grams: 150, kcal: 210, protein_g: 6, carbs_g: 38, fat_g: 4 },
+  { name: 'Roasted chana', serving: '1 handful', grams: 30, kcal: 110, protein_g: 6, carbs_g: 18, fat_g: 2 },
+  { name: 'Roasted makhana', serving: '1 bowl', grams: 25, kcal: 100, protein_g: 2.5, carbs_g: 19, fat_g: 1.5 },
+  { name: 'Peanuts (roasted)', serving: '1 handful', grams: 30, kcal: 175, protein_g: 7, carbs_g: 5, fat_g: 15 },
+  { name: 'Almonds', serving: '10', grams: 12, kcal: 70, protein_g: 2.5, carbs_g: 2.5, fat_g: 6 },
+  { name: 'Mixed fruit bowl', serving: '1 bowl', grams: 150, kcal: 90, protein_g: 1, carbs_g: 22, fat_g: 0.5 },
+  { name: 'Papaya', serving: '1 bowl', grams: 150, kcal: 60, protein_g: 1, carbs_g: 15, fat_g: 0.5 },
+  { name: 'Mango', serving: '1 medium', grams: 200, kcal: 130, protein_g: 1.5, carbs_g: 32, fat_g: 1 },
+  { name: 'Guava', serving: '1 medium', grams: 100, kcal: 68, protein_g: 2.5, carbs_g: 14, fat_g: 1 },
+  { name: 'Orange', serving: '1 medium', grams: 130, kcal: 60, protein_g: 1, carbs_g: 15, fat_g: 0.2 },
+  { name: 'Milk (full cream)', serving: '1 glass', grams: 250, kcal: 160, protein_g: 8, carbs_g: 12, fat_g: 9 },
+  { name: 'Milk (toned)', serving: '1 glass', grams: 250, kcal: 145, protein_g: 8, carbs_g: 12, fat_g: 7.5 },
+  { name: 'Buttermilk / chaas', serving: '1 glass', grams: 250, kcal: 50, protein_g: 2.5, carbs_g: 5, fat_g: 2 },
+  { name: 'Lassi (sweet)', serving: '1 glass', grams: 250, kcal: 220, protein_g: 7, carbs_g: 34, fat_g: 6 },
+  { name: 'Filter coffee (milk, sugar)', serving: '1 cup', grams: 150, kcal: 90, protein_g: 3, carbs_g: 13, fat_g: 3 },
+  { name: 'Cucumber raita', serving: '1 katori', grams: 150, kcal: 80, protein_g: 4, carbs_g: 7, fat_g: 4 },
+  { name: 'Green chutney', serving: '2 tbsp', grams: 30, kcal: 15, protein_g: 0.5, carbs_g: 2, fat_g: 0.5 },
+  { name: 'Papad (roasted)', serving: '1', grams: 10, kcal: 35, protein_g: 2, carbs_g: 6, fat_g: 0.3 },
+  { name: 'Ghee', serving: '1 tsp', grams: 5, kcal: 45, protein_g: 0, carbs_g: 0, fat_g: 5 },
+  { name: 'Gulab jamun', serving: '1', grams: 45, kcal: 150, protein_g: 2, carbs_g: 24, fat_g: 5.5 },
+  { name: 'Jalebi', serving: '2 pieces', grams: 50, kcal: 190, protein_g: 1.5, carbs_g: 34, fat_g: 6 },
+  { name: 'Rasgulla', serving: '1', grams: 45, kcal: 110, protein_g: 2, carbs_g: 24, fat_g: 0.8 },
+  { name: 'Kheer', serving: '1 katori', grams: 150, kcal: 230, protein_g: 6, carbs_g: 36, fat_g: 7 },
+  { name: 'Gajar halwa', serving: '1 katori', grams: 100, kcal: 270, protein_g: 5, carbs_g: 33, fat_g: 13 },
+  { name: 'Suji halwa', serving: '1 katori', grams: 100, kcal: 300, protein_g: 3, carbs_g: 40, fat_g: 14 },
+  { name: 'Besan ladoo', serving: '1', grams: 35, kcal: 170, protein_g: 3, carbs_g: 18, fat_g: 10 },
   { name: 'Boiled egg', serving: '1', grams: 50, kcal: 75, protein_g: 6, carbs_g: 0.5, fat_g: 5 },
   { name: 'Omelette (2 eggs)', serving: '1', grams: 120, kcal: 200, protein_g: 13, carbs_g: 2, fat_g: 15 },
   { name: 'Banana', serving: '1 medium', grams: 120, kcal: 105, protein_g: 1.3, carbs_g: 27, fat_g: 0.4 },
@@ -134,18 +223,28 @@ export const FOODS: (Macros & { name: string; grams: number; serving: string })[
   { name: 'Burger (chicken)', serving: '1', grams: 200, kcal: 450, protein_g: 25, carbs_g: 42, fat_g: 20 },
 ];
 
-/** Case-insensitive search: name starts with the query first, then contains it. */
+/** Case-insensitive search: every typed word must be in the name; names that start with the query come first. Works offline. */
 export function searchFoods(query: string, limit = 8) {
   const q = query.trim().toLowerCase();
   if (!q) return FOODS.slice(0, limit);
-  const starts = FOODS.filter((f) => f.name.toLowerCase().startsWith(q));
-  const contains = FOODS.filter((f) => !f.name.toLowerCase().startsWith(q) && f.name.toLowerCase().includes(q));
-  return [...starts, ...contains].slice(0, limit);
+  const words = q.split(/\s+/);
+  const hits = FOODS.filter((f) => words.every((w) => f.name.toLowerCase().includes(w)));
+  const starts = (f: { name: string }) => f.name.toLowerCase().startsWith(q);
+  return [...hits.filter(starts), ...hits.filter((f) => !starts(f))].slice(0, limit);
+}
+
+/** What to tell the user when a photo scan failed. A missing function or AI key means "not set up", never "try again". */
+export const SCAN_NOT_SET_UP = 'Photo scan is not set up on the server yet. No food was read from this photo. Add it by hand below.';
+export const SCAN_FALLBACK = 'We could not read this meal right now. Add the items by hand below.';
+export function scanMessage(status: number | null, body: unknown): string {
+  const b = (body && typeof body === 'object' ? body : {}) as { ok?: unknown; reason?: unknown; message?: unknown; code?: unknown };
+  if (b.ok === false && typeof b.reason === 'string' && typeof b.message === 'string') return b.message; // our own function's words
+  return status === 404 || b.code === 'BOOT_ERROR' || b.code === 'NOT_FOUND' ? SCAN_NOT_SET_UP : SCAN_FALLBACK;
 }
 
 // ---------- logged meals (rows from the meals table) ----------
 
-export type MealRow = { id: string; label: MealLabel; eaten_at: string; meal_items: (Macros & { name: string })[] };
+export type MealRow = { id: string; label: MealLabel; eaten_at: string; meal_items: (Macros & { name: string; id?: string; grams?: number | null })[] };
 
 /** numeric columns can arrive as strings; Number() keeps the sums honest. */
 export function mealMacros(m: MealRow): Macros {
@@ -164,4 +263,3 @@ export function kcalByDay(ms: MealRow[], days: string[]): number[] {
   }
   return days.map((d) => by[d] ?? 0);
 }
-

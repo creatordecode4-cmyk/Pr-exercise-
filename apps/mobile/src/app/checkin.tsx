@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text } from 'react-native';
 import { router } from 'expo-router';
 import {
-  checkInSteps, friendlyError, GOAL_LABELS, GOALS, isPlanLevel, LEVEL_LABELS, LEVELS, mayHaveTarget, NO_REST_DAY, parseTarget, PLAN_LEVEL_NAME, REST_DAY_TIP, savedNote,
+  checkInSteps, DAYS_NOTE, friendlyError, GOAL_LABELS, GOALS, LEVEL_LABELS, LEVEL_NOTE, LEVELS, mayHaveTarget, NO_REST_DAY, parseTarget, PLAN_LEVEL_NAME, REST_DAY_TIP, savedNote,
   targetLine, TRAINING_DAYS, UNDER_18_NO_CUT, type CheckIn, type Goal, type Profile,
 } from '@pr/core';
 import { Screen } from '../components/Screen';
@@ -13,13 +13,11 @@ import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
 import { QuestionScreen } from '../components/QuestionScreen';
 import { loadCheckIn, saveCheckIn, skipCheckIn } from '../lib/checkin';
-import { loadPractice, openAtLevel } from '../lib/practice';
 import { useAuth } from '../lib/auth';
 import { color, space, type } from '../theme';
 
 type Form = { goal: Goal | null; target: string; level: CheckIn['level']; days: number | null };
 const home = () => router.replace('/home');
-const CANT_SAVE = 'This phone could not save it. Free some space and try again.';
 
 export default function CheckInScreen() {
   const { profile, refreshProfile } = useAuth();
@@ -28,11 +26,10 @@ export default function CheckInScreen() {
     if (!profile) return;
     let live = true;
     void (async () => {
-      const [rec, practice] = await Promise.all([loadCheckIn(profile), loadPractice(isPlanLevel(profile.level) ? profile.level : undefined)]);
+      const rec = await loadCheckIn(profile);
       const a = rec.answers;
       const goal = a?.goal ?? GOALS.find((g) => g === profile.goal) ?? null;
-      // Level: the one Train is on now, so "Next" never moves anyone by surprise.
-      if (live) setStart((s) => s ?? { first: rec.ask, form: { goal, target: a?.targetKg ? String(a.targetKg) : '', level: practice.progress.current.level, days: a?.days ?? null } });
+      if (live) setStart((s) => s ?? { first: rec.ask, form: { goal, target: a?.targetKg ? String(a.targetKg) : '', level: a?.level ?? LEVELS.find((l) => l === profile.level) ?? 'beginner', days: a?.days ?? null } });
     })();
     return () => { live = false; };
   }, [profile]);
@@ -68,8 +65,7 @@ function Questions({ profile, form: initial, first, onSaved }: { profile: Profil
     try {
       const r = await saveCheckIn(profile.id, answers);
       const note = savedNote(r.to, r.phone, answers);
-      if (!(await openAtLevel(level)).saved) setError(CANT_SAVE);
-      else if (note.ok) setDone({ a: answers, note: note.text });
+      if (note.ok) setDone({ a: answers, note: note.text });
       else setError(note.text);
       await onSaved(); // the profile the app holds must have the new goal and level
     } catch (e) {
@@ -99,11 +95,11 @@ function Questions({ profile, form: initial, first, onSaved }: { profile: Profil
         input={{ label: 'Target weight (kg)', decimal: true, value: form.target, onChange: (target) => set({ target }) }} />
     );
     case 'level': return (
-      <QuestionScreen {...common} title="What is your level?" highlight="level" note="Workout Plan opens at this level. Your place in the other levels is kept."
+      <QuestionScreen {...common} title="What is your level?" highlight="level" note={LEVEL_NOTE}
         choices={LEVELS.map((l) => ({ label: LEVEL_LABELS[l], on: form.level === l, pick: () => set({ level: l }) }))} />
     );
     case 'days': return (
-      <QuestionScreen {...common} title="How many days a week will you train?" highlight="days" note={REST_DAY_TIP} warning={form.days === 7 ? NO_REST_DAY : null}
+      <QuestionScreen {...common} title="How many days a week will you train?" highlight="days" note={`${DAYS_NOTE} ${REST_DAY_TIP}`} warning={form.days === 7 ? NO_REST_DAY : null}
         choices={TRAINING_DAYS.map((d) => ({ label: d === 7 ? '7 days (no rest day)' : `${d} days`, on: form.days === d, pick: () => set({ days: d }) }))} />
     );
   }
