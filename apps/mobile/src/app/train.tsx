@@ -1,15 +1,15 @@
 // Workout Plan: today's practice from the level plan (Beginner / Intermediate / Advanced), by the phone's local date:
 // Monday, Tuesday and Wednesday train, Thursday to Sunday rest. NO camera: you tick each set and enter what you really did (self-reported).
 // No XP, no rank, no network: everything is saved on this phone only. Camera practice vs a BOT lives in Battle.
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
-  clampAmount, doneOn, exerciseMet, finishAtLevel, formatSeconds, goalMet, LEVEL_UP_STREAK, lockInfo, nextLevel, nextUp, nextWorkout, nextWorkoutLine, phoneBests,
+  clampAmount, doneOn, exerciseMet, finishAtLevel, goalMet, LEVEL_UP_STREAK, LEVEL_UP_TEXT, lockInfo, MISSED_TEXT, nextLevel, nextUp, nextWorkout, nextWorkoutLine, phoneBests,
   PLAN_LEVEL_NAME, PLAN_LEVELS, planDay, PRACTICE_LABEL, progressText, SAFETY_NOTE, scheduledDay, sessionStreak, setTarget, switchLevel, targetText, tickedResults,
-  TRAIN_NOTE, WARM_UP, WEEKDAY_NAMES, weekday, WEIGHT_SAFETY,
+  TRAIN_NOTE, WARM_UP, WEEKDAY_NAMES, weekday, WEIGHT_SAFETY, workoutsDone,
   type LevelProgress, type LevelState, type NextWorkout, type PhoneBest, type PlanExercise, type PlanLevel, type PlanResults, type PracticeSession,
 } from '@pr/core';
 import { Screen } from '../components/Screen';
@@ -18,6 +18,7 @@ import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { ProgressBar } from '../components/ProgressBar';
+import { SetTimer } from '../components/SetTimer';
 import { clearDraft, loadDraft, loadPractice, recordPractice, saveDraft, saveProgress, useWorkoutDate } from '../lib/practice';
 import { allRecentSets } from '../lib/sets';
 import { activeTheme, color, font, glass, radius, space, touch, type } from '../theme';
@@ -25,31 +26,7 @@ import { activeTheme, color, font, glass, radius, space, touch, type } from '../
 type Sets = Record<string, number[]>;
 type Checks = Record<string, boolean[]>;
 
-const amount = (unit: PlanExercise['unit'], n: number) => (unit === 'seconds' ? formatSeconds(n) : `${n}`);
-
-/** Counts up while running; Stop puts the seconds into the set and ticks it. */
-function HoldTimer({ label, onStop }: { label: string; onStop: (s: number) => void }) {
-  const [start, setStart] = useState<number | null>(null);
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    if (start === null) return;
-    const t = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(t);
-  }, [start]);
-  const secs = start === null ? 0 : Math.max(0, Math.floor((now - start) / 1000));
-  return (
-    <Button
-      variant={start === null ? 'secondary' : 'primary'}
-      label={start === null ? 'Start timer' : `Stop · ${secs} s`}
-      icon={<Ionicons name={start === null ? 'timer-outline' : 'stop'} size={18} color={start === null ? color.text : color.onAccent} />}
-      onPress={() => {
-        if (start === null) { setStart(Date.now()); setNow(Date.now()); return; }
-        onStop(secs); setStart(null);
-      }}
-      a11yLabel={start === null ? `Start timer, ${label}` : `Stop timer at ${secs} seconds, ${label}`}
-    />
-  );
-}
+const amount = (unit: PlanExercise['unit'], n: number) => (unit === 'seconds' ? `${n} sec` : `${n}`);
 
 function StepButton({ sign, label, onPress }: { sign: '−' | '+'; label: string; onPress: () => void }) {
   return (
@@ -63,12 +40,13 @@ function StepButton({ sign, label, onPress }: { sign: '−' | '+'; label: string
   );
 }
 
-function SetRow({ ex, i, value, checked, onValue, onCheck }: {
-  ex: PlanExercise; i: number; value: number; checked: boolean; onValue: (v: number) => void; onCheck: (c: boolean) => void;
+function SetRow({ ex, i, value, checked, onValue, onCheck, onTimer }: {
+  ex: PlanExercise; i: number; value: number; checked: boolean; onValue: (v: number) => void; onCheck: (c: boolean) => void; onTimer: (seconds: number) => void;
 }) {
   const secs = ex.unit === 'seconds';
   const step = secs ? 5 : 1;
   const name = `${ex.name}, set ${i + 1}`;
+  const time = value || setTarget(ex, i);
   return (
     <View style={{ gap: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: glass.border }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
@@ -79,7 +57,7 @@ function SetRow({ ex, i, value, checked, onValue, onCheck }: {
           <Ionicons name={checked ? 'checkbox' : 'square-outline'} size={28} color={checked ? color.mint : color.muted} />
           <Text style={[type.body, { fontFamily: font.bodyBold }]}>Set {i + 1} done</Text>
         </Pressable>
-        <View accessibilityRole="adjustable" accessibilityLabel={`${name}: ${secs ? 'seconds held' : 'reps'}`}
+        <View accessibilityRole="adjustable" accessibilityLabel={`${name}: ${secs ? 'seconds' : 'reps'}`}
           style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
           <StepButton sign="−" label={`Less, ${name}`} onPress={() => onValue(clampAmount(ex.unit, value - step))} />
           <TextInput accessibilityLabel={`${secs ? 'Seconds' : 'Reps'}, ${name}`} keyboardType="number-pad" inputMode="numeric"
@@ -88,19 +66,20 @@ function SetRow({ ex, i, value, checked, onValue, onCheck }: {
               width: 64, minHeight: touch + 4, textAlign: 'center', borderRadius: radius.md, color: color.text,
               fontFamily: font.bodyBold, fontSize: 18, backgroundColor: glass.fill, borderWidth: glass.borderWidth, borderColor: glass.border,
             }} />
-          <Text style={type.small} accessibilityElementsHidden importantForAccessibility="no">{secs ? 's' : 'reps'}</Text>
+          <Text style={type.small} accessibilityElementsHidden importantForAccessibility="no">{secs ? 'sec' : 'reps'}</Text>
           <StepButton sign="+" label={`More, ${name}`} onPress={() => onValue(clampAmount(ex.unit, value + step))} />
         </View>
       </View>
-      {secs && <HoldTimer label={name} onStop={(s) => { onValue(clampAmount('seconds', s)); onCheck(true); }} />}
+      {secs && !checked && <Button variant="secondary" label={`Start ${time} sec`} a11yLabel={`Start ${time} second timer, ${name}`} onPress={() => onTimer(time)}
+        icon={<Ionicons name="timer-outline" size={18} color={color.text} />} />}
     </View>
   );
 }
 
-/** One stop on the timeline. The row opens and closes its sets; closed sets stay mounted so a running hold timer is not lost. */
-function ExerciseCard({ ex, level, values, checks, setValue, setCheck, open, onToggle, onTop, last, counted = true }: {
+/** One stop on the timeline. The row opens and closes its sets; closed sets stay mounted. */
+function ExerciseCard({ ex, level, values, checks, setValue, setCheck, onTimer, open, onToggle, onTop, last, counted = true }: {
   ex: PlanExercise; level: PlanLevel; values: number[]; checks: boolean[]; counted?: boolean;
-  setValue: (i: number, v: number) => void; setCheck: (i: number, c: boolean) => void;
+  setValue: (i: number, v: number) => void; setCheck: (i: number, c: boolean) => void; onTimer: (i: number, seconds: number) => void;
   open: boolean; onToggle: () => void; onTop: (y: number) => void; last?: boolean;
 }) {
   const ticked = Array.from({ length: ex.sets }, (_, i) => !!checks[i]).filter(Boolean).length;
@@ -135,7 +114,7 @@ function ExerciseCard({ ex, level, values, checks, setValue, setCheck, open, onT
           {counted && ex.weighted && level !== 'advanced' && <Text style={[type.small, { color: color.text }]} accessibilityRole="text">{WEIGHT_SAFETY}</Text>}
           {Array.from({ length: ex.sets }, (_, i) => (
             <SetRow key={i} ex={ex} i={i} value={values[i] ?? setTarget(ex, i)} checked={!!checks[i]}
-              onValue={(v) => setValue(i, v)} onCheck={(c) => setCheck(i, c)} />
+              onValue={(v) => setValue(i, v)} onCheck={(c) => setCheck(i, c)} onTimer={(s) => onTimer(i, s)} />
           ))}
         </View>
       </GlassCard>
@@ -181,16 +160,16 @@ function PhoneBests({ list }: { list: PhoneBest[] | null }) {
 function LockCard({ progress, level }: { progress: LevelProgress; level: PlanLevel }) {
   const lock = lockInfo(progress, level);
   if (!lock) return null;
-  const count = `${lock.done}/${LEVEL_UP_STREAK} sessions`;
+  const count = workoutsDone(lock.done);
   return (
     <GlassCard style={{ gap: space.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
         <Ionicons name="lock-closed" size={18} color={color.accent} />
         <Text style={[type.body, { fontFamily: font.bodyBold }]} accessibilityLiveRegion="polite">{PLAN_LEVEL_NAME[level]} is locked · {count}</Text>
       </View>
-      <ProgressBar value={lock.done} max={LEVEL_UP_STREAK} label={`${count} to unlock ${PLAN_LEVEL_NAME[level]}`} />
+      <ProgressBar value={lock.done} max={LEVEL_UP_STREAK} label={count} />
       <Text style={type.small}>
-        {lock.first ? `Unlock ${PLAN_LEVEL_NAME[lock.from]} first. Then hit` : 'Hit'} every target in {LEVEL_UP_STREAK} {PLAN_LEVEL_NAME[lock.from]} sessions in a row. A missed target starts the count again.
+        {lock.first ? `First unlock ${PLAN_LEVEL_NAME[lock.from]}. ` : ''}{LEVEL_UP_TEXT} {MISSED_TEXT}
       </Text>
     </GlassCard>
   );
@@ -203,14 +182,14 @@ function FinishView({ f, onAgain }: { f: Finished; onAgain: () => void }) {
     <Screen>
       <View style={{ gap: space.xs }}>
         <Text style={type.label}>{PRACTICE_LABEL}</Text>
-        <Heading text={f.met ? 'Goal met' : 'Goal not met'} highlight={f.met ? 'met' : 'not met'} />
+        <Heading text={f.met ? 'All sets done' : 'Workout saved'} highlight={f.met ? 'done' : 'saved'} />
       </View>
       <GlassCard style={{ gap: space.sm }}>
         {f.leveledUp
           ? <Text style={type.body}><Text style={{ fontFamily: font.bodyBold }}>Level up!</Text> {PLAN_LEVEL_NAME[f.after.level]} is unlocked, and it stays unlocked.</Text>
           : <Text style={type.body}><Text style={{ fontFamily: font.bodyBold }}>{PLAN_LEVEL_NAME[f.after.level]}</Text> · {progressText(f.after)}</Text>}
-        {!f.met && f.missed.length > 0 && <Text style={type.small}>Below target: {f.missed.join(', ')}. The count goes back to 0, your level stays.</Text>}
-        {f.met && !f.leveledUp && f.after.level !== 'advanced' && <Text style={type.small}>Hit every target 3 sessions in a row to move up.</Text>}
+        {!f.met && f.missed.length > 0 && <Text style={type.small}>Not finished: {f.missed.join(', ')}. {MISSED_TEXT} You keep your level.</Text>}
+        {f.met && !f.leveledUp && f.after.level !== 'advanced' && <Text style={type.small}>{LEVEL_UP_TEXT}</Text>}
         <Text style={type.small}>{nextWorkoutLine(f.next, f.after.level)} · Practice streak: {f.streak} {f.streak === 1 ? 'day' : 'days'}</Text>
         <Text style={type.small} accessibilityLiveRegion="polite">Saved on this phone.</Text>
         <Text style={type.small}>Practice is self-reported, so it doesn’t change your rank.</Text>
@@ -232,7 +211,10 @@ export default function Train() {
   const [finished, setFinished] = useState<Finished | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [lockedTap, setLockedTap] = useState<PlanLevel | null>(null);
-  const started = Object.values(checks).some((c) => c.some(Boolean));
+  /** The one running set timer. */
+  const [timing, setTiming] = useState<{ ex: PlanExercise; i: number; seconds: number } | null>(null);
+  useFocusEffect(useCallback(() => () => setTiming(null), [])); // leaving the screen stops it: the set is not done
+  const started = timing !== null || Object.values(checks).some((c) => c.some(Boolean));
   const date = useWorkoutDate(started);
   const no = scheduledDay(date);
   /** The date the sets on screen belong to. */
@@ -250,6 +232,7 @@ export default function Train() {
       setSets((d ? d.results : {}) as Sets);
       setChecks(d ? d.checked : {});
       setOpenKey(null);
+      setTiming(null); // another day's sets: this one is gone
       setSessions(p.sessions);
       setBests(phoneBests(recent, p.sessions));
       setProgress(p.progress);
@@ -348,6 +331,8 @@ export default function Train() {
         icon={<Ionicons name="play" size={18} color={color.onAccent} />} />
     )}>
       <Header />
+      {timing && <SetTimer name={timing.ex.name} set={`Set ${timing.i + 1}`} seconds={timing.seconds} onStop={() => setTiming(null)}
+        onDone={() => { setValue(timing.ex.key)(timing.i, timing.seconds); setCheck(timing.ex.key)(timing.i, true); setTiming(null); }} />}
 
       <View accessibilityLabel="Level" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
         {PLAN_LEVELS.map((l) => {
@@ -372,7 +357,7 @@ export default function Train() {
           {nextLevel(state.level) && (
             <>
               <ProgressBar value={state.hitStreak} max={LEVEL_UP_STREAK} label={progressText(state)} />
-              <Text style={type.small}>Hit every target {LEVEL_UP_STREAK} sessions in a row to move up.</Text>
+              <Text style={type.small}>{LEVEL_UP_TEXT} {MISSED_TEXT}</Text>
             </>
           )}
           <Text style={type.small}>Practice streak: {streak} {streak === 1 ? 'day' : 'days'}</Text>
@@ -390,7 +375,7 @@ export default function Train() {
         <View onLayout={(e) => { listTop.current = e.nativeEvent.layout.y; }}>
           {list.map((ex, i) => (
             <ExerciseCard key={`${state.level}-${date}-${ex.key}`} ex={ex} level={state.level} counted={ex !== WARM_UP} values={valuesOf(ex)}
-              checks={checks[ex.key] ?? []} setValue={setValue(ex.key)} setCheck={setCheck(ex.key)} last={i === list.length - 1}
+              checks={checks[ex.key] ?? []} setValue={setValue(ex.key)} setCheck={setCheck(ex.key)} onTimer={(set, seconds) => setTiming({ ex, i: set, seconds })} last={i === list.length - 1}
               open={openKey === ex.key} onToggle={() => setOpenKey(openKey === ex.key ? null : ex.key)} onTop={(y) => { tops.current[ex.key] = y; }} />
           ))}
         </View>
@@ -400,7 +385,7 @@ export default function Train() {
       {day && next !== null && finishButton('secondary')}
 
       <GlassCard style={{ gap: space.sm }}>
-        {day && <Text style={type.small}>Tick each set when you finish it and set the number you really did. Goal met = every exercise reaches the low end of its target. {SAFETY_NOTE}</Text>}
+        {day && <Text style={type.small}>Tick each set when you finish it and put in the number you really did. A set below its target counts as missed. {SAFETY_NOTE}</Text>}
         <Text style={type.small}>{TRAIN_NOTE}</Text>
         {state.level === 'advanced' && <Text style={[type.small, { color: color.text }]}><Text style={{ fontFamily: font.bodyBold }}>Weights:</Text> {WEIGHT_SAFETY}</Text>}
       </GlassCard>

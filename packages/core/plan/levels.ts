@@ -60,8 +60,8 @@ const reps = (key: string, name: string, sets: number, low: number, high: number
 const secs = (key: string, name: string, sets: number, low: number, high: number, tip: string, o: Opt = {}): PlanExercise =>
   ({ ...reps(key, name, sets, low, high, tip, o), unit: 'seconds' });
 
-/** Warm-up for every level and day. Not counted for level-up. [CONFIRM: the notebook only says "Warm up - jumping jack".] */
-export const WARM_UP: PlanExercise = reps('jumping_jacks_warmup', 'Jumping jacks (warm-up)', 1, 30, 30, 'Land softly on the balls of your feet; arms all the way up.');
+/** Warm-up for every level and day. Not counted for level-up. 30 seconds is the owner's choice. */
+export const WARM_UP: PlanExercise = secs('jumping_jacks_warmup', 'Jumping jacks (warm-up)', 1, 30, 30, 'Land softly on the balls of your feet; arms all the way up.');
 
 const T = {
   pushup: 'Body in one straight line, chest close to the floor, elbows about 45° from your body.',
@@ -146,7 +146,8 @@ const INTERMEDIATE: LevelPlan = {
       // [CONFIRM: 30 reps for the weighted squat and the weighted calf raise.]
       reps('weighted_squat', 'Weighted squat', 2, 30, 30, T.squat, { weighted: true }),
       reps('weighted_calf_raise', 'Weighted calf raise', 2, 30, 30, T.calf, { weighted: true }),
-      reps('jumping_jacks', 'Jumping jacks (no bag)', 2, 20, 20, T.jacks),
+      // Its own key: 'jumping_jacks' in older saved sessions holds reps, not seconds.
+      secs('jumping_jacks_timed', 'Jumping jacks (no bag)', 2, 30, 30, T.jacks),
       secs('wall_sit', 'Wall sit', 2, 60, 120, T.wallSit, { setTargets: [60, 120] }),
       reps('leg_raise', 'Leg raise', 2, 20, 20, T.legRaise),
       // [CONFIRM: the plank's 2nd set (1 min assumed for both).]
@@ -200,8 +201,8 @@ export const setTarget = (ex: PlanExercise, set: number) => ex.setTargets?.[set]
 /** Safety copy shown with this exercise (weighted), or on every exercise of an Advanced day. */
 export const needsWeightSafety = (level: PlanLevel, ex: PlanExercise) => ex.weighted || level === 'advanced';
 
-const dur = (s: number) => (s >= 60 && s % 60 === 0 ? `${s / 60} min` : `${s} s`);
-/** "2 x 15", "2 x 15-17", "2 x 30-45 s", "3 x 6 per side", "2 sets: 1 min, then 2 min". */
+const dur = (s: number) => (s >= 60 && s % 60 === 0 ? `${s / 60} min` : `${s} sec`);
+/** "2 x 15", "2 x 15-17", "2 x 30-45 sec", "3 x 6 per side", "2 sets: 1 min, then 2 min". */
 export function targetText(ex: PlanExercise): string {
   const side = ex.perSide ? (/squat|calf/.test(ex.key) ? ' per leg' : ' per side') : '';
   if (ex.setTargets && new Set(ex.setTargets).size > 1) {
@@ -209,7 +210,7 @@ export function targetText(ex: PlanExercise): string {
     return `${ex.sets} sets: ${parts.slice(0, -1).join(', ')}, then ${parts.at(-1)}${side}`;
   }
   const amount = ex.unit === 'seconds'
-    ? (ex.repsLow === ex.repsHigh ? dur(ex.repsLow) : ex.repsHigh < 60 ? `${ex.repsLow}-${ex.repsHigh} s` : `${dur(ex.repsLow)}-${dur(ex.repsHigh)}`)
+    ? (ex.repsLow === ex.repsHigh ? dur(ex.repsLow) : ex.repsHigh < 60 ? `${ex.repsLow}-${ex.repsHigh} sec` : `${dur(ex.repsLow)}-${dur(ex.repsHigh)}`)
     : ex.repsLow === ex.repsHigh ? String(ex.repsLow) : `${ex.repsLow}-${ex.repsHigh}`;
   return `${ex.sets} x ${amount}${side}`;
 }
@@ -309,11 +310,13 @@ export function parseLevelProgress(current: unknown, parked: unknown, unlocked: 
   return isUnlocked(p, p.current.level) ? p : { current: kept[top] ?? fresh(top), parked: { ...kept, [p.current.level]: p.current }, unlocked: top };
 }
 
-/** "2/3 to next level (Intermediate)", or "Top level" for Advanced. */
-export function progressText(s: LevelState): string {
-  const up = nextLevel(s.level);
-  return up ? `${Math.min(s.hitStreak, LEVEL_UP_STREAK)}/${LEVEL_UP_STREAK} to next level (${PLAN_LEVEL_NAME[up]})` : 'Top level';
-}
+/** The level-up rule in plain words, the same on every screen. */
+export const LEVEL_UP_TEXT = `Finish all sets in ${LEVEL_UP_STREAK} workouts in a row to unlock the next level.`;
+export const MISSED_TEXT = 'Missed a set? The count starts again from 0.';
+export const workoutsDone = (n: number) => `${Math.min(n, LEVEL_UP_STREAK)} of ${LEVEL_UP_STREAK} workouts done`;
+
+/** "2 of 3 workouts done", or "Top level" for Advanced. */
+export const progressText = (s: LevelState): string => (nextLevel(s.level) ? workoutsDone(s.hitStreak) : 'Top level');
 
 /** Reads a stored state; anything broken falls back to the start (never throws). */
 export function parsePlanState(v: unknown): LevelState {

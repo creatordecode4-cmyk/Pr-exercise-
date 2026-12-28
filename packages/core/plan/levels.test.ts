@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { MATCH_CAMERA_EXERCISES, EXERCISES as REFEREES } from '../referee/index.ts';
 import { CATALOG } from '../catalog.ts';
 import {
-  applySession, clampAmount, earnedLevel, exerciseMet, finishAtLevel, goalMet, INITIAL_PLAN, isUnlocked, lockInfo, parseLevelProgress, switchLevel, LEVEL_PLANS, LEVEL_UP_STREAK, nextDayAfter, parsePlanState,
+  applySession, clampAmount, earnedLevel, exerciseMet, finishAtLevel, goalMet, INITIAL_PLAN, isUnlocked, lockInfo, parseLevelProgress, switchLevel, LEVEL_PLANS, LEVEL_UP_STREAK, LEVEL_UP_TEXT, workoutsDone, nextDayAfter, parsePlanState,
   PLAN_LEVELS, planDay, practiceStreak, progressText, setTarget, targetText, WARM_UP, needsWeightSafety, type LevelState, type PlanResults,
 } from './levels.ts';
 
@@ -45,13 +45,26 @@ test('target text', () => {
   const find = (l: LevelState['level'], d: 1 | 2 | 3, k: string) => planDay(l, d).exercises.find((e) => e.key === k)!;
   assert.equal(targetText(find('beginner', 1, 'knee_pushup')), '2 x 15');
   assert.equal(targetText(find('beginner', 1, 'bag_biceps_curl')), '2 x 15-17');
-  assert.equal(targetText(find('beginner', 2, 'dead_hang')), '2 x 30-45 s');
+  assert.equal(targetText(find('beginner', 2, 'dead_hang')), '2 x 30-45 sec');
   assert.equal(targetText(find('intermediate', 3, 'wall_sit')), '2 sets: 1 min, then 2 min');
   assert.equal(targetText(find('intermediate', 3, 'plank')), '2 x 1 min');
   assert.equal(targetText(find('advanced', 1, 'archer_pushup')), '3 x 6 per side');
   assert.equal(targetText(find('advanced', 3, 'bulgarian_split_squat')), '3 x 10 per leg');
-  assert.equal(targetText(find('advanced', 3, 'weighted_wall_sit')), '3 x 90 s');
-  assert.equal(targetText(find('advanced', 3, 'hollow_body_hold')), '3 x 30 s');
+  assert.equal(targetText(find('advanced', 3, 'weighted_wall_sit')), '3 x 90 sec');
+  assert.equal(targetText(find('advanced', 3, 'hollow_body_hold')), '3 x 30 sec');
+});
+
+test('seconds labels: jumping jacks are 30 sec, and nothing timed is ever shown as reps', () => {
+  assert.deepEqual([WARM_UP.unit, targetText(WARM_UP)], ['seconds', '1 x 30 sec']);
+  const all = PLAN_LEVELS.flatMap((l) => LEVEL_PLANS[l].days.flatMap((d) => d.exercises));
+  assert.equal(targetText(all.find((e) => e.key === 'jumping_jacks_timed')!), '2 x 30 sec');
+  for (const e of all) assert.equal(/ (sec|min)\b/.test(targetText(e)), e.unit === 'seconds', e.key);
+  for (const e of all) if (/jack|plank|hold|hang$|wall_sit/.test(e.key)) assert.equal(e.unit, 'seconds', e.key);
+});
+
+test('level text: the rule and the count in plain words', () => {
+  assert.equal(LEVEL_UP_TEXT, 'Finish all sets in 3 workouts in a row to unlock the next level.');
+  assert.deepEqual([0, 1, 3, 9].map(workoutsDone), ['0 of 3 workouts done', '1 of 3 workouts done', '3 of 3 workouts done', '3 of 3 workouts done']);
 });
 
 test('the Australian pull-up keeps its stored keys (old sessions still show)', () => {
@@ -92,7 +105,7 @@ test('level-up: 3 goal-met sessions in a row; a miss resets to 0 and holds; Adva
   let s = INITIAL_PLAN;
   assert.deepEqual(s, { level: 'beginner', nextDay: 1, hitStreak: 0 });
   s = applySession(s, true).state; s = applySession(s, true).state;
-  assert.equal(progressText(s), '2/3 to next level (Intermediate)');
+  assert.equal(progressText(s), '2 of 3 workouts done');
   const miss = applySession(s, false);
   assert.deepEqual(miss.state, { level: 'beginner', nextDay: 1, hitStreak: 0 });
   assert.equal(miss.leveledUp, false);

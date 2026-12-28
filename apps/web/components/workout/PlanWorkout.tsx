@@ -3,7 +3,7 @@
 // NO camera here: reps and seconds are typed or tapped by the user (self-reported). No XP, no finish_session, never rank
 // or matchmaking. Progress goes to user_plan / plan_sessions when those tables exist, else stays on this device.
 import {
-  applySession, clampAmount, goalMet, localToday, parsePlanState, PLAN_LEVEL_NAME, PLAN_LEVELS,
+  applySession, clampAmount, goalMet, LEVEL_UP_TEXT, MISSED_TEXT, localToday, parsePlanState, PLAN_LEVEL_NAME, PLAN_LEVELS,
   planDay, practiceStreak, PRACTICE_LABEL, progressText, SAFETY_NOTE, setTarget, targetText, WARM_UP, WEIGHT_SAFETY,
   exerciseMet, type LevelState, type PlanExercise, type PlanLevel, type PlanResults,
 } from '@pr/core';
@@ -50,7 +50,7 @@ function HoldTimer({ label, onStop }: { label: string; onStop: (s: number) => vo
 function SetRow({ ex, i, value, checked, onValue, onCheck }: {
   ex: PlanExercise; i: number; value: number; checked: boolean; onValue: (v: number) => void; onCheck: (c: boolean) => void;
 }) {
-  const unit = ex.unit === 'seconds' ? 's' : 'reps';
+  const unit = ex.unit === 'seconds' ? 'sec' : 'reps';
   const step = ex.unit === 'seconds' ? 5 : 1;
   const name = `${ex.name}, set ${i + 1}`;
   const id = `${ex.key}-${i}`;
@@ -120,14 +120,14 @@ function FinishScreen({ f, onAgain }: { f: Finished; onAgain: () => void }) {
     <div className="stack" style={{ gap: 'var(--s-lg)', maxWidth: 720 }}>
       <div className="stack" style={{ gap: 4 }}>
         <span className="label">{PRACTICE_LABEL}</span>
-        <h1 ref={headRef} tabIndex={-1} style={{ margin: 0 }}>{f.met ? 'Goal met' : 'Goal not met'}</h1>
+        <h1 ref={headRef} tabIndex={-1} style={{ margin: 0 }}>{f.met ? 'All sets done' : 'Workout saved'}</h1>
       </div>
       <section className="card stack" aria-label="Session result" style={{ gap: 8 }}>
         {f.leveledUp
           ? <p style={{ margin: 0 }}><strong>Level up!</strong> You’re now {PLAN_LEVEL_NAME[f.after.level]}. Next time starts at Day 1.</p>
           : <p style={{ margin: 0 }}><strong>{PLAN_LEVEL_NAME[f.after.level]}</strong> · {progressText(f.after)}</p>}
-        {!f.met && f.missed.length > 0 && <p className="small" style={{ margin: 0 }}>Below target: {f.missed.join(', ')}. The count goes back to 0, your level stays.</p>}
-        {f.met && !f.leveledUp && f.after.level !== 'advanced' && <p className="small" style={{ margin: 0 }}>Hit every target 3 sessions in a row to move up.</p>}
+        {!f.met && f.missed.length > 0 && <p className="small" style={{ margin: 0 }}>Not finished: {f.missed.join(', ')}. {MISSED_TEXT} You keep your level.</p>}
+        {f.met && !f.leveledUp && f.after.level !== 'advanced' && <p className="small" style={{ margin: 0 }}>{LEVEL_UP_TEXT}</p>}
         <p className="small" style={{ margin: 0 }}>Next: Day {f.after.nextDay} of 3 · Practice streak: {f.streak} {f.streak === 1 ? 'day' : 'days'}</p>
         <p className="muted small" role="status" style={{ margin: 0 }}>
           {f.saved.savedOnServer ? 'Saved.' : f.saved.note}
@@ -216,7 +216,7 @@ export function PlanWorkout({ debug }: { debug: boolean }) {
         <h1 style={{ margin: 0 }}><PageIcon tab="train" />Start <em className="serif">workout</em></h1>
         <p style={{ margin: 0 }}><strong>{PLAN_LEVEL_NAME[state.level]}</strong> · Day {state.nextDay} of 3: {day.title}</p>
         <p className="muted small" style={{ margin: 0 }}>{progressText(state)} · Practice streak: {streak} {streak === 1 ? 'day' : 'days'}</p>
-        <p className="muted small" style={{ margin: 0 }}>Tick each set when you finish it and set the number you really did. Goal met = every exercise reaches the low end of its target. {SAFETY_NOTE}</p>
+        <p className="muted small" style={{ margin: 0 }}>Tick each set when you finish it and put in the number you really did. A set below its target counts as missed. {SAFETY_NOTE}</p>
         {loaded.note && <p className="muted small" role="status" style={{ margin: 0 }}>{loaded.note}</p>}
       </div>
       {/* Advanced: once for the whole day; Beginner / Intermediate: on each weighted exercise. */}
