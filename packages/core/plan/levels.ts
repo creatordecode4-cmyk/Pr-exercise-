@@ -3,8 +3,8 @@
 // Wednesday (plan/week.ts); the web page still goes Day 1 -> 2 -> 3 -> 1 whenever the user wants. Reps and seconds are SELF-REPORTED: solo sessions never earn XP, never call
 // finish_session and never touch rank or matchmaking. They only move the plan (and the practice streak).
 //
-// Level-up: a workout counts ("goal met") when MORE THAN LEVEL_UP_REPS reps were done in it, all exercises together.
-// 3 of those in a row at the same level -> the next level. A workout with fewer resets the count to 0;
+// Level-up: a session is "goal met" when every exercise reaches the LOW end of its target in every set ("15-17" ->
+// 15). 3 goal-met sessions in a row at the same level -> the next level. A session that misses resets the count to 0;
 // nobody is ever moved down. Everyone starts at Beginner; the levels above are locked until earned. Pure; unit-tested in levels.test.ts.
 // Exercise keys are plain strings (no link to the exercises table or the camera catalog).
 import { daysBetween } from '../dates.ts';
@@ -16,10 +16,8 @@ export const PLAN_LEVEL_NAME: Record<PlanLevel, string> = { beginner: 'Beginner'
 export type PlanDayNo = 1 | 2 | 3;
 export const PLAN_DAYS: readonly PlanDayNo[] = [1, 2, 3];
 
-/** Workouts in a row that must count to move up a level. */
+/** Goal-met sessions in a row needed to move up a level. */
 export const LEVEL_UP_STREAK = 3;
-/** A workout counts with more than this many reps (owner's rule). Seconds and the warm-up are not reps. */
-export const LEVEL_UP_REPS = 20;
 /** Practice streak: a session within this many days of the last one always keeps the streak. Scheduled rest days never break it. */
 export const STREAK_GAP_DAYS = 3;
 /** Biggest number the reps / seconds steppers accept (a typo guard, not a training limit). */
@@ -35,7 +33,7 @@ export type PlanExercise = {
   key: string;
   name: string;
   sets: number;
-  /** Target range per set (reps, or seconds when unit is 'seconds'). Target reached = repsLow. */
+  /** Target range per set (reps, or seconds when unit is 'seconds'). Goal = repsLow. */
   repsLow: number;
   repsHigh: number;
   /** Per side / per leg: the number is for each side. */
@@ -203,8 +201,8 @@ export const setTarget = (ex: PlanExercise, set: number) => ex.setTargets?.[set]
 /** Safety copy shown with this exercise (weighted), or on every exercise of an Advanced day. */
 export const needsWeightSafety = (level: PlanLevel, ex: PlanExercise) => ex.weighted || level === 'advanced';
 
-const dur = (s: number) => (s >= 60 && s % 60 === 0 ? `${s / 60} min` : `${s} s`);
-/** "2 x 15", "2 x 15-17", "2 x 30-45 s", "3 x 6 per side", "2 sets: 1 min, then 2 min". */
+const dur = (s: number) => (s >= 60 && s % 60 === 0 ? `${s / 60} min` : `${s} sec`);
+/** "2 x 15", "2 x 15-17", "2 x 30-45 sec", "3 x 6 per side", "2 sets: 1 min, then 2 min". */
 export function targetText(ex: PlanExercise): string {
   const side = ex.perSide ? (/squat|calf/.test(ex.key) ? ' per leg' : ' per side') : '';
   if (ex.setTargets && new Set(ex.setTargets).size > 1) {
@@ -212,7 +210,7 @@ export function targetText(ex: PlanExercise): string {
     return `${ex.sets} sets: ${parts.slice(0, -1).join(', ')}, then ${parts.at(-1)}${side}`;
   }
   const amount = ex.unit === 'seconds'
-    ? (ex.repsLow === ex.repsHigh ? dur(ex.repsLow) : ex.repsHigh < 60 ? `${ex.repsLow}-${ex.repsHigh} s` : `${dur(ex.repsLow)}-${dur(ex.repsHigh)}`)
+    ? (ex.repsLow === ex.repsHigh ? dur(ex.repsLow) : ex.repsHigh < 60 ? `${ex.repsLow}-${ex.repsHigh} sec` : `${dur(ex.repsLow)}-${dur(ex.repsHigh)}`)
     : ex.repsLow === ex.repsHigh ? String(ex.repsLow) : `${ex.repsLow}-${ex.repsHigh}`;
   return `${ex.sets} x ${amount}${side}`;
 }
@@ -235,33 +233,14 @@ export const tickedResults = (day: LevelDay, sets: PlanResults, checks: Record<s
   Object.fromEntries(day.exercises.map((ex) =>
     [ex.key, Array.from({ length: ex.sets }, (_, i) => (checks[ex.key]?.[i] ? sets[ex.key]?.[i] ?? setTarget(ex, i) : null))]));
 
-/** Reps of the day's finished sets. Seconds and the warm-up are left out; per-side sets count the number entered. */
-export const repsDone = (day: LevelDay, results: PlanResults): number =>
-  day.exercises.filter((ex) => ex.unit === 'reps').reduce((sum, ex) => sum + (results[ex.key] ?? []).slice(0, ex.sets).reduce<number>((t, v) => t + (v !== null && Number.isFinite(v) ? v : 0), 0), 0);
-
-/** The workout counts for the next level. */
-export const goalMet = (day: LevelDay, results: PlanResults) => repsDone(day, results) > LEVEL_UP_REPS;
-
-/** The level-up rule in one plain sentence. */
-export const levelUpText = (to: PlanLevel) => `Do more than ${LEVEL_UP_REPS} reps in each workout, ${LEVEL_UP_STREAK} workouts in a row, to reach ${PLAN_LEVEL_NAME[to]}.`;
-
-/** 3, 2, 1, then the seconds. */
-export const COUNTDOWN_S = 3;
-/** Where a timed set stops by itself: the top of its target. */
-export const timerGoal = (ex: PlanExercise, set: number) => ex.setTargets?.[set] ?? ex.repsHigh;
-/** A set timer `ms` after Start: the 3-2-1 number (null once it runs), the seconds done (never past the goal), and whether it is over. */
-export function setTimer(ms: number, goal: number): { count: number | null; secs: number; done: boolean } {
-  const run = Math.max(0, ms) - COUNTDOWN_S * 1000;
-  if (run < 0) return { count: Math.ceil(-run / 1000), secs: 0, done: false };
-  const secs = Math.min(goal, Math.floor(run / 1000));
-  return { count: null, secs, done: secs >= goal };
-}
+/** Goal met: EVERY exercise of the day (not the warm-up) reached its low target in every set. */
+export const goalMet = (day: LevelDay, results: PlanResults) => day.exercises.every((ex) => exerciseMet(ex, results[ex.key]));
 
 export type LevelState = { level: PlanLevel; nextDay: PlanDayNo; hitStreak: number };
 export const INITIAL_PLAN: LevelState = { level: 'beginner', nextDay: 1, hitStreak: 0 };
 
 /**
- * After a finished session. The day always moves on. It counts (goalMet): one more in a row; LEVEL_UP_STREAK in a row -> the
+ * After a finished session. The day always moves on. Goal met: one more in a row; LEVEL_UP_STREAK in a row -> the
  * next level, starting again at Day 1 with the count at 0. Missed: the count goes back to 0, the level stays.
  * Advanced is the top: it stays Advanced (the count is kept, capped at LEVEL_UP_STREAK).
  */
@@ -331,11 +310,13 @@ export function parseLevelProgress(current: unknown, parked: unknown, unlocked: 
   return isUnlocked(p, p.current.level) ? p : { current: kept[top] ?? fresh(top), parked: { ...kept, [p.current.level]: p.current }, unlocked: top };
 }
 
-/** "2 of 3 workouts done for Intermediate", or "Top level" for Advanced. */
-export function progressText(s: LevelState): string {
-  const up = nextLevel(s.level);
-  return up ? `${Math.min(s.hitStreak, LEVEL_UP_STREAK)} of ${LEVEL_UP_STREAK} workouts done for ${PLAN_LEVEL_NAME[up]}` : 'Top level';
-}
+/** The level-up rule in plain words, the same on every screen. */
+export const LEVEL_UP_TEXT = `Finish all sets in ${LEVEL_UP_STREAK} workouts in a row to unlock the next level.`;
+export const MISSED_TEXT = 'Missed a set? The count starts again from 0.';
+export const workoutsDone = (n: number) => `${Math.min(n, LEVEL_UP_STREAK)} of ${LEVEL_UP_STREAK} workouts done`;
+
+/** "2 of 3 workouts done", or "Top level" for Advanced. */
+export const progressText = (s: LevelState): string => (nextLevel(s.level) ? workoutsDone(s.hitStreak) : 'Top level');
 
 /** Reads a stored state; anything broken falls back to the start (never throws). */
 export function parsePlanState(v: unknown): LevelState {
