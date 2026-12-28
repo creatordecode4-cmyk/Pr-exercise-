@@ -26,7 +26,7 @@ export default function EditDetails() {
   const [done, setDone] = useState(false);
   const [phoneSaved, setPhoneSaved] = useState(true);
 
-  // The check-in's goal, level and days live on this phone: keep them in step with what was just saved.
+  // Goal and level were just saved to the account: keep the training days and this phone's copy in step.
   const finish = async (form: OnboardingInput) => {
     const r = parseOnboarding(form);
     if (r.ok && profile && j) {
@@ -42,7 +42,7 @@ export default function EditDetails() {
       <Screen nav={false}>
         <Heading size="h1" text="Details saved" highlight="saved" />
         <Text style={type.body} accessibilityLiveRegion="polite">Your plan's start date and streak did not change. Your calorie estimate uses the new numbers.</Text>
-        {!phoneSaved && <Text style={[type.body, { color: color.red }]}>This phone could not update your goal and training days, so calories may still use the old ones. Open Settings, Goal and training days, and save again.</Text>}
+        {!phoneSaved && <Text style={[type.body, { color: color.red }]}>Your training days could not be updated, so calories may still use the old ones. Open Settings, Goal and training days, and save again.</Text>}
         <Button label="Done" onPress={leave} />
       </Screen>
     );

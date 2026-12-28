@@ -42,7 +42,7 @@ export const PRIVACY_POLICY: { heading: string; body: string }[] = [
   {
     heading: 'What we store',
     body: 'Your account (email, display name, profile picture if you sign in with Google); your profile answers ' +
-      '(goal, level, sex, height, weight, age) used to build your plan and calorie estimate; workouts, XP and ranks; ' +
+      '(goal, level, training days, sex, height, weight, age) used to build your plan and calorie estimate; workouts, XP and ranks; ' +
       'friends and battles; meals you log; push notification settings and device tokens; feedback you send.',
   },
   {

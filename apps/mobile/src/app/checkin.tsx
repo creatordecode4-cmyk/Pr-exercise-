@@ -1,10 +1,10 @@
-// The check-in: goal, target weight (adults), level, training days. Asked once to people who already finished
-// onboarding (Home opens it), and open any time from Settings. Saved on this phone only; nothing is sent.
+// The check-in: goal, target weight (adults), level, training days. Asked once to an account that has no goal or level yet
+// (Home opens it), and open any time from Settings. Saved to the account; the target weight stays on this phone.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text } from 'react-native';
 import { router } from 'expo-router';
 import {
-  checkInSteps, DAYS_NOTE, GOAL_LABELS, GOALS, LEVEL_LABELS, LEVEL_NOTE, LEVELS, mayHaveTarget, NO_REST_DAY, parseTarget, PLAN_LEVEL_NAME, REST_DAY_TIP,
+  checkInSteps, DAYS_NOTE, friendlyError, GOAL_LABELS, GOALS, LEVEL_LABELS, LEVEL_NOTE, LEVELS, mayHaveTarget, NO_REST_DAY, parseTarget, PLAN_LEVEL_NAME, REST_DAY_TIP, savedNote,
   targetLine, TRAINING_DAYS, UNDER_18_NO_CUT, type CheckIn, type Goal, type Profile,
 } from '@pr/core';
 import { Screen } from '../components/Screen';
@@ -12,45 +12,44 @@ import { Heading } from '../components/Heading';
 import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
 import { QuestionScreen } from '../components/QuestionScreen';
-import { loadCheckIn, saveCheckIn } from '../lib/checkin';
+import { loadCheckIn, saveCheckIn, skipCheckIn } from '../lib/checkin';
 import { useAuth } from '../lib/auth';
 import { color, space, type } from '../theme';
 
 type Form = { goal: Goal | null; target: string; level: CheckIn['level']; days: number | null };
 const home = () => router.replace('/home');
-const CANT_SAVE = 'This phone could not save it. Free some space and try again.';
 
 export default function CheckInScreen() {
-  const { profile } = useAuth();
+  const { profile, refreshProfile } = useAuth();
   const [start, setStart] = useState<{ form: Form; first: boolean } | null>(null);
   useEffect(() => {
     if (!profile) return;
     let live = true;
     void (async () => {
       const rec = await loadCheckIn(profile);
-      const a = rec?.answers;
+      const a = rec.answers;
       const goal = a?.goal ?? GOALS.find((g) => g === profile.goal) ?? null;
-      if (live) setStart((s) => s ?? { first: !rec, form: { goal, target: a?.targetKg ? String(a.targetKg) : '', level: a?.level ?? LEVELS.find((l) => l === profile.level) ?? 'beginner', days: a?.days ?? null } });
+      if (live) setStart((s) => s ?? { first: rec.ask, form: { goal, target: a?.targetKg ? String(a.targetKg) : '', level: a?.level ?? LEVELS.find((l) => l === profile.level) ?? 'beginner', days: a?.days ?? null } });
     })();
     return () => { live = false; };
   }, [profile]);
   if (!profile || !start) return <Screen nav={false}><ActivityIndicator color={color.accent} accessibilityLabel="Loading your answers" /></Screen>;
-  return <Questions profile={profile} {...start} />;
+  return <Questions profile={profile} onSaved={refreshProfile} {...start} />;
 }
 
-function Questions({ profile, form: initial, first }: { profile: Profile; form: Form; first: boolean }) {
+function Questions({ profile, form: initial, first, onSaved }: { profile: Profile; form: Form; first: boolean; onSaved: () => Promise<void> }) {
   const [form, setForm] = useState(initial);
   const [step, setStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<CheckIn | null>(null);
+  const [done, setDone] = useState<{ a: CheckIn; note: string } | null>(null);
   const steps = checkInSteps(profile);
   const key = steps[step];
   const last = step === steps.length - 1;
   const set = (p: Partial<Form>) => { setForm((f) => ({ ...f, ...p })); setError(null); };
   const goTo = (i: number) => { setStep(i); setError(null); };
 
-  if (done) return <Saved a={done} profile={profile} />;
+  if (done) return <Saved {...done} profile={profile} />;
 
   const next = async () => {
     if (busy) return;
@@ -63,11 +62,19 @@ function Questions({ profile, form: initial, first }: { profile: Profile; form: 
     if (t && !t.ok) { goTo(steps.indexOf('target')); return setError(t.error); }
     setBusy(true);
     const answers: CheckIn = { goal, days, level, targetKg: t?.ok ? t.kg : null };
-    const saved = await saveCheckIn(profile.id, answers);
-    setBusy(false);
-    if (saved) setDone(answers); else setError(CANT_SAVE);
+    try {
+      const r = await saveCheckIn(profile.id, answers);
+      const note = savedNote(r.to, r.phone, answers);
+      if (note.ok) setDone({ a: answers, note: note.text });
+      else setError(note.text);
+      await onSaved(); // the profile the app holds must have the new goal and level
+    } catch (e) {
+      setError(`Not saved: ${friendlyError(e)}`);
+    } finally {
+      setBusy(false);
+    }
   };
-  const skip = async () => { if (busy) return; setBusy(true); await saveCheckIn(profile.id, null); home(); };
+  const skip = async () => { if (busy) return; setBusy(true); await skipCheckIn(profile.id); home(); };
 
   const common = {
     step, total: steps.length, error, busy, onNext: () => void next(), nextLabel: busy ? 'Saving…' : last ? 'Save' : 'Next',
@@ -76,7 +83,7 @@ function Questions({ profile, form: initial, first }: { profile: Profile; form: 
   switch (key) {
     case 'goal': return (
       <QuestionScreen {...common} title="What is your goal now?" highlight="goal"
-        intro={first ? `${steps.length} quick questions, asked once. Saved on this phone only.` : 'Saved on this phone only.'}
+        intro={first ? `${steps.length} quick questions, asked once and saved to your account.` : 'Saved to your account.'}
         warning={form.goal === 'lose_fat' && !mayHaveTarget(profile) && typeof profile.age === 'number' ? UNDER_18_NO_CUT : null}
         choices={GOALS.map((g) => ({ label: GOAL_LABELS[g], on: form.goal === g, pick: () => set({ goal: g, ...(g !== form.goal ? { target: '' } : {}) }) }))}>
         {first && <Button variant="secondary" label="Skip these questions" onPress={() => void skip()} />}
@@ -84,7 +91,7 @@ function Questions({ profile, form: initial, first }: { profile: Profile; form: 
       </QuestionScreen>
     );
     case 'target': return (
-      <QuestionScreen {...common} title="What is your target weight?" highlight="target" note={`Your weight in the app: ${profile.weight_kg} kg.`}
+      <QuestionScreen {...common} title="What is your target weight?" highlight="target" note={`Your weight in the app: ${profile.weight_kg} kg. The target stays on this phone only.`}
         input={{ label: 'Target weight (kg)', decimal: true, value: form.target, onChange: (target) => set({ target }) }} />
     );
     case 'level': return (
@@ -98,12 +105,12 @@ function Questions({ profile, form: initial, first }: { profile: Profile; form: 
   }
 }
 
-function Saved({ a, profile }: { a: CheckIn; profile: Profile }) {
+function Saved({ a, note, profile }: { a: CheckIn; note: string; profile: Profile }) {
   const target = targetLine(a, profile.weight_kg);
   const young = !mayHaveTarget(profile) && typeof profile.age === 'number';
   return (
     <Screen nav={false}>
-      <Text style={type.label} accessibilityLiveRegion="polite">Saved on this phone</Text>
+      <Text style={type.label} accessibilityLiveRegion="polite">Saved</Text>
       <Heading size="h1" text="You are all set" highlight="set" />
       <GlassCard style={{ gap: space.sm }}>
         <Text style={type.body}>Goal: {GOAL_LABELS[a.goal]}</Text>
@@ -113,6 +120,7 @@ function Saved({ a, profile }: { a: CheckIn; profile: Profile }) {
       </GlassCard>
       {young && a.goal === 'lose_fat' && <Text style={[type.body, { color: color.accent }]}>{UNDER_18_NO_CUT}</Text>}
       <Text style={type.small}>{a.days === 7 ? NO_REST_DAY : REST_DAY_TIP}</Text>
+      <Text style={type.small}>{note}</Text>
       <Text style={type.small}>Your calorie estimate now uses your goal and training days. Change the answers any time in Settings.</Text>
       <Button big label="Go to Home" onPress={home} />
     </Screen>

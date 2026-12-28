@@ -1,8 +1,9 @@
-// The short check-in existing users answer once: goal, target weight, level, training days. Saved ON THE PHONE ONLY, one
-// entry per account; nothing is sent. Pure: the phone reads and writes storage (apps/mobile/src/lib/checkin.ts).
+// The user's answers: goal, target weight, level, training days. Goal, level and days are saved to the account, so they are
+// asked once, on any phone; TARGET WEIGHT STAYS ON THE PHONE. Pure: apps/mobile/src/lib/checkin.ts reads and writes.
 import { GOALS, LEVELS, LIMITS, type Goal, type Level } from './profile.ts';
 import { weekStart, localToday } from './dates.ts';
 import type { PracticeSession } from './practice.ts';
+import type { Profile } from './types.ts';
 
 export const checkInKey = (userId: string) => `pr.checkin.v1.${userId}`;
 export const TRAINING_DAYS = [3, 4, 5, 6, 7] as const;
@@ -13,10 +14,13 @@ export const DAYS_NOTE = 'The Workout Plan trains Monday to Wednesday. This answ
 export const REST_DAY_TIP = 'Keep at least 1 rest day a week. Muscles grow while you rest.';
 export const NO_REST_DAY = '7 days leaves no rest day. We advise 6 at most: rest one day, or make one day very light.';
 
-/** targetKg: null = not asked (under 18, or no age / weight on the profile). */
-export type CheckIn = { goal: Goal; targetKg: number | null; level: Level; days: number };
-/** What storage holds. `answers` null = the user skipped the questions: they are not asked again. */
-export type CheckInRecord = { at: string; answers: CheckIn | null };
+/** targetKg: null = not asked (under 18, or no age / weight on the profile). days: null = never told; the plan's pace decides. */
+export type CheckIn = { goal: Goal; targetKg: number | null; level: Level; days: number | null };
+/** What reached the account: 'all', or 'goal' = goal and level, with the days still on this phone only. */
+export type SavedTo = 'all' | 'goal';
+/** What storage holds. `answers` null = the user skipped the questions: they are not asked again.
+ * `synced` missing = nothing reached the account yet (answered in an app version that kept answers on the phone). */
+export type CheckInRecord = { at: string; answers: CheckIn | null; synced?: SavedTo };
 export type Body = { age?: number | null; weight_kg?: number | null; height_cm?: number | null };
 
 /** A target weight is only for adults: under 18, or age unknown, never. */
@@ -49,21 +53,56 @@ export function parseTarget(raw: string, goal: Goal, b: Body): { ok: true; kg: n
   return { ok: true, kg };
 }
 
+const isDays = (d: unknown) => d === null || (TRAINING_DAYS as readonly unknown[]).includes(d);
+
 /** Storage -> record. null = never asked (or broken: asked again). Under 18 a target weight is dropped, whatever is stored. */
 export function parseCheckIn(v: unknown, b: Body): CheckInRecord | null {
   const r = v as Partial<CheckInRecord> | null;
   if (!r || typeof r !== 'object' || typeof r.at !== 'string') return null;
   if (r.answers === null) return { at: r.at, answers: null };
   const a = r.answers as Partial<CheckIn> | undefined;
-  if (!a || !GOALS.includes(a.goal as Goal) || !LEVELS.includes(a.level as Level) || !(TRAINING_DAYS as readonly unknown[]).includes(a.days)) return null;
+  if (!a || !GOALS.includes(a.goal as Goal) || !LEVELS.includes(a.level as Level) || !isDays(a.days)) return null;
   const t = a.targetKg;
   const target = mayHaveTarget(b) && typeof t === 'number' && t >= LIMITS.weight_kg[0] && t <= LIMITS.weight_kg[1] ? t : null;
-  return { at: r.at, answers: { goal: a.goal as Goal, level: a.level as Level, days: a.days as number, targetKg: target } };
+  return { at: r.at, answers: { goal: a.goal as Goal, level: a.level as Level, days: a.days as number | null, targetKg: target }, ...(r.synced === 'all' || r.synced === 'goal' ? { synced: r.synced } : {}) };
+}
+
+/** `ask`: the questions were never answered or skipped, here or on the account. `push`: this phone holds answers the account
+ *  can take now. `answers`: what to show and calculate with (null = nothing known). */
+export type Answers = { ask: boolean; answers: CheckIn | null; push: boolean };
+
+/** The account and this phone together. The account wins, except for newer answers that never reached it. */
+export function mergeAnswers(p: Profile, phone: CheckInRecord | null): Answers {
+  const mine = phone?.answers ?? null;
+  const newer = !!mine && !(p.answers_at && Date.parse(p.answers_at) >= Date.parse(phone!.at));
+  const goalWaits = newer && !phone!.synced;
+  const daysWait = newer && phone!.synced !== 'all' && mine!.days !== null;
+  const goal = goalWaits ? mine!.goal : p.goal, level = goalWaits ? mine!.level : p.level;
+  if (!GOALS.includes(goal as Goal) || !LEVELS.includes(level as Level)) return { ask: !phone && !p.answers_at, answers: null, push: false };
+  const onAccount = p.training_days !== undefined; // undefined = the account has no place for them yet
+  const days = daysWait ? mine!.days : p.training_days ?? mine?.days ?? null;
+  return {
+    ask: false,
+    answers: {
+      goal: goal as Goal, level: level as Level, days: isDays(days) ? days : null,
+      targetKg: mine && mine.goal === goal && mayHaveTarget(p) ? mine.targetKg : null, // a target for another goal is dropped
+    },
+    push: goalWaits || (daysWait && onAccount),
+  };
+}
+
+/** What the app may say after saving: only what really happened. `phone` = this phone stored it too. */
+export function savedNote(to: SavedTo, phone: boolean, a: CheckIn): { ok: boolean; text: string } {
+  if (!phone && to === 'goal') return { ok: false, text: 'Your goal and level are saved to your account, but this phone could not save the rest. Free some space and save again.' };
+  if (!phone && a.targetKg !== null) return { ok: false, text: 'Your goal, level and training days are saved to your account, but this phone could not save your target weight. Free some space and save again.' };
+  const target = a.targetKg === null ? '' : ' Your target weight stays on this phone only.';
+  return { ok: true, text: to === 'all' ? `Saved to your account: you won't be asked again, even on a new phone.${target}`
+    : `Goal and level are saved to your account. Training days are on this phone for now.${target}` };
 }
 
 /** Details edited later in Settings win over the old answers. A new goal drops the old target weight: it was for the other goal. */
 export const withEdit = (a: CheckIn, e: { goal: Goal; level: Level; days: number | null }): CheckIn =>
-  ({ goal: e.goal, level: e.level, days: e.days ?? a.days, targetKg: e.goal === a.goal ? a.targetKg : null });
+  ({ goal: e.goal, level: e.level, days: a.days === null ? null : e.days ?? a.days, targetKg: e.goal === a.goal ? a.targetKg : null });
 
 /** "Target 70 kg · 8 kg to go", or null without a target. */
 export function targetLine(a: CheckIn, weightKg: number | null | undefined): string | null {

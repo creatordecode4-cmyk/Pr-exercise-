@@ -37,11 +37,11 @@ export default function Home() {
   const { data: journey } = useJourney(profile);
   const food = useFoodToday(session?.user.id);
   const { data: social } = useSocial(session?.user.id);
-  // Existing users answer four short questions once (saved on this phone). Asked here, never over a battle or a set.
+  // Only an account without a goal or level is asked, once (saved to the account). Asked here, never over a battle or a set.
   const checkIn = useCheckIn(profile);
   const isFocused = useIsFocused();
   useEffect(() => {
-    if (isFocused && profile?.onboarded_at && checkIn === null && askNow(profile.id)) router.replace('/checkin');
+    if (isFocused && profile?.onboarded_at && checkIn?.ask && askNow(profile.id)) router.replace('/checkin');
   }, [isFocused, profile, checkIn]);
   const mine = checkIn?.answers;
   const target = mine ? targetLine(mine, profile?.weight_kg) : null;

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkInSteps, parseCheckIn, parseTarget, targetLine, trainedDays, withEdit, type CheckIn } from './checkin.ts';
+import { checkInSteps, mergeAnswers, parseCheckIn, parseTarget, savedNote, targetLine, trainedDays, withEdit, type CheckIn } from './checkin.ts';
+import type { Profile } from './types.ts';
 import { dailyTargets, UNDER_18_NO_CUT } from './nutrition.ts';
 
 const adult = { age: 25, weight_kg: 78, height_cm: 175 };
@@ -62,4 +63,55 @@ test('calories: days change maintenance, 6 and 7 count as 5; under 18 never gets
     const t = dailyTargets({ ...p, age: 17, goal: 'lose_fat', days });
     assert.ok(Math.abs(t.kcal - t.maintenance) <= 5 && t.warnings.includes(UNDER_18_NO_CUT), `${days} days`);
   }
+});
+
+// ---------- the account and the phone together ----------
+const T1 = '2026-12-26T10:00:00.000Z', T2 = '2026-12-26T12:00:00+00:00', T3 = '2026-12-26T14:00:00.000Z';
+const acct = (over: Partial<Profile> = {}): Profile => ({ id: 'u', display_name: null, avatar_url: null, goal: 'lose_fat', level: 'beginner', ...adult, sex: null, onboarded_at: T1, ...over });
+const done = { training_days: 4, answers_at: T2 };
+
+test('asked once: a reinstall or a new phone never asks an account that has answers', () => {
+  assert.deepEqual(mergeAnswers(acct(done), null), { ask: false, push: false, answers: { goal: 'lose_fat', level: 'beginner', days: 4, targetKg: null } });
+  assert.deepEqual(mergeAnswers(acct(), null), { ask: false, push: false, answers: { goal: 'lose_fat', level: 'beginner', days: null, targetKg: null } }, 'the reported bug: onboarded account, new phone, migration not applied');
+  assert.equal(mergeAnswers(acct({ goal: null }), null).ask, true, 'nothing on the account, nothing here');
+  assert.equal(mergeAnswers(acct({ goal: null, answers_at: T2 }), null).ask, false, 'skipped on another phone');
+  assert.equal(mergeAnswers(acct({ goal: null }), { at: T1, answers: null }).ask, false, 'skipped on this phone');
+});
+
+test('answers kept on the phone by the old app version go up; newer account answers win', () => {
+  const old = { at: T1, answers: { ...A, goal: 'get_fit' as const, days: 6 } };
+  const before = mergeAnswers(acct(), old);
+  assert.deepEqual([before.answers?.goal, before.answers?.days, before.push], ['get_fit', 6, true]);
+  const later = mergeAnswers(acct(done), old);
+  assert.deepEqual([later.answers?.goal, later.answers?.days, later.push], ['lose_fat', 4, false], 'answered on another phone since');
+});
+
+test('training days wait on the phone until the account has a place for them, then go up once', () => {
+  const rec = { at: T3, answers: { ...A, days: 5 }, synced: 'goal' as const };
+  assert.deepEqual([mergeAnswers(acct(), rec).answers?.days, mergeAnswers(acct(), rec).push], [5, false], 'no column yet');
+  assert.deepEqual([mergeAnswers(acct(done), rec).answers?.days, mergeAnswers(acct(done), rec).push], [5, true]);
+  assert.equal(mergeAnswers(acct({ training_days: 5, answers_at: T3 }), rec).push, false, 'arrived');
+  const all = mergeAnswers(acct({ ...done, goal: 'get_fit' }), { ...rec, synced: 'all' });
+  assert.deepEqual([all.answers?.goal, all.answers?.days, all.push], ['get_fit', 4, false], 'account changed elsewhere: it wins');
+});
+
+test('target weight comes from the phone only, for the same goal and adults only', () => {
+  const rec = { at: T1, answers: A, synced: 'all' as const };
+  assert.equal(mergeAnswers(acct(done), rec).answers?.targetKg, 70);
+  assert.equal(mergeAnswers(acct({ ...done, goal: 'build_muscle' }), rec).answers?.targetKg, null);
+  assert.equal(mergeAnswers(acct({ ...done, age: 16 }), rec).answers?.targetKg, null);
+});
+
+test('stored record: days may be unknown, synced survives, an unknown flag is dropped', () => {
+  assert.deepEqual(parseCheckIn({ ...rec({ ...A, days: null }), synced: 'goal' }, adult), { ...rec({ ...A, days: null }), synced: 'goal' });
+  assert.deepEqual(parseCheckIn({ ...rec(A), synced: 'yes' }, adult), rec(A));
+  assert.equal(withEdit({ ...A, days: null }, { goal: 'lose_fat', level: 'beginner', days: 5 }).days, null, 'never told: the pace keeps deciding');
+});
+
+test('the saved message says only what happened', () => {
+  assert.match(savedNote('all', true, A).text, /Saved to your account.*stays on this phone only/);
+  assert.match(savedNote('goal', true, { ...A, targetKg: null }).text, /Training days are on this phone for now\.$/);
+  assert.equal(savedNote('goal', false, A).ok, false);
+  assert.equal(savedNote('all', false, A).ok, false, 'target weight lost');
+  assert.equal(savedNote('all', false, { ...A, targetKg: null }).ok, true);
 });

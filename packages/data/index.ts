@@ -6,5 +6,6 @@ export * from './onboarding';
 export * from './progress';
 export * from './actions';
 export * from './account';
+export * from './answers';
 export * from './sets';
 export * from './plan';
