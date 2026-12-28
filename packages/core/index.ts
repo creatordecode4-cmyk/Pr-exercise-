@@ -14,6 +14,7 @@ export * from './battle';
 export * from './match';
 export * from './bot';
 export * from './food';
+export * from './foodday';
 export * from './theme';
 export * from './errors';
 export * from './live';

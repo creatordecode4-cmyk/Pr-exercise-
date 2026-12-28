@@ -1,15 +1,17 @@
-// Food data for the app: choosing a photo, the food-scan server call, meal logging and today's totals.
+// Food data for the app: choosing a photo, the food-scan server call, adding food and today's list.
 // The vision model is called ONLY by the food-scan edge function; the app never holds an AI key.
 import { track } from './telemetry';
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { localToday, mealsByDay, newItem, SCAN_FALLBACK, scanMessage, ZERO, type FoodHistoryDay, type Macros, type MealItem, type MealLabel } from '@pr/core';
 import {
-  deleteMeal as deleteMealIn, loadMeal as loadMealIn, loadMeals, logMeal as logMealIn, midnight, updateMeal as updateMealIn, type MealRow, type SavedMeal,
-} from '@pr/data';
+  addFailed, addSaved, EMPTY_FOOD_DAY, FOOD_LABEL, foodOn, loaded, newItem, removed, SCAN_FALLBACK, scanMessage, tapAdd,
+  type Food, type FoodDay, type MealItem, type Removal,
+} from '@pr/core';
+import { deleteFood, loadMeals, logMeal, midnight } from '@pr/data';
+import { useWorkoutDate } from './practice';
 import { supabase } from './supabase';
 
 const need = () => {
@@ -65,34 +67,64 @@ export async function scanPhoto(photo: Photo, keep: boolean): Promise<ScanResult
   }
 }
 
-// ---------- meals ----------
+// ---------- today's food ----------
 
-export const logMeal = (label: MealLabel, items: MealItem[], scanId: string | null) => logMealIn(need(), label, items, scanId);
+/** Adds scanned foods. Resolves only when the server confirmed them. */
+export const logFood = (items: MealItem[], scanId: string | null) => logMeal(need(), FOOD_LABEL, items, scanId);
 
-export const loadMeal = (id: string) => loadMealIn(need(), id);
-export const updateMeal = (before: SavedMeal, label: MealLabel, items: MealItem[]) => updateMealIn(need(), before, label, items);
-export const deleteMeal = (id: string) => deleteMealIn(need(), id);
+// One list for the whole app, so a tap still saving when you leave Food is neither lost nor shown wrong on Home.
+let day: FoodDay = EMPTY_FOOD_DAY;
+let owner: string | undefined;
+let tick = 0; // stamps saves and loads, so a slow load can't undo a newer save
+const listeners = new Set<() => void>();
+const put = (next: FoodDay) => { day = next; listeners.forEach((f) => f()); };
+const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 
-export type { MealRow, SavedMeal } from '@pr/data';
-/** Days shown in the meal history, today included. */
-export const HISTORY_DAYS = 7;
-export type FoodLog = { meals: MealRow[]; totals: Macros; /** The days before today that have meals, newest first. */ earlier: FoodHistoryDay[] };
+async function load(me: string): Promise<void> {
+  if (owner !== me) { owner = me; put(EMPTY_FOOD_DAY); }
+  const started = ++tick;
+  const meals = await loadMeals(need(), midnight());
+  if (owner === me) put(loaded(day, meals, started));
+}
 
-/** Today's meals (the phone's local day) with their totals, and the last days. Reloads on focus. */
-export function useFoodLog(me: string | undefined) {
-  const [data, setData] = useState<FoodLog | null>(null);
+/** + on a food: in the total at once, "saving" until the server says yes. A failure takes it out again (day.failed). */
+export async function addFood(food: Food): Promise<void> {
+  const me = owner, key = ++tick;
+  if (!me || !day.meals) return;
+  put(tapAdd(day, key, food, new Date()));
+  try {
+    const meal = await logMeal(need(), FOOD_LABEL, [newItem(food)]);
+    if (owner === me) put(addSaved(day, key, meal, ++tick));
+  } catch {
+    if (owner !== me) return;
+    put(addFailed(day, key));
+    await load(me).catch(() => {}); // the answer may have been lost on the way back: show what the server really has
+  }
+}
+
+/** Deletes a line, or the last add (Undo). Throws when the server did not confirm; the list then shows what it has. */
+export async function removeFood(r: Removal): Promise<void> {
+  const me = owner;
+  try {
+    await deleteFood(need(), r);
+    if (me && owner === me) put(removed(day, r));
+  } catch (e) {
+    if (me && owner === me) await load(me).catch(() => {});
+    throw e;
+  }
+}
+
+/** Today's food by the phone's local date (it turns over at midnight, also while the app is open). Reloads on focus. */
+export function useFoodToday(me: string | undefined) {
+  const s = useSyncExternalStore(subscribe, () => day, () => day);
+  const date = useWorkoutDate();
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
     if (!me || !supabase) return;
-    try {
-      const days = mealsByDay(await loadMeals(supabase, midnight(HISTORY_DAYS - 1)));
-      const today = days.find((d) => d.date === localToday());
-      setData({ meals: today?.meals ?? [], totals: today?.totals ?? ZERO, earlier: days.filter((d) => d !== today) });
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+    try { await load(me); setError(null); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }, [me]);
-  useFocusEffect(useCallback(() => { reload(); }, [reload]));
-  return { data, error, reload };
+  useFocusEffect(useCallback(() => { void reload(); }, [reload, date])); // date: a new day loads again
+  const mine = owner === me && s.meals !== null;
+  return { data: mine ? foodOn(s, date) : null, failed: mine ? s.failed : [], last: mine ? s.last : null, error, reload };
 }
