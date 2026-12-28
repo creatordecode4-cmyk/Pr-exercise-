@@ -4,7 +4,7 @@ import { MATCH_CAMERA_EXERCISES, EXERCISES as REFEREES } from '../referee/index.
 import { CATALOG } from '../catalog.ts';
 import {
   applySession, clampAmount, earnedLevel, exerciseMet, finishAtLevel, goalMet, INITIAL_PLAN, isUnlocked, lockInfo, parseLevelProgress, switchLevel, LEVEL_PLANS, LEVEL_UP_STREAK, nextDayAfter, parsePlanState,
-  PLAN_LEVELS, planDay, practiceStreak, progressText, setTarget, targetText, WARM_UP, needsWeightSafety, type LevelState, type PlanResults,
+  PLAN_LEVELS, planDay, practiceStreak, progressText, repsDone, setTarget, setTimer, timerGoal, targetText, WARM_UP, needsWeightSafety, type LevelState, type PlanResults,
 } from './levels.ts';
 
 const met = (level: LevelState['level'], day: 1 | 2 | 3, bump = 0): PlanResults =>
@@ -38,7 +38,8 @@ test('plan data is valid for every level and day', () => {
     const e = PLAN_LEVELS.flatMap((l) => LEVEL_PLANS[l].days.flatMap((d) => d.exercises)).find((x) => x.key === k)!;
     assert.equal(e.needsBar, true, k);
   }
-  assert.equal(WARM_UP.sets, 1);
+  assert.deepEqual([WARM_UP.sets, WARM_UP.unit, targetText(WARM_UP)], [1, 'seconds', '1 x 30 s']);
+  for (const e of PLAN_LEVELS.flatMap((l) => LEVEL_PLANS[l].days.flatMap((d) => d.exercises))) if (/jumping/.test(e.key)) assert.equal(e.unit, 'seconds', e.key);
 });
 
 test('target text', () => {
@@ -67,9 +68,26 @@ test('the low end of a range counts as met; one set short does not', () => {
   assert.equal(exerciseMet(curl, [15]), false, 'a set not done');
   assert.equal(exerciseMet(curl, [15, null]), false);
   assert.equal(exerciseMet(curl, undefined), false);
-  assert.equal(goalMet(planDay('beginner', 1), met('beginner', 1)), true);
-  const r = { ...met('beginner', 1), pushup: [7, 6] };
-  assert.equal(goalMet(planDay('beginner', 1), r), false);
+});
+
+test('a workout counts with more than 20 reps; seconds and unfinished sets are not reps', () => {
+  const day = planDay('beginner', 1);
+  assert.equal(goalMet(day, { knee_pushup: [15, 5] }), false, '20 is not more than 20');
+  assert.equal(goalMet(day, { knee_pushup: [15, null], pushup: [6] }), true, '21 over two exercises');
+  assert.equal(goalMet(day, { [WARM_UP.key]: [300], unknown: [99] }), false);
+  assert.equal(repsDone(planDay('beginner', 2), { dead_hang: [45, 45], front_raise: [15, null] }), 15);
+  for (const l of PLAN_LEVELS) for (const d of [1, 2, 3] as const) assert.ok(goalMet(planDay(l, d), met(l, d)), `${l} day ${d} can count`);
+});
+
+test('set timer: 3, 2, 1, then seconds up to the goal', () => {
+  const at = (ms: number, goal = 30) => { const t = setTimer(ms, goal); return [t.count, t.secs, t.done]; };
+  assert.deepEqual([0, 999, 1001, 2999].map((ms) => at(ms)[0]), [3, 3, 2, 1]);
+  assert.deepEqual(at(3000), [null, 0, false]);
+  assert.deepEqual(at(32_999), [null, 29, false]);
+  assert.deepEqual(at(33_000), [null, 30, true]);
+  assert.deepEqual(at(600_000), [null, 30, true], 'the phone slept: never more than the goal');
+  const wall = planDay('intermediate', 3).exercises.find((e) => e.key === 'wall_sit')!;
+  assert.deepEqual([timerGoal(wall, 0), timerGoal(wall, 1), timerGoal(planDay('beginner', 3).exercises.find((e) => e.key === 'plank')!, 0)], [60, 120, 45]);
 });
 
 test('seconds-based holds and per-set targets (wall sit 1 min then 2 min)', () => {
@@ -92,7 +110,7 @@ test('level-up: 3 goal-met sessions in a row; a miss resets to 0 and holds; Adva
   let s = INITIAL_PLAN;
   assert.deepEqual(s, { level: 'beginner', nextDay: 1, hitStreak: 0 });
   s = applySession(s, true).state; s = applySession(s, true).state;
-  assert.equal(progressText(s), '2/3 to next level (Intermediate)');
+  assert.equal(progressText(s), '2 of 3 workouts done for Intermediate');
   const miss = applySession(s, false);
   assert.deepEqual(miss.state, { level: 'beginner', nextDay: 1, hitStreak: 0 });
   assert.equal(miss.leveledUp, false);

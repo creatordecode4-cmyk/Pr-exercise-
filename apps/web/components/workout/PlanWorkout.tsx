@@ -3,7 +3,7 @@
 // NO camera here: reps and seconds are typed or tapped by the user (self-reported). No XP, no finish_session, never rank
 // or matchmaking. Progress goes to user_plan / plan_sessions when those tables exist, else stays on this device.
 import {
-  applySession, clampAmount, goalMet, localToday, parsePlanState, PLAN_LEVEL_NAME, PLAN_LEVELS,
+  applySession, clampAmount, goalMet, LEVEL_UP_REPS, levelUpText, nextLevel, repsDone, localToday, parsePlanState, PLAN_LEVEL_NAME, PLAN_LEVELS,
   planDay, practiceStreak, PRACTICE_LABEL, progressText, SAFETY_NOTE, setTarget, targetText, WARM_UP, WEIGHT_SAFETY,
   exerciseMet, type LevelState, type PlanExercise, type PlanLevel, type PlanResults,
 } from '@pr/core';
@@ -111,23 +111,24 @@ function ExerciseCard({ ex, level, values, checks, setValue, setCheck, counted =
   );
 }
 
-type Finished = { met: boolean; missed: string[]; before: LevelState; after: LevelState; leveledUp: boolean; saved: Recorded; streak: number };
+type Finished = { met: boolean; reps: number; before: LevelState; after: LevelState; leveledUp: boolean; saved: Recorded; streak: number };
 
 function FinishScreen({ f, onAgain }: { f: Finished; onAgain: () => void }) {
   const headRef = useRef<HTMLHeadingElement>(null);
+  const up = nextLevel(f.after.level);
   useEffect(() => { headRef.current?.focus(); }, []);
   return (
     <div className="stack" style={{ gap: 'var(--s-lg)', maxWidth: 720 }}>
       <div className="stack" style={{ gap: 4 }}>
         <span className="label">{PRACTICE_LABEL}</span>
-        <h1 ref={headRef} tabIndex={-1} style={{ margin: 0 }}>{f.met ? 'Goal met' : 'Goal not met'}</h1>
+        <h1 ref={headRef} tabIndex={-1} style={{ margin: 0 }}>Workout done</h1>
       </div>
       <section className="card stack" aria-label="Session result" style={{ gap: 8 }}>
         {f.leveledUp
           ? <p style={{ margin: 0 }}><strong>Level up!</strong> You’re now {PLAN_LEVEL_NAME[f.after.level]}. Next time starts at Day 1.</p>
           : <p style={{ margin: 0 }}><strong>{PLAN_LEVEL_NAME[f.after.level]}</strong> · {progressText(f.after)}</p>}
-        {!f.met && f.missed.length > 0 && <p className="small" style={{ margin: 0 }}>Below target: {f.missed.join(', ')}. The count goes back to 0, your level stays.</p>}
-        {f.met && !f.leveledUp && f.after.level !== 'advanced' && <p className="small" style={{ margin: 0 }}>Hit every target 3 sessions in a row to move up.</p>}
+        <p className="small" style={{ margin: 0 }}>You did {f.reps} reps.{f.met ? '' : ` Do more than ${LEVEL_UP_REPS} next time. The count is back to 0, your level stays.`}</p>
+        {f.met && !f.leveledUp && up && <p className="small" style={{ margin: 0 }}>{levelUpText(up)}</p>}
         <p className="small" style={{ margin: 0 }}>Next: Day {f.after.nextDay} of 3 · Practice streak: {f.streak} {f.streak === 1 ? 'day' : 'days'}</p>
         <p className="muted small" role="status" style={{ margin: 0 }}>
           {f.saved.savedOnServer ? 'Saved.' : f.saved.note}
@@ -194,7 +195,7 @@ export function PlanWorkout({ debug }: { debug: boolean }) {
     const dates = [...loaded.dates, new Date().toISOString()].map(localDate).filter(Boolean);
     setFinished({
       met, before: state, after, leveledUp, saved,
-      missed: day.exercises.filter((ex) => !exerciseMet(ex, r[ex.key])).map((ex) => ex.name),
+      reps: repsDone(day, r),
       streak: practiceStreak(dates, localToday()),
     });
     setLoaded({ ...loaded, state: after, dates: [...loaded.dates, new Date().toISOString()] });

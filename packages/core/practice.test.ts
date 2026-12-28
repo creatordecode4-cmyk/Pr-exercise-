@@ -18,7 +18,7 @@ test('no saved data -> no bests (no mock numbers)', () => {
 test('bests come from camera sets and ticked practice sets, labelled apart', () => {
   const recent = { pushup: [{ valid: 12, holdS: 0 }, { valid: 15, holdS: 0 }, { valid: 9, holdS: 0 }], plank: [{ valid: 2, holdS: 40 }, { valid: 3, holdS: 65 }] };
   const sessions = [
-    s('2026-12-01T10:00:00Z', { pushup: [10, 18, null], plank: [30, 45], jumping_jacks_warmup: [500] }),
+    s('2026-12-01T10:00:00Z', { pushup: [10, 18, null], plank: [30, 45], jumping_jacks_warmup: [500], jumping_jacks: [20] }),
     s('2026-12-03T10:00:00Z', { pushup: [11, 12, 9], wall_sit: [60] }),
   ];
   const b = phoneBests(recent, sessions);
@@ -29,6 +29,7 @@ test('bests come from camera sets and ticked practice sets, labelled apart', () 
   assert.equal(by.plank.self, 45);
   assert.equal(by.wall_sit.camera, null);
   assert.equal(by.wall_sit.self, 60);
+  assert.equal(by.jumping_jacks.unit, 'reps', 'older sessions counted jacks in reps');
   assert.ok(!('jumping_jacks_warmup' in by), 'warm-up is not a best');
   assert.deepEqual(b.map((r) => r.name), [...b.map((r) => r.name)].sort((x, y) => x.localeCompare(y)));
 });
